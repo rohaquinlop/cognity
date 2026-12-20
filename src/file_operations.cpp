@@ -75,6 +75,14 @@ void blank_comprehension_splats(std::string& s) {
       skip_string(s, i);
       continue;
     }
+    if (c == '\\') {
+      size_t next = i + 1;
+      if (next < s.size() && s[next] == '\r') ++next;
+      if (next < s.size() && s[next] == '\n') {
+        i = next + 1;
+        continue;
+      }
+    }
     if (is_ident_char(static_cast<unsigned char>(c))) {
       const size_t start = i;
       while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
@@ -182,18 +190,20 @@ void rewrite_lazy_imports(std::string& s) {
     const size_t start = i;
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
     const std::string_view word(s.data() + start, i - start);
-    if (statement_start && word == "lazy" && i + 1 < s.size() &&
-        (s[i] == ' ' || s[i] == '\t')) {
-      size_t word_start = i + 1;
+    if (statement_start && word == "lazy") {
       auto skip_hspace = [&](size_t p) {
         while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
         return p;
       };
-      word_start = skip_hspace(word_start);
+      size_t word_start = skip_hspace(i);
+      bool separated = word_start != i;
       if (word_start < s.size() && s[word_start] == '\\') {
         size_t p = word_start + 1;
         if (p < s.size() && s[p] == '\r') ++p;
-        if (p < s.size() && s[p] == '\n') word_start = skip_hspace(p + 1);
+        if (p < s.size() && s[p] == '\n') {
+          separated = true;
+          word_start = skip_hspace(p + 1);
+        }
       }
       const size_t word_end = [&] {
         size_t p = word_start;
@@ -202,7 +212,7 @@ void rewrite_lazy_imports(std::string& s) {
         return p;
       }();
       const std::string_view next(s.data() + word_start, word_end - word_start);
-      if (next == "import" || next == "from") {
+      if (separated && (next == "import" || next == "from")) {
         s[start] = 'p';
         s[start + 1] = 'a';
         s[start + 2] = 's';
@@ -280,6 +290,10 @@ void rewrite_template_strings(std::string& s) {
         size_t j = expr_start;
         int depth = 1;
         while (j < s.size() && depth > 0) {
+          if (s[j] == '#') {
+            while (j < s.size() && s[j] != '\n') ++j;
+            continue;
+          }
           if (s[j] == '\'' || s[j] == '"') {
             skip_string(s, j);
             continue;
@@ -371,6 +385,10 @@ void blank_fstring_splats(std::string& s) {
         size_t j = expr_start;
         int depth = 1;
         while (j < s.size() && depth > 0) {
+          if (s[j] == '#') {
+            while (j < s.size() && s[j] != '\n') ++j;
+            continue;
+          }
           if (s[j] == '\'' || s[j] == '"') {
             skip_string(s, j);
             continue;
@@ -411,10 +429,153 @@ void blank_fstring_splats(std::string& s) {
   }
 }
 
+void blank_range_preserve_lines(std::string& s, size_t from, size_t to) {
+  for (size_t i = from; i < to && i < s.size(); ++i) {
+    if (s[i] == '\n' || s[i] == '\r' || s[i] == '\\') continue;
+    s[i] = ' ';
+  }
+}
+
+// PEP 758 allows unparenthesized exception lists. The pinned grammar accepts
+// at most the Python 2 two-expression except form, so blank the list after the
+// first exception while keeping byte offsets and lines unchanged.
+void rewrite_except_lists(std::string& s) {
+  for (size_t i = skip_bom(s); i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      skip_string(s, i);
+      continue;
+    }
+    if (!is_ident_char(static_cast<unsigned char>(c))) {
+      ++i;
+      continue;
+    }
+    const size_t start = i;
+    while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
+    if (std::string_view(s).substr(start, i - start) != "except") continue;
+    size_t j = i;
+    while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
+    if (j < s.size() && s[j] == '*') ++j;
+    int depth = 0;
+    bool has_top_comma = false;
+    size_t first_comma = std::string::npos;
+    size_t colon = std::string::npos;
+    while (j < s.size()) {
+      const char ch = s[j];
+      if (ch == '#') {
+        while (j < s.size() && s[j] != '\n') ++j;
+        continue;
+      }
+      if (ch == '\'' || ch == '"') {
+        skip_string(s, j);
+        continue;
+      }
+      if (ch == '(' || ch == '[' || ch == '{') {
+        ++depth;
+      } else if (ch == ')' || ch == ']' || ch == '}') {
+        if (depth > 0) --depth;
+      } else if (ch == ',' && depth == 0) {
+        if (!has_top_comma) first_comma = j;
+        has_top_comma = true;
+      } else if (ch == ':' && depth == 0) {
+        colon = j;
+        break;
+      }
+      ++j;
+    }
+    if (colon != std::string::npos && has_top_comma)
+      blank_range_preserve_lines(s, first_comma, colon);
+    i = colon != std::string::npos ? colon + 1 : i;
+  }
+}
+
+// PEP 696 type parameter defaults are not in the pinned grammar. Blank the
+// `= default` part of each type parameter, preserving offsets and lines.
+void rewrite_type_param_defaults(std::string& s) {
+  for (size_t i = skip_bom(s); i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      skip_string(s, i);
+      continue;
+    }
+    if (!is_ident_char(static_cast<unsigned char>(c))) {
+      ++i;
+      continue;
+    }
+    const size_t start = i;
+    while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
+    const std::string_view word(s.data() + start, i - start);
+    if (word != "def" && word != "class" && word != "type") continue;
+    size_t p = i;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
+      continue;
+    while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p]))) ++p;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    if (p >= s.size() || s[p] != '[') continue;
+    const size_t open = p;
+    int depth = 0;
+    size_t j = p;
+    size_t close = std::string::npos;
+    while (j < s.size()) {
+      if (s[j] == '\'' || s[j] == '"') {
+        skip_string(s, j);
+        continue;
+      }
+      if (s[j] == '[') {
+        ++depth;
+      } else if (s[j] == ']') {
+        --depth;
+        if (depth == 0) {
+          close = j;
+          break;
+        }
+      }
+      ++j;
+    }
+    if (close == std::string::npos) continue;
+    int inner = 0;
+    std::vector<std::pair<size_t, size_t>> ranges;
+    size_t eq = std::string::npos;
+    for (size_t k = open + 1; k < close;) {
+      if (s[k] == '\'' || s[k] == '"') {
+        skip_string(s, k);
+        continue;
+      }
+      const char ch = s[k];
+      if (ch == '(' || ch == '[' || ch == '{') {
+        ++inner;
+      } else if (ch == ')' || ch == ']' || ch == '}') {
+        if (inner > 0) --inner;
+      } else if (inner == 0 && ch == '=' && eq == std::string::npos) {
+        eq = k;
+      } else if (inner == 0 && ch == ',' && eq != std::string::npos) {
+        ranges.emplace_back(eq, k);
+        eq = std::string::npos;
+      }
+      ++k;
+    }
+    if (eq != std::string::npos) ranges.emplace_back(eq, close);
+    for (const auto& [from, to] : ranges)
+      blank_range_preserve_lines(s, from, to);
+    i = close + 1;
+  }
+}
+
 std::string normalize_python_source(std::string source) {
   rewrite_template_strings(source);
   blank_fstring_splats(source);
   blank_comprehension_splats(source);
+  rewrite_except_lists(source);
+  rewrite_type_param_defaults(source);
   rewrite_lazy_imports(source);
   return source;
 }
@@ -483,12 +644,17 @@ Codec codec_named(const std::string& raw) {
   std::string dotted = name;
   for (char& c : dotted)
     if (c == '.') c = '_';
-  // Match CPython tokenize._get_normal_name prefixes in addition to the
-  // explicit alias tables below.
-  if (name == "utf_8" || name.starts_with("utf_8_")) return Codec::Utf8;
-  if (name == "latin_1" || name == "iso_8859_1" || name == "iso_latin_1" ||
-      name.starts_with("latin_1_") || name.starts_with("iso_8859_1_") ||
-      name.starts_with("iso_latin_1_"))
+  // Match CPython tokenize._get_normal_name on the raw cookie name before
+  // alias normalization collapses punctuation.
+  std::string normal = raw.substr(0, 12);
+  for (char& c : normal) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c == '_') c = '-';
+  }
+  if (normal == "utf-8" || normal.starts_with("utf-8-")) return Codec::Utf8;
+  if (normal == "latin-1" || normal == "iso-8859-1" ||
+      normal == "iso-latin-1" || normal.starts_with("latin-1-") ||
+      normal.starts_with("iso-8859-1-") || normal.starts_with("iso-latin-1-"))
     return Codec::Latin1;
 
   auto in_any = [](std::string_view value, const auto& aliases,
@@ -921,5 +1087,8 @@ std::string decode_source(const std::string& bytes, Language lang) {
   if (lang == Language::Python)
     return normalize_python_source(decode_python_source(bytes));
   if (!valid_utf8(bytes)) throw std::runtime_error("is not valid UTF-8");
+  const std::string_view view(bytes);
+  if (view.starts_with(kUtf8Bom))
+    return std::string(view.substr(kUtf8Bom.size()));
   return bytes;
 }

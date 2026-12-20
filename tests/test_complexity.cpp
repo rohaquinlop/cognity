@@ -2074,6 +2074,12 @@ int main() {
             "dotted utf sig canonical name");
     rejects("# coding: shift.jis\nx = 1\n", Language::Python,
             "dotted shift_jis canonical name");
+    rejects("# coding: iso--latin--1\nx = 1\n", Language::Python,
+            "double punctuation latin cookie");
+    rejects("# coding: utf--8-foo\nx = 1\n", Language::Python,
+            "double punctuation utf cookie");
+    rejects("# coding: latin--1-bogus\nx = 1\n", Language::Python,
+            "double punctuation latin prefix cookie");
     std::string cp1252_bad = "# coding: cp1252\nx = '";
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
@@ -2200,6 +2206,30 @@ int main() {
       "def f(x):\n    try:\n        pass\n    except* ValueError:\n"
       "        pass\n",
       Language::Python, "except*");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except* ValueError, TypeError:\n        pass\n",
+      Language::Python, "PEP 758 except* list");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except ValueError, TypeError, OSError:\n        pass\n",
+      Language::Python, "PEP 758 except list");
+    auto type_default_fns = analyze_source(
+      "def f[T = int]():\n    if T:\n        return 1\n", Language::Python);
+    if (type_default_fns.size() != 1 || type_default_fns[0].complexity != 1) {
+      std::cerr << "PEP 696 type parameter default scored wrong\n";
+      ok = false;
+    }
+    parses("class C[T = int]:\n    pass\n", Language::Python,
+           "PEP 696 class type parameter default");
+    const std::string c_bom =
+      "\xEF\xBB\xBF"
+      "int f(int x) { if (x) return 1; return 0; }\n";
+    if (total(analyze_source(c_bom, Language::C)) != 1 ||
+        total(analyze_source(c_bom, Language::Cpp)) != 1) {
+      std::cerr << "BOM-prefixed C/C++ source was rejected\n";
+      ok = false;
+    }
     auto lazy_fns = analyze_source(
       "lazy import json\nlazy from os import path\n"
       "def f(x):\n    if x:\n        return 1\n",
@@ -2276,6 +2306,43 @@ int main() {
         backslash_lazy_fns[0].complexity != 1 ||
         backslash_lazy_fns[0].row != 2) {
       std::cerr << "Backslash lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto tight_backslash_lazy_fns = analyze_source(
+      "lazy\\\nimport os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (tight_backslash_lazy_fns.size() != 1 ||
+        tight_backslash_lazy_fns[0].complexity != 1 ||
+        tight_backslash_lazy_fns[0].row != 2) {
+      std::cerr << "Tight backslash lazy import scored wrong\n";
+      ok = false;
+    }
+    auto continuation_splat_fns = analyze_source(
+      "def f(xss):\n    if xss:\n        return [\\\n"
+      "*xs for xs in xss]\n",
+      Language::Python);
+    if (continuation_splat_fns.size() != 1 ||
+        continuation_splat_fns[0].complexity != 1) {
+      std::cerr << "Backslash continuation splat scored wrong\n";
+      ok = false;
+    }
+    auto commented_fstring_fns = analyze_source(
+      "def f(xss):\n    s = f\"\"\"{(\n        # }\n"
+      "        [*xs for xs in xss]\n    )}\"\"\"\n"
+      "    if xss:\n        return 1\n",
+      Language::Python);
+    if (commented_fstring_fns.size() != 1 ||
+        commented_fstring_fns[0].complexity != 1) {
+      std::cerr << "Commented f-string comprehension scored wrong\n";
+      ok = false;
+    }
+    auto commented_tstring_fns = analyze_source(
+      "def f():\n    s = f\"\"\"{(\n        # }\n"
+      "        t'x'\n    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (commented_tstring_fns.size() != 1 ||
+        commented_tstring_fns[0].complexity != 1) {
+      std::cerr << "Commented nested template string scored wrong\n";
       ok = false;
     }
     auto lazy_name = analyze_source(
