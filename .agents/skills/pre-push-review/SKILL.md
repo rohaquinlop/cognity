@@ -14,13 +14,7 @@ A local review gate before you push. It catches semantic and design defects befo
 
 This is a review, not test execution and not an edit session. Do not modify files, stage or commit, push, or post to GitHub. Report findings as text only.
 
-## Gate
-
-1. The lead commits locally when the user asks. Do not push yet.
-2. Run this review at the current `HEAD` SHA from a fresh `reviewer` subagent.
-3. Fix findings. If `HEAD` changes, rerun `scripts/check.sh all` and this review.
-4. Record the reviewed SHA and result in the PR body and final report.
-5. Push or open a PR only after a clean review at that `HEAD`.
+Follow the pre-push review gate in `AGENTS.md` Workflow.
 
 ## Independence
 
@@ -101,7 +95,7 @@ Return findings as text, most important first:
 - `path/to/file.py:123` — **problem** — concrete fix.
 ```
 
-Include the reviewed SHA/tree and scope endpoints. Do not post comments, submit a review, or edit the branch. The lead records the reviewed SHA and result in the final report and PR body. If there are no actionable findings, return exactly:
+Include the reviewed SHA/tree and scope endpoints. Do not post comments, submit a review, or edit the branch. The lead records the reviewed SHA and result as required by `AGENTS.md`. If there are no actionable findings, return exactly:
 
 ```
 current at <full-head-sha>

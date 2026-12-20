@@ -111,9 +111,9 @@ Use the handoff format from .agents/context/workflow.md.
 2. Check scope, fixture integrity, and shared-file ownership.
 3. Run the targeted test when useful, then run `scripts/check.sh all` on the
    integrated tree.
-4. For any push or PR, run the pre-push review gate in
-   `.agents/skills/pre-push-review/SKILL.md` with a fresh `reviewer` subagent.
-   The reviewer is read-only.
+4. For any push or PR, complete the pre-push review gate in `AGENTS.md`
+   with a fresh `reviewer` subagent and the `pre-push-review` skill. The
+   reviewer is read-only.
 
 Do not report completion from a subagent's claim alone. The final tree must
 pass `scripts/check.sh all` in the main session.

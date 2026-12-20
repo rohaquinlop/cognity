@@ -120,9 +120,8 @@ must not invent test results or silently skip a check.
 3. Check that fixtures were not edited to fit the result.
 4. Run the relevant targeted test, then `scripts/check.sh all`.
 5. Commit locally when the user asks.
-6. Before push or PR, run the pre-push review gate in
-   `.agents/skills/pre-push-review/SKILL.md` with a fresh `reviewer` subagent.
-   The skill owns the procedure and output format.
+6. Before push or PR, complete the pre-push review gate in `AGENTS.md` with a
+   fresh `reviewer` subagent and the `pre-push-review` skill.
 
 If the change needs a product decision, stop and ask the user one short
 question. Do not let an agent choose a scoring rule or user-facing default.
