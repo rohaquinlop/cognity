@@ -56,6 +56,7 @@ void skip_string(const std::string& s, size_t& i) {
 // of a comprehension body, preserving every byte offset and line.
 void blank_comprehension_splats(std::string& s) {
   struct Frame {
+    char opener{'('};
     bool awaiting_body{true};
     bool has_star{false};
     size_t star_pos{0};
@@ -87,7 +88,7 @@ void blank_comprehension_splats(std::string& s) {
     }
     if (c == '[' || c == '{' || c == '(') {
       if (!stack.empty()) stack.back().awaiting_body = false;
-      stack.push_back(Frame{});
+      stack.push_back(Frame{.opener = c});
       ++i;
       continue;
     }
@@ -95,7 +96,8 @@ void blank_comprehension_splats(std::string& s) {
       if (!stack.empty()) {
         Frame frame = stack.back();
         stack.pop_back();
-        if (frame.has_star && frame.saw_for)
+        if (frame.has_star && frame.saw_for &&
+            (frame.star_len == 1 || frame.opener == '{'))
           for (size_t k = 0; k < frame.star_len; ++k)
             s[frame.star_pos + k] = ' ';
       }
@@ -246,18 +248,18 @@ void rewrite_template_strings(std::string& s) {
     }
     const bool boundary =
       start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
-    bool has_t = false;
-    bool has_f = false;
+    std::string prefix;
     if (boundary)
-      for (size_t k = start; k < i; ++k) {
-        has_t = has_t || s[k] == 't' || s[k] == 'T';
-        has_f = has_f || s[k] == 'f' || s[k] == 'F';
-      }
-    if (!boundary || (!has_t && !has_f)) {
+      for (size_t k = start; k < i; ++k)
+        prefix.push_back(static_cast<char>(
+          s[k] >= 'A' && s[k] <= 'Z' ? s[k] - 'A' + 'a' : s[k]));
+    const bool valid_t = prefix == "t" || prefix == "tr" || prefix == "rt";
+    const bool valid_f = prefix == "f" || prefix == "fr" || prefix == "rf";
+    if (!boundary || (!valid_t && !valid_f)) {
       skip_string(s, i);
       continue;
     }
-    if (has_t && !has_f) {
+    if (valid_t) {
       for (size_t k = start; k < i; ++k)
         if (s[k] == 't')
           s[k] = 'f';
@@ -345,10 +347,12 @@ void blank_fstring_splats(std::string& s) {
     }
     const bool boundary =
       start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
-    bool is_f = false;
+    std::string prefix;
     if (boundary)
       for (size_t k = start; k < i; ++k)
-        is_f = is_f || s[k] == 'f' || s[k] == 'F';
+        prefix.push_back(static_cast<char>(
+          s[k] >= 'A' && s[k] <= 'Z' ? s[k] - 'A' + 'a' : s[k]));
+    const bool is_f = prefix == "f" || prefix == "fr" || prefix == "rf";
     if (!is_f) {
       skip_string(s, i);
       continue;
@@ -456,35 +460,52 @@ bool valid_utf8(std::string_view bytes) {
 
 enum class Codec : std::uint8_t { Utf8, Latin1, AsciiCompatible };
 
-std::string lower_ascii(std::string s) {
-  for (char& c : s)
+std::string normalize_codec_name(const std::string& raw) {
+  std::string out;
+  bool punct = false;
+  for (char ch : raw) {
+    char c = ch;
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  return s;
-}
-
-std::string normalize_codec_name(std::string name) {
-  name = lower_ascii(std::move(name));
-  for (char& c : name)
-    if (c == '-' || c == ' ') c = '_';
-  return name;
+    const bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    if (alnum || c == '.') {
+      if (punct && !out.empty()) out.push_back('_');
+      out.push_back(c);
+      punct = false;
+    } else {
+      punct = true;
+    }
+  }
+  return out;
 }
 
 Codec codec_named(const std::string& raw) {
   const std::string name = normalize_codec_name(raw);
-  constexpr std::array<std::string_view, 6> kUtf8 = {
-    "utf_8", "utf8", "u8", "utf", "cp65001", "utf_8_sig"};
-  for (std::string_view n : kUtf8)
-    if (name == n) return Codec::Utf8;
+  std::string dotted = name;
+  for (char& c : dotted)
+    if (c == '.') c = '_';
+  constexpr std::array<std::string_view, 8> kUtf8 = {
+    "cp65001",   "u8",        "utf",   "utf8",
+    "utf8_ucs2", "utf8_ucs4", "utf_8", "utf_8_sig",
+  };
+
+  auto in_list = [](std::string_view value, const auto& list) {
+    for (std::string_view n : list)
+      if (value == n) return true;
+    return false;
+  };
+  if (in_list(name, kUtf8) || in_list(dotted, kUtf8)) return Codec::Utf8;
 
   constexpr std::array<std::string_view, 13> kLatin1Aliases = {
     "8859",      "cp819",      "csisolatin1",     "ibm819",     "iso8859",
     "iso8859_1", "iso_8859_1", "iso_8859_1_1987", "iso_ir_100", "l1",
     "latin",     "latin1",     "latin_1",
   };
-  for (std::string_view n : kLatin1Aliases)
-    if (name == n) return Codec::Latin1;
 
-  constexpr std::array<std::string_view, 206> kAsciiAliases = {
+  if (in_list(name, kLatin1Aliases) || in_list(dotted, kLatin1Aliases))
+    return Codec::Latin1;
+
+  constexpr std::array<std::string_view, 312> kAsciiAliases = {
+    "1125",
     "1250",
     "1251",
     "1252",
@@ -494,7 +515,22 @@ Codec codec_named(const std::string& raw) {
     "1256",
     "1257",
     "1258",
+    "437",
     "646",
+    "775",
+    "850",
+    "852",
+    "855",
+    "857",
+    "858",
+    "860",
+    "861",
+    "862",
+    "863",
+    "865",
+    "866",
+    "869",
+    "874",
     "932",
     "936",
     "949",
@@ -510,6 +546,9 @@ Codec codec_named(const std::string& raw) {
     "big5_tw",
     "big5hkscs",
     "chinese",
+    "cp1006",
+    "cp1051",
+    "cp1125",
     "cp1250",
     "cp1251",
     "cp1252",
@@ -519,14 +558,47 @@ Codec codec_named(const std::string& raw) {
     "cp1256",
     "cp1257",
     "cp1258",
+    "cp1361",
+    "cp154",
     "cp367",
+    "cp437",
+    "cp720",
+    "cp737",
+    "cp775",
+    "cp850",
+    "cp852",
+    "cp855",
+    "cp856",
+    "cp857",
+    "cp858",
+    "cp860",
+    "cp861",
+    "cp862",
+    "cp863",
+    "cp865",
+    "cp866",
+    "cp866u",
+    "cp869",
+    "cp874",
     "cp932",
     "cp936",
     "cp949",
     "cp950",
+    "cp_gr",
+    "cp_is",
     "csascii",
     "csbig5",
     "cseuckr",
+    "cshproman8",
+    "csibm855",
+    "csibm857",
+    "csibm858",
+    "csibm860",
+    "csibm861",
+    "csibm863",
+    "csibm865",
+    "csibm866",
+    "csibm869",
     "csiso58gb231280",
     "csisolatin2",
     "csisolatin3",
@@ -538,16 +610,28 @@ Codec codec_named(const std::string& raw) {
     "csisolatingreek",
     "csisolatinhebrew",
     "cskoi8r",
+    "cspc775baltic",
+    "cspc850multilingual",
+    "cspc862latinhebrew",
+    "cspc8codepage437",
+    "cspcp852",
+    "csptcp154",
     "csshiftjis",
     "cyrillic",
+    "cyrillic_asian",
     "ecma_114",
     "ecma_118",
     "elot_928",
     "euc_cn",
+    "euc_jis2004",
+    "euc_jis_2004",
+    "euc_jisx0213",
     "euc_jp",
     "euc_kr",
     "euccn",
     "eucgb2312_cn",
+    "eucjis2004",
+    "eucjisx0213",
     "eucjp",
     "euckr",
     "gb18030",
@@ -560,7 +644,24 @@ Codec codec_named(const std::string& raw) {
     "greek8",
     "hebrew",
     "hkscs",
+    "hp_roman8",
+    "ibm1051",
+    "ibm1125",
     "ibm367",
+    "ibm437",
+    "ibm775",
+    "ibm850",
+    "ibm852",
+    "ibm855",
+    "ibm857",
+    "ibm858",
+    "ibm860",
+    "ibm861",
+    "ibm862",
+    "ibm863",
+    "ibm865",
+    "ibm866",
+    "ibm869",
     "iso646_us",
     "iso8859_10",
     "iso8859_11",
@@ -615,10 +716,13 @@ Codec codec_named(const std::string& raw) {
     "iso_ir_144",
     "iso_ir_148",
     "iso_ir_157",
+    "iso_ir_166",
     "iso_ir_199",
     "iso_ir_226",
     "iso_ir_58",
     "iso_ir_6",
+    "jisx0213",
+    "johab",
     "koi8_r",
     "koi8_t",
     "koi8_u",
@@ -628,6 +732,8 @@ Codec codec_named(const std::string& raw) {
     "ks_x_1001",
     "ksc5601",
     "ksx1001",
+    "kz1048",
+    "kz_1048",
     "l10",
     "l2",
     "l3",
@@ -646,12 +752,16 @@ Codec codec_named(const std::string& raw) {
     "latin7",
     "latin8",
     "latin9",
+    "mac_arabic",
     "mac_centeuro",
+    "mac_croatian",
     "mac_cyrillic",
+    "mac_farsi",
     "mac_greek",
     "mac_iceland",
     "mac_latin2",
     "mac_roman",
+    "mac_romanian",
     "mac_turkish",
     "maccentraleurope",
     "maccyrillic",
@@ -661,17 +771,32 @@ Codec codec_named(const std::string& raw) {
     "maclatin2",
     "macroman",
     "macturkish",
+    "ms1361",
+    "ms874",
     "ms932",
     "ms936",
     "ms949",
     "ms950",
     "ms_kanji",
     "mskanji",
+    "palmos",
+    "pt154",
+    "ptcp154",
+    "r8",
+    "rk1048",
+    "roman8",
+    "ruscii",
     "s_jis",
     "shift_jis",
     "shiftjis",
     "sjis",
+    "strk1048_2002",
     "thai",
+    "tis620",
+    "tis_620",
+    "tis_620_0",
+    "tis_620_2529_0",
+    "tis_620_2529_1",
     "u_jis",
     "uhc",
     "ujis",
@@ -687,16 +812,17 @@ Codec codec_named(const std::string& raw) {
     "windows_1257",
     "windows_1258",
     "windows_31j",
+    "windows_874",
     "x_mac_japanese",
     "x_mac_korean",
     "x_mac_simp_chinese",
     "x_mac_trad_chinese",
   };
 
-  for (std::string_view n : kAsciiAliases)
-    if (name == n) return Codec::AsciiCompatible;
+  if (in_list(name, kAsciiAliases) || in_list(dotted, kAsciiAliases))
+    return Codec::AsciiCompatible;
 
-  throw std::runtime_error("declares the '" + name +
+  throw std::runtime_error("declares the '" + raw +
                            "' encoding, which cognity cannot decode");
 }
 

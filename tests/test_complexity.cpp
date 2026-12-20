@@ -2013,6 +2013,14 @@ int main() {
     rejects("int f( {\n", Language::C, "c syntax error");
     rejects("int f( {\n", Language::Cpp, "cpp syntax error");
     rejects("int f() { return 1 }\n", Language::C, "c missing node");
+    rejects("def f():\n    x = bt\"x\"\n", Language::Python,
+            "invalid bt string prefix");
+    rejects("def f():\n    x = ut\"x\"\n", Language::Python,
+            "invalid ut string prefix");
+    rejects("def f(xss):\n    return [**xs for xs in xss]\n", Language::Python,
+            "double star list comprehension");
+    rejects("def f(xss):\n    return (**xs for xs in xss)\n", Language::Python,
+            "double star generator comprehension");
 
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
@@ -2102,6 +2110,24 @@ int main() {
       if (iso_alias_fns.size() != 1 || iso_alias_fns[0].complexity != 1) {
         std::cerr << "Valid iso alias was rejected\n";
         ok = false;
+      }
+      const std::vector<std::string> codec_aliases = {
+        "utf8_ucs2",        "utf--8", "iso.8859.1", "cp437", "ibm437",
+        "cspc8codepage437", "cp850",  "ibm850",     "cp866"};
+      for (const auto& alias : codec_aliases) {
+        std::string src = "# coding: " + alias + "\n";
+        if (alias == "iso.8859.1") {
+          src += "def caf";
+          src.push_back(static_cast<char>(0xE9));
+          src += "():\n    if a:\n        return 1\n";
+        } else {
+          src += "def f():\n    if a:\n        return 1\n";
+        }
+        auto alias_fns = analyze_source(src, Language::Python);
+        if (alias_fns.size() != 1 || alias_fns[0].complexity != 1) {
+          std::cerr << "Valid codec alias was rejected: " << alias << "\n";
+          ok = false;
+        }
       }
       auto nonascii_cookie_fns = analyze_source(
         "# caf\xC3\xA9 coding: latin-1\ndef caf\xC3\xA9():\n"
