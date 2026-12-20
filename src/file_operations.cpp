@@ -188,6 +188,7 @@ bool find_fstring_field_end(const std::string& s, size_t start,
 void blank_comprehension_splats(std::string& s) {
   struct Frame {
     char opener{'('};
+    bool has_colon{false};
     bool awaiting_body{true};
     bool has_star{false};
     size_t star_pos{0};
@@ -231,14 +232,26 @@ void blank_comprehension_splats(std::string& s) {
       ++i;
       continue;
     }
+    if (c == ':' && !stack.empty()) {
+      if (stack.back().opener == '{') stack.back().has_colon = true;
+      stack.back().awaiting_body = false;
+      ++i;
+      continue;
+    }
     if (c == ']' || c == '}' || c == ')') {
       if (!stack.empty()) {
         Frame frame = stack.back();
         stack.pop_back();
-        if (frame.has_star && frame.saw_for &&
-            (frame.star_len == 1 || frame.opener == '{'))
-          for (size_t k = 0; k < frame.star_len; ++k)
-            s[frame.star_pos + k] = ' ';
+        const bool valid_splat =
+          frame.opener == '{' ? !frame.has_colon : frame.star_len == 1;
+        if (frame.has_star && frame.saw_for) {
+          if (valid_splat) {
+            for (size_t k = 0; k < frame.star_len; ++k)
+              s[frame.star_pos + k] = ' ';
+          } else if (frame.opener == '{' && frame.has_colon) {
+            s[frame.star_pos] = '?';
+          }
+        }
       }
       ++i;
       continue;
@@ -366,6 +379,9 @@ void rewrite_lazy_imports(std::string& s) {
 // lacks. Rewrite the t prefix to f in place, preserving byte offsets, so the
 // interpolation expressions parse and score as f-string expressions.
 void rewrite_template_strings(std::string& s) {
+  enum class PrevString : std::uint8_t { None, Template, Other };
+  PrevString prev = PrevString::None;
+  int bracket_depth = 0;
   const size_t bom = skip_bom(s);
   for (size_t i = bom; i < s.size();) {
     const char c = s[i];
@@ -373,12 +389,58 @@ void rewrite_template_strings(std::string& s) {
       while (i < s.size() && s[i] != '\n') ++i;
       continue;
     }
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\f') {
+      ++i;
+      continue;
+    }
+    if (c == '\n') {
+      if (bracket_depth == 0) prev = PrevString::None;
+      ++i;
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') {
+      ++bracket_depth;
+      prev = PrevString::None;
+      ++i;
+      continue;
+    }
+    if (c == ')' || c == ']' || c == '}') {
+      if (bracket_depth > 0) --bracket_depth;
+      prev = PrevString::None;
+      ++i;
+      continue;
+    }
+    if (c == '\\') {
+      size_t next = i + 1;
+      if (next < s.size() && s[next] == '\r') ++next;
+      if (next < s.size() && s[next] == '\n') {
+        i = next + 1;
+        continue;
+      }
+      prev = PrevString::None;
+      ++i;
+      continue;
+    }
     if (is_ident_char(static_cast<unsigned char>(c))) {
+      const size_t wstart = i;
       while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
         ++i;
+      bool prefix_before_quote = i < s.size() && (s[i] == '\'' || s[i] == '"');
+      if (prefix_before_quote) {
+        for (size_t k = wstart; k < i; ++k) {
+          const char p = s[k];
+          if (p != 'r' && p != 'R' && p != 'b' && p != 'B' && p != 'u' &&
+              p != 'U' && p != 'f' && p != 'F' && p != 't' && p != 'T') {
+            prefix_before_quote = false;
+            break;
+          }
+        }
+      }
+      if (!prefix_before_quote) prev = PrevString::None;
       continue;
     }
     if (c != '\'' && c != '"') {
+      prev = PrevString::None;
       ++i;
       continue;
     }
@@ -405,12 +467,20 @@ void rewrite_template_strings(std::string& s) {
     if (!boundary || (!valid_t && !valid_f && !valid_plain)) {
       if (boundary && !prefix.empty()) s[start] = '?';
       skip_string(s, i);
+      prev = PrevString::None;
       continue;
     }
+    const size_t quote_pos = i;
+    const size_t corrupt_pos = prefix.empty() ? quote_pos : start;
     if (!valid_t && !valid_f) {
+      const bool mixed = prev == PrevString::Template;
       skip_string(s, i);
+      if (mixed) s[corrupt_pos] = '?';
+      prev = mixed ? PrevString::None : PrevString::Other;
       continue;
     }
+    const bool mixed = (prev == PrevString::Template && !valid_t) ||
+                       (valid_t && prev == PrevString::Other);
     if (valid_t) {
       for (size_t k = start; k < i; ++k)
         if (s[k] == 't')
@@ -467,6 +537,12 @@ void rewrite_template_strings(std::string& s) {
         break;
       }
       ++i;
+    }
+    if (mixed) {
+      s[corrupt_pos] = '?';
+      prev = PrevString::None;
+    } else {
+      prev = valid_t ? PrevString::Template : PrevString::Other;
     }
   }
 }
@@ -604,6 +680,14 @@ void reject_invalid_except_as(std::string& s) {
       if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f') {
         ++j;
         continue;
+      }
+      if (ch == '\\') {
+        size_t next = j + 1;
+        if (next < s.size() && s[next] == '\r') ++next;
+        if (next < s.size() && s[next] == '\n') {
+          j = next + 1;
+          continue;
+        }
       }
       if (ch == '#') {
         while (j < s.size() && s[j] != '\n') ++j;
@@ -795,6 +879,29 @@ void rewrite_type_param_defaults(std::string& s) {
       ++j;
     }
     if (close == std::string::npos) continue;
+    auto skip_trivia = [&](size_t p, size_t limit) {
+      while (p < limit) {
+        if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n' ||
+            s[p] == '\f') {
+          ++p;
+          continue;
+        }
+        if (s[p] == '\\') {
+          size_t q = p + 1;
+          if (q < limit && s[q] == '\r') ++q;
+          if (q < limit && s[q] == '\n') {
+            p = q + 1;
+            continue;
+          }
+        }
+        if (s[p] == '#') {
+          while (p < limit && s[p] != '\n') ++p;
+          continue;
+        }
+        break;
+      }
+      return p;
+    };
     int inner = 0;
     bool has_eq = false;
     bool in_lambda_header = false;
@@ -809,12 +916,13 @@ void rewrite_type_param_defaults(std::string& s) {
         continue;
       }
       const char ch = s[k];
-      if (inner == 0 && is_ident_char(static_cast<unsigned char>(ch))) {
+      if (is_ident_char(static_cast<unsigned char>(ch))) {
         const size_t wstart = k;
         while (k < close && is_ident_char(static_cast<unsigned char>(s[k])))
           ++k;
-        if (!in_lambda_header && has_eq &&
-            std::string_view(s).substr(wstart, k - wstart) == "lambda")
+        const std::string_view word(s.data() + wstart, k - wstart);
+        if (has_eq && word == "yield") s[wstart] = '?';
+        if (inner == 0 && !in_lambda_header && has_eq && word == "lambda")
           in_lambda_header = true;
         continue;
       }
@@ -837,6 +945,11 @@ void rewrite_type_param_defaults(std::string& s) {
         ++k;
         continue;
       }
+      if (ch == ':' && has_eq && k + 1 < close && s[k + 1] == '=') {
+        s[k] = '?';
+        ++k;
+        continue;
+      }
       if (ch == ',') {
         has_eq = false;
         segment_start = k + 1;
@@ -850,21 +963,23 @@ void rewrite_type_param_defaults(std::string& s) {
             s[k - 1] == '!' || s[k - 1] == ':')) ||
           (k + 1 < close && s[k + 1] == '=');
         if (!part_of_operator) {
-          size_t lhs = segment_start;
-          while (lhs < k && (s[lhs] == ' ' || s[lhs] == '\t' ||
-                             s[lhs] == '\r' || s[lhs] == '\n'))
-            ++lhs;
+          size_t lhs = skip_trivia(segment_start, k);
           int lhs_stars = 0;
           while (lhs < k && s[lhs] == '*' && lhs_stars < 2) {
             ++lhs_stars;
             ++lhs;
+            lhs = skip_trivia(lhs, k);
           }
-          size_t rhs = k + 1;
-          while (rhs < close && (s[rhs] == ' ' || s[rhs] == '\t' ||
-                                 s[rhs] == '\r' || s[rhs] == '\n'))
+          size_t rhs = skip_trivia(k + 1, close);
+          int rhs_stars = 0;
+          while (rhs < close && s[rhs] == '*' && rhs_stars < 2) {
+            ++rhs_stars;
             ++rhs;
-          const bool rhs_star = rhs < close && s[rhs] == '*';
-          s[k] = (rhs_star && lhs_stars != 1) ? '?' : ':';
+            rhs = skip_trivia(rhs, close);
+          }
+          const bool invalid =
+            rhs_stars == 2 || (rhs_stars == 1 && lhs_stars != 1);
+          s[k] = invalid ? '?' : ':';
           has_eq = true;
         }
       }

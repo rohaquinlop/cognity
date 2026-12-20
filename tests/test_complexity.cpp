@@ -2023,6 +2023,10 @@ int main() {
             "double star generator comprehension");
     rejects("def f(xss):\n    return {***xs for xs in xss}\n", Language::Python,
             "triple star set comprehension");
+    rejects("def f(items):\n    return {*k: v for k, v in items}\n",
+            Language::Python, "list splat in dict comprehension pair");
+    rejects("def f(items):\n    return {**k: v for k, v in items}\n",
+            Language::Python, "dict splat in dict comprehension pair");
     rejects(
       "def f():\n    try:\n        pass\n"
       "    except ValueError, 123abc:\n        pass\n",
@@ -2037,6 +2041,20 @@ int main() {
             "starred default on type parameter");
     rejects("def f[**P = *int]():\n    pass\n", Language::Python,
             "starred default on param spec");
+    rejects("def f[T = x := int]():\n    pass\n", Language::Python,
+            "walrus type parameter default");
+    rejects("def f[T = (yield x)]():\n    pass\n", Language::Python,
+            "yield type parameter default");
+    rejects("def f[*Ts = **int]():\n    pass\n", Language::Python,
+            "double star type parameter default");
+    rejects("x = t\"a\" \"b\"\n", Language::Python,
+            "mixed t-string concatenation");
+    rejects("x = \"a\" t\"b\"\n", Language::Python,
+            "mixed non-t concatenation before t-string");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except* \\\n:\n        pass\n",
+      Language::Python, "except star continuation without expression");
 
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
@@ -2293,6 +2311,16 @@ int main() {
       "def f():\n    try:\n        pass\n"
       "    except* ValueError, TypeError,:\n        pass\n",
       Language::Python, "PEP 758 trailing comma star list");
+    parses(
+      "def f():\n    try:\n        pass\n"
+      "    except ValueError, \\\n    :\n        pass\n",
+      Language::Python, "PEP 758 continuation trailing comma");
+    parses("x = t\"a\" t\"b\"\n", Language::Python, "t-string concatenation");
+    parses("def f[# c\n *Ts = *tuple[int, ...]]():\n    pass\n",
+           Language::Python, "PEP 696 comment before starred type parameter");
+    parses("def f[\\\n *Ts = *tuple[int, ...]]():\n    pass\n",
+           Language::Python,
+           "PEP 696 continuation before starred type parameter");
     parses("def f[*Ts = *tuple[int, ...]]():\n    pass\n", Language::Python,
            "PEP 696 starred type parameter default");
     parses("def f[**P = [int, str]]():\n    pass\n", Language::Python,
