@@ -246,6 +246,11 @@ void blank_comprehension_splats(std::string& s) {
     if (c == '*' && !stack.empty() && stack.back().awaiting_body) {
       Frame& frame = stack.back();
       const size_t len = (i + 1 < s.size() && s[i + 1] == '*') ? 2 : 1;
+      if (i + len < s.size() && s[i + len] == '*') {
+        frame.awaiting_body = false;
+        i += len;
+        continue;
+      }
       frame.has_star = true;
       frame.star_pos = i;
       frame.star_len = len;
@@ -621,6 +626,37 @@ void reject_invalid_except_as(std::string& s) {
 // top-level `=` separator as a bound `:` in place, preserving offsets, lines,
 // the default expression, and any syntax error inside it.
 void rewrite_type_param_defaults(std::string& s) {
+  auto skip_space_continuation = [&](size_t p) {
+    while (p < s.size()) {
+      if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r') {
+        ++p;
+        continue;
+      }
+      if (s[p] == '\\') {
+        size_t q = p + 1;
+        if (q < s.size() && s[q] == '\r') ++q;
+        if (q < s.size() && s[q] == '\n') {
+          p = q + 1;
+          continue;
+        }
+      }
+      break;
+    }
+    return p;
+  };
+  auto reserved_name = [](std::string_view name) {
+    static constexpr std::array<std::string_view, 35> kKeywords = {
+      "False",  "None",   "True",    "and",      "as",       "assert", "async",
+      "await",  "break",  "class",   "continue", "def",      "del",    "elif",
+      "else",   "except", "finally", "for",      "from",     "global", "if",
+      "import", "in",     "is",      "lambda",   "nonlocal", "not",    "or",
+      "pass",   "raise",  "return",  "try",      "while",    "with",   "yield"};
+    for (std::string_view kw : kKeywords)
+      if (name == kw) return true;
+    return false;
+  };
+  bool statement_start = true;
+  int bracket_depth = 0;
   for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
     if (c == '#') {
@@ -628,23 +664,55 @@ void rewrite_type_param_defaults(std::string& s) {
       continue;
     }
     if (c == '\'' || c == '"') {
+      statement_start = false;
       skip_string(s, i);
       continue;
     }
+    if (c == '\n') {
+      if (bracket_depth == 0) statement_start = true;
+      ++i;
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') {
+      ++bracket_depth;
+      statement_start = false;
+      ++i;
+      continue;
+    }
+    if (c == ')' || c == ']' || c == '}') {
+      if (bracket_depth > 0) --bracket_depth;
+      statement_start = false;
+      ++i;
+      continue;
+    }
+    if ((c == ';' || c == ':') && bracket_depth == 0) {
+      statement_start = true;
+      ++i;
+      continue;
+    }
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\f') {
+      ++i;
+      continue;
+    }
     if (!is_ident_char(static_cast<unsigned char>(c))) {
+      statement_start = false;
       ++i;
       continue;
     }
     const size_t start = i;
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
+    if (!statement_start) continue;
+    statement_start = false;
     const std::string_view word(s.data() + start, i - start);
     if (word != "def" && word != "class" && word != "type") continue;
-    size_t p = i;
-    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    size_t p = skip_space_continuation(i);
     if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
       continue;
+    const size_t name_start = p;
     while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p]))) ++p;
-    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    if (reserved_name(std::string_view(s).substr(name_start, p - name_start)))
+      continue;
+    p = skip_space_continuation(p);
     if (p >= s.size() || s[p] != '[') continue;
     const size_t open = p;
     int depth = 0;

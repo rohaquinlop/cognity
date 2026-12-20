@@ -2021,6 +2021,8 @@ int main() {
             "double star list comprehension");
     rejects("def f(xss):\n    return (**xs for xs in xss)\n", Language::Python,
             "double star generator comprehension");
+    rejects("def f(xss):\n    return {***xs for xs in xss}\n", Language::Python,
+            "triple star set comprehension");
     rejects(
       "def f():\n    try:\n        pass\n"
       "    except ValueError, 123abc:\n        pass\n",
@@ -2263,6 +2265,26 @@ int main() {
            "PEP 696 escaped backslash default");
     parses("def f[T = int,  # [\n]():\n    pass\n", Language::Python,
            "PEP 696 comment bracket in type params");
+    parses("def f \\\n[T = int]():\n    pass\n", Language::Python,
+           "PEP 696 continuation type default");
+    auto attribute_type_fns = analyze_source(
+      "def f(item, types):\n"
+      "    if item.type in [t for t in types if t != \"none\"]:\n"
+      "        return 1\n",
+      Language::Python);
+    if (attribute_type_fns.size() != 1 ||
+        attribute_type_fns[0].complexity != 1) {
+      std::cerr << "Attribute type expression was corrupted\n";
+      ok = false;
+    }
+    auto soft_type_fns = analyze_source(
+      "def f(a, b):\n    x = type is [a == b]\n"
+      "    if x:\n        return 1\n",
+      Language::Python);
+    if (soft_type_fns.size() != 1 || soft_type_fns[0].complexity != 1) {
+      std::cerr << "Soft type expression was corrupted\n";
+      ok = false;
+    }
     const std::string c_bom =
       "\xEF\xBB\xBF"
       "int f(int x) { if (x) return 1; return 0; }\n";
