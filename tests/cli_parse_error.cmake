@@ -7,6 +7,8 @@ file(REMOVE_RECURSE "${work_dir}")
 file(MAKE_DIRECTORY "${work_dir}")
 
 file(WRITE "${work_dir}/bad.py" "def f(:\n    pass\n")
+string(ASCII 255 invalid_byte)
+file(WRITE "${work_dir}/bad_encoding.py" "def h():\n    x = \"${invalid_byte}\"\n")
 file(WRITE "${work_dir}/ok.py" "def g(x):\n    if x:\n        return 1\n")
 
 execute_process(
@@ -39,4 +41,20 @@ if(NOT rc2 EQUAL 1)
 endif()
 if(NOT out2 MATCHES "\"function\": \"g@1\"")
   message(FATAL_ERROR "Expected surviving row with threshold, got: ${out2}")
+endif()
+
+execute_process(
+  COMMAND "${COGNITY}" "${work_dir}/bad_encoding.py" "${work_dir}/ok.py" -json
+  RESULT_VARIABLE rc3
+  OUTPUT_VARIABLE out3
+  ERROR_VARIABLE err3
+)
+if(NOT rc3 EQUAL 1)
+  message(FATAL_ERROR "Expected exit 1 for encoding failure, got ${rc3}\n${err3}")
+endif()
+if(NOT err3 MATCHES "Failed to process .*bad_encoding\.py")
+  message(FATAL_ERROR "Expected encoding failure on stderr, got: ${err3}")
+endif()
+if(NOT out3 MATCHES "\"function\": \"g@1\"")
+  message(FATAL_ERROR "Expected surviving row after encoding failure, got: ${out3}")
 endif()

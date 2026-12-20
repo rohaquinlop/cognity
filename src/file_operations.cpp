@@ -703,8 +703,19 @@ void rewrite_type_param_defaults(std::string& s) {
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
     if (!statement_start) continue;
     statement_start = false;
-    const std::string_view word(s.data() + start, i - start);
-    if (word != "def" && word != "class" && word != "type") continue;
+    const std::string word(s.data() + start, i - start);
+    if (word == "async") {
+      size_t q = skip_space_continuation(i);
+      if (q >= s.size() || !is_ident_char(static_cast<unsigned char>(s[q])))
+        continue;
+      const size_t kw_start = q;
+      while (q < s.size() && is_ident_char(static_cast<unsigned char>(s[q])))
+        ++q;
+      if (std::string_view(s).substr(kw_start, q - kw_start) != "def") continue;
+      i = q;
+    } else if (word != "def" && word != "class" && word != "type") {
+      continue;
+    }
     size_t p = skip_space_continuation(i);
     if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
       continue;
@@ -758,8 +769,15 @@ void rewrite_type_param_defaults(std::string& s) {
       } else if (inner == 0 && ch == ',' && has_eq) {
         has_eq = false;
       } else if (inner == 0 && ch == '=' && !has_eq) {
-        s[k] = ':';
-        has_eq = true;
+        const bool part_of_operator =
+          (k > open + 1 &&
+           (s[k - 1] == '=' || s[k - 1] == '<' || s[k - 1] == '>' ||
+            s[k - 1] == '!' || s[k - 1] == ':')) ||
+          (k + 1 < close && s[k + 1] == '=');
+        if (!part_of_operator) {
+          s[k] = ':';
+          has_eq = true;
+        }
       }
       ++k;
     }

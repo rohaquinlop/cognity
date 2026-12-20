@@ -2267,6 +2267,16 @@ int main() {
            "PEP 696 comment bracket in type params");
     parses("def f \\\n[T = int]():\n    pass\n", Language::Python,
            "PEP 696 continuation type default");
+    parses("async def f[T = int]():\n    pass\n", Language::Python,
+           "PEP 696 async def type default");
+    parses("def f[T: A == B]():\n    pass\n", Language::Python,
+           "PEP 696 comparison in bound");
+    parses("def f[T: A != B]():\n    pass\n", Language::Python,
+           "PEP 696 not-equal comparison in bound");
+    parses("def f[T: A <= B]():\n    pass\n", Language::Python,
+           "PEP 696 less-equal comparison in bound");
+    parses("def f[T: A >= B]():\n    pass\n", Language::Python,
+           "PEP 696 greater-equal comparison in bound");
     auto attribute_type_fns = analyze_source(
       "def f(item, types):\n"
       "    if item.type in [t for t in types if t != \"none\"]:\n"
