@@ -2052,6 +2052,12 @@ int main() {
             "out of range iso8859 codec");
     rejects("# coding: latin999\nx = 1\n", Language::Python,
             "out of range latin codec");
+    rejects("# coding: cp1252_1987\nx = 1\n", Language::Python,
+            "bogus cp125 year suffix");
+    rejects("# coding: latin_2_1987\nx = 1\n", Language::Python,
+            "bogus latin year suffix");
+    rejects("# coding: iso_8859_2_9999\nx = 1\n", Language::Python,
+            "bogus iso year suffix");
     std::string cp1252_bad = "# coding: cp1252\nx = '";
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
@@ -2076,12 +2082,19 @@ int main() {
         std::cerr << "Second-line coding cookie failed\n";
         ok = false;
       }
-      auto latin_alias_fns = analyze_source(
-        "# coding: latin_2\ndef f():\n    if a:\n        return 1\n",
-        Language::Python);
-      if (latin_alias_fns.size() != 1 || latin_alias_fns[0].complexity != 1) {
-        std::cerr << "Valid latin alias was rejected\n";
-        ok = false;
+      const std::vector<std::string> latin_aliases = {"iso8859", "csisolatin1",
+                                                      "ibm819", "iso_ir_100"};
+      for (const auto& alias : latin_aliases) {
+        std::string src = "# coding: " + alias + "\ndef caf";
+        src.push_back(static_cast<char>(0xE9));
+        src += "():\n    if a:\n        return 1\n";
+        auto latin_alias_fns = analyze_source(src, Language::Python);
+        if (latin_alias_fns.size() != 1 ||
+            latin_alias_fns[0].name != "caf\xC3\xA9" ||
+            latin_alias_fns[0].complexity != 1) {
+          std::cerr << "Valid latin alias was rejected: " << alias << "\n";
+          ok = false;
+        }
       }
       auto iso_alias_fns = analyze_source(
         "# coding: iso_8859_2_1987\ndef f():\n    if a:\n        return 1\n",
@@ -2159,6 +2172,32 @@ int main() {
     if (nested_tstring_fns.size() != 1 ||
         nested_tstring_fns[0].complexity != 1) {
       std::cerr << "Nested template string source scored wrong\n";
+      ok = false;
+    }
+    auto bom_tstring_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "t\"x\"\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (bom_tstring_fns.size() != 1 || bom_tstring_fns[0].complexity != 1) {
+      std::cerr << "BOM template string source scored wrong\n";
+      ok = false;
+    }
+    auto bom_nested_tstring_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "f\"{t'x'}\"\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (bom_nested_tstring_fns.size() != 1 ||
+        bom_nested_tstring_fns[0].complexity != 1) {
+      std::cerr << "BOM nested template string source scored wrong\n";
+      ok = false;
+    }
+    auto bom_fstring_unpack_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
+      Language::Python);
+    if (bom_fstring_unpack_fns.size() != 1 ||
+        bom_fstring_unpack_fns[0].complexity != 1) {
+      std::cerr << "BOM f-string comprehension source scored wrong\n";
       ok = false;
     }
     auto backslash_lazy_fns = analyze_source(

@@ -219,7 +219,8 @@ void rewrite_lazy_imports(std::string& s) {
 // lacks. Rewrite the t prefix to f in place, preserving byte offsets, so the
 // interpolation expressions parse and score as f-string expressions.
 void rewrite_template_strings(std::string& s) {
-  for (size_t i = skip_bom(s); i < s.size();) {
+  const size_t bom = skip_bom(s);
+  for (size_t i = bom; i < s.size();) {
     const char c = s[i];
     if (c == '#') {
       while (i < s.size() && s[i] != '\n') ++i;
@@ -235,7 +236,7 @@ void rewrite_template_strings(std::string& s) {
       continue;
     }
     size_t start = i;
-    while (start > 0) {
+    while (start > bom) {
       const char p = s[start - 1];
       if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
           p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
@@ -244,7 +245,7 @@ void rewrite_template_strings(std::string& s) {
         break;
     }
     const bool boundary =
-      start == 0 || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+      start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
     bool has_t = false;
     bool has_f = false;
     if (boundary)
@@ -317,7 +318,8 @@ void rewrite_template_strings(std::string& s) {
 }
 
 void blank_fstring_splats(std::string& s) {
-  for (size_t i = skip_bom(s); i < s.size();) {
+  const size_t bom = skip_bom(s);
+  for (size_t i = bom; i < s.size();) {
     const char c = s[i];
     if (c == '#') {
       while (i < s.size() && s[i] != '\n') ++i;
@@ -333,7 +335,7 @@ void blank_fstring_splats(std::string& s) {
       continue;
     }
     size_t start = i;
-    while (start > 0) {
+    while (start > bom) {
       const char p = s[start - 1];
       if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
           p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
@@ -342,7 +344,7 @@ void blank_fstring_splats(std::string& s) {
         break;
     }
     const bool boundary =
-      start == 0 || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+      start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
     bool is_f = false;
     if (boundary)
       for (size_t k = start; k < i; ++k)
@@ -474,54 +476,225 @@ Codec codec_named(const std::string& raw) {
   for (std::string_view n : kUtf8)
     if (name == n) return Codec::Utf8;
 
-  constexpr std::array<std::string_view, 10> kLatin1 = {
-    "latin_1",   "latin1", "latin", "l1",          "iso_8859_1",
-    "iso8859_1", "8859",   "cp819", "iso_latin_1", "iso_8859_1_1987"};
-  for (std::string_view n : kLatin1)
+  constexpr std::array<std::string_view, 13> kLatin1Aliases = {
+    "8859",      "cp819",      "csisolatin1",     "ibm819",     "iso8859",
+    "iso8859_1", "iso_8859_1", "iso_8859_1_1987", "iso_ir_100", "l1",
+    "latin",     "latin1",     "latin_1",
+  };
+  for (std::string_view n : kLatin1Aliases)
     if (name == n) return Codec::Latin1;
 
-  constexpr std::array<std::string_view, 33> kAscii = {
-    "ascii",       "us_ascii",   "646",        "us",          "mac_roman",
-    "macroman",    "macintosh",  "mac_latin2", "maclatin2",   "mac_cyrillic",
-    "maccyrillic", "mac_greek",  "macgreek",   "mac_iceland", "maciceland",
-    "mac_turkish", "macturkish", "euc_jp",     "eucjp",       "euc_kr",
-    "euckr",       "gbk",        "gb2312",     "gb18030",     "big5",
-    "big5hkscs",   "shift_jis",  "shiftjis",   "sjis",        "cp932",
-    "cp936",       "cp949",      "cp950"};
-  for (std::string_view n : kAscii)
-    if (name == n) return Codec::AsciiCompatible;
-  auto numbered_suffix = [&](std::string_view prefix, int low, int high,
-                             int skip) {
-    if (!name.starts_with(prefix)) return false;
-    const std::string_view tail(name.data() + prefix.size(),
-                                name.size() - prefix.size());
-    if (tail.empty() || tail.size() > 6) return false;
-    size_t p = 0;
-    int value = 0;
-    while (p < tail.size() && tail[p] >= '0' && tail[p] <= '9') {
-      value = value * 10 + (tail[p] - '0');
-      ++p;
-    }
-    if (p == 0) return false;
-    if (p < tail.size()) {
-      if (tail[p] != '_') return false;
-      bool has_year = false;
-      for (++p; p < tail.size(); ++p) {
-        if (tail[p] < '0' || tail[p] > '9') return false;
-        has_year = true;
-      }
-      if (!has_year) return false;
-    }
-    return value >= low && value <= high && value != skip;
+  constexpr std::array<std::string_view, 206> kAsciiAliases = {
+    "1250",
+    "1251",
+    "1252",
+    "1253",
+    "1254",
+    "1255",
+    "1256",
+    "1257",
+    "1258",
+    "646",
+    "932",
+    "936",
+    "949",
+    "950",
+    "ansi_x3.4_1968",
+    "ansi_x3.4_1986",
+    "ansi_x3_4_1968",
+    "arabic",
+    "ascii",
+    "asmo_708",
+    "big5",
+    "big5_hkscs",
+    "big5_tw",
+    "big5hkscs",
+    "chinese",
+    "cp1250",
+    "cp1251",
+    "cp1252",
+    "cp1253",
+    "cp1254",
+    "cp1255",
+    "cp1256",
+    "cp1257",
+    "cp1258",
+    "cp367",
+    "cp932",
+    "cp936",
+    "cp949",
+    "cp950",
+    "csascii",
+    "csbig5",
+    "cseuckr",
+    "csiso58gb231280",
+    "csisolatin2",
+    "csisolatin3",
+    "csisolatin4",
+    "csisolatin5",
+    "csisolatin6",
+    "csisolatinarabic",
+    "csisolatincyrillic",
+    "csisolatingreek",
+    "csisolatinhebrew",
+    "cskoi8r",
+    "csshiftjis",
+    "cyrillic",
+    "ecma_114",
+    "ecma_118",
+    "elot_928",
+    "euc_cn",
+    "euc_jp",
+    "euc_kr",
+    "euccn",
+    "eucgb2312_cn",
+    "eucjp",
+    "euckr",
+    "gb18030",
+    "gb18030_2000",
+    "gb2312",
+    "gb2312_1980",
+    "gb2312_80",
+    "gbk",
+    "greek",
+    "greek8",
+    "hebrew",
+    "hkscs",
+    "ibm367",
+    "iso646_us",
+    "iso8859_10",
+    "iso8859_11",
+    "iso8859_13",
+    "iso8859_14",
+    "iso8859_15",
+    "iso8859_16",
+    "iso8859_2",
+    "iso8859_3",
+    "iso8859_4",
+    "iso8859_5",
+    "iso8859_6",
+    "iso8859_7",
+    "iso8859_8",
+    "iso8859_9",
+    "iso_646.irv_1991",
+    "iso_8859_10",
+    "iso_8859_10_1992",
+    "iso_8859_11",
+    "iso_8859_11_2001",
+    "iso_8859_13",
+    "iso_8859_14",
+    "iso_8859_14_1998",
+    "iso_8859_15",
+    "iso_8859_16",
+    "iso_8859_16_2001",
+    "iso_8859_2",
+    "iso_8859_2_1987",
+    "iso_8859_3",
+    "iso_8859_3_1988",
+    "iso_8859_4",
+    "iso_8859_4_1988",
+    "iso_8859_5",
+    "iso_8859_5_1988",
+    "iso_8859_6",
+    "iso_8859_6_1987",
+    "iso_8859_7",
+    "iso_8859_7_1987",
+    "iso_8859_8",
+    "iso_8859_8_1988",
+    "iso_8859_8_e",
+    "iso_8859_8_i",
+    "iso_8859_9",
+    "iso_8859_9_1989",
+    "iso_celtic",
+    "iso_ir_101",
+    "iso_ir_109",
+    "iso_ir_110",
+    "iso_ir_126",
+    "iso_ir_127",
+    "iso_ir_138",
+    "iso_ir_144",
+    "iso_ir_148",
+    "iso_ir_157",
+    "iso_ir_199",
+    "iso_ir_226",
+    "iso_ir_58",
+    "iso_ir_6",
+    "koi8_r",
+    "koi8_t",
+    "koi8_u",
+    "korean",
+    "ks_c_5601",
+    "ks_c_5601_1987",
+    "ks_x_1001",
+    "ksc5601",
+    "ksx1001",
+    "l10",
+    "l2",
+    "l3",
+    "l4",
+    "l5",
+    "l6",
+    "l7",
+    "l8",
+    "l9",
+    "latin10",
+    "latin2",
+    "latin3",
+    "latin4",
+    "latin5",
+    "latin6",
+    "latin7",
+    "latin8",
+    "latin9",
+    "mac_centeuro",
+    "mac_cyrillic",
+    "mac_greek",
+    "mac_iceland",
+    "mac_latin2",
+    "mac_roman",
+    "mac_turkish",
+    "maccentraleurope",
+    "maccyrillic",
+    "macgreek",
+    "maciceland",
+    "macintosh",
+    "maclatin2",
+    "macroman",
+    "macturkish",
+    "ms932",
+    "ms936",
+    "ms949",
+    "ms950",
+    "ms_kanji",
+    "mskanji",
+    "s_jis",
+    "shift_jis",
+    "shiftjis",
+    "sjis",
+    "thai",
+    "u_jis",
+    "uhc",
+    "ujis",
+    "us",
+    "us_ascii",
+    "windows_1250",
+    "windows_1251",
+    "windows_1252",
+    "windows_1253",
+    "windows_1254",
+    "windows_1255",
+    "windows_1256",
+    "windows_1257",
+    "windows_1258",
+    "windows_31j",
+    "x_mac_japanese",
+    "x_mac_korean",
+    "x_mac_simp_chinese",
+    "x_mac_trad_chinese",
   };
-  if (numbered_suffix("cp125", 0, 8, -1) ||
-      numbered_suffix("windows_125", 0, 8, -1) ||
-      numbered_suffix("iso8859_", 1, 16, 12) ||
-      numbered_suffix("iso_8859_", 1, 16, 12) ||
-      numbered_suffix("latin_", 2, 10, -1) ||
-      numbered_suffix("latin", 2, 10, -1) || name == "koi8_r" ||
-      name == "koi8_u" || name == "koi8_t")
-    return Codec::AsciiCompatible;
+
+  for (std::string_view n : kAsciiAliases)
+    if (name == n) return Codec::AsciiCompatible;
 
   throw std::runtime_error("declares the '" + name +
                            "' encoding, which cognity cannot decode");
