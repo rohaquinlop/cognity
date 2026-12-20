@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -1992,6 +1993,133 @@ int main() {
     if (found.size() != 1 || found[0].call.row != 4) {
       std::cerr << "Recursion: self call not reported on its first call row\n";
       ok = false;
+    }
+  }
+
+  {
+    auto rejects = [&](const std::string& code, Language lang,
+                       const char* label) {
+      try {
+        (void)analyze_source(code, lang);
+        std::cerr << "Parse/encoding case was accepted: " << label << "\n";
+        ok = false;
+      } catch (const std::runtime_error&) {
+      }
+    };
+    rejects("def f(:\n    pass\n", Language::Python, "python syntax error");
+    rejects("function f( {\n", Language::JavaScript, "javascript syntax error");
+    rejects("const x = ;\n", Language::TypeScript, "typescript syntax error");
+    rejects("int f( {\n", Language::C, "c syntax error");
+    rejects("int f( {\n", Language::Cpp, "cpp syntax error");
+
+    std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
+    latin.push_back(static_cast<char>(0xE9));
+    latin += "():\n    if a:\n        return 1\n";
+    auto latin_fns = analyze_source(latin, Language::Python);
+    if (latin_fns.size() != 1 || latin_fns[0].name != "caf\xC3\xA9" ||
+        latin_fns[0].complexity != 1) {
+      std::cerr << "Python latin-1 cookie decoding failed\n";
+      ok = false;
+    }
+
+    const std::string bom =
+      "\xEF\xBB\xBF"
+      "def bom():\n    if a:\n        return 1\n";
+    auto bom_fns = analyze_source(bom, Language::Python);
+    if (bom_fns.size() != 1 || bom_fns[0].name != "bom" ||
+        bom_fns[0].complexity != 1) {
+      std::cerr << "Python UTF-8 BOM decoding failed\n";
+      ok = false;
+    }
+
+    std::string invalid_utf8 = "def f():\n    x = \"";
+    invalid_utf8.push_back(static_cast<char>(0xFF));
+    invalid_utf8 += "\"\n";
+    rejects(invalid_utf8, Language::Python, "python invalid UTF-8");
+    rejects(invalid_utf8, Language::JavaScript, "javascript invalid UTF-8");
+    rejects("# coding: utf-7\nx = 1\n", Language::Python, "utf-7 cookie");
+    std::string cp1252_bad = "# coding: cp1252\nx = '";
+    cp1252_bad.push_back(static_cast<char>(0x93));
+    cp1252_bad += "'\n";
+    rejects(cp1252_bad, Language::Python, "cp1252 non-ASCII byte");
+    rejects(
+      "\xEF\xBB\xBF"
+      "# coding: latin-1\nx = 1\n",
+      Language::Python, "BOM with latin-1 cookie");
+    try {
+      auto ascii_fns = analyze_source(
+        "# coding: cp1252\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (ascii_fns.size() != 1 || ascii_fns[0].complexity != 1) {
+        std::cerr << "ASCII-compatible cookie failed for ASCII source\n";
+        ok = false;
+      }
+      auto second_line_fns = analyze_source(
+        "#!/usr/bin/env python\n# coding: latin-1\n"
+        "def f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (second_line_fns.size() != 1 || second_line_fns[0].complexity != 1) {
+        std::cerr << "Second-line coding cookie failed\n";
+        ok = false;
+      }
+    } catch (const std::runtime_error&) {
+      std::cerr << "Valid encoding case was rejected\n";
+      ok = false;
+    }
+
+    auto parses = [&](const std::string& code, Language lang,
+                      const char* label) {
+      try {
+        (void)analyze_source(code, lang);
+      } catch (const std::runtime_error&) {
+        std::cerr << "Valid syntax was rejected: " << label << "\n";
+        ok = false;
+      }
+    };
+    parses(
+      "def f(x):\n    try:\n        pass\n    except* ValueError:\n"
+      "        pass\n",
+      Language::Python, "except*");
+    auto lazy_fns = analyze_source(
+      "lazy import json\nlazy from os import path\n"
+      "def f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (lazy_fns.size() != 1 || lazy_fns[0].name != "f" ||
+        lazy_fns[0].complexity != 1) {
+      std::cerr << "Lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto lazy_name = analyze_source(
+      "def f(xs):\n    lazy = 1\n    if lazy:\n        return xs\n",
+      Language::Python);
+    if (lazy_name.size() != 1 || lazy_name[0].complexity != 1) {
+      std::cerr << "Lazy identifier source scored wrong\n";
+      ok = false;
+    }
+    const std::vector<std::pair<std::string, std::string>> unpacked = {
+      {"[*xs for xs in xss]", "[xs for xs in xss]"},
+      {"[*\"p\" + xs for xs in xss if xs and xss]",
+       "[\"p\" + xs for xs in xss if xs and xss]"},
+      {"{*xs for xs in xss}", "{xs for xs in xss}"},
+      {"{**xs for xs in xss}", "{xs for xs in xss}"},
+      {"(*xs for xs in xss)", "(xs for xs in xss)"},
+      {"(*(\"p\", xs) for xs in xss)", "((\"p\", xs) for xs in xss)"},
+    };
+    for (const auto& [u, plain] : unpacked) {
+      auto wrap = [](const std::string& expr) {
+        return "def f(xss):\n    if xss:\n        return " + expr + "\n";
+      };
+      try {
+        auto a = total(analyze_source(wrap(u), Language::Python));
+        auto b = total(analyze_source(wrap(plain), Language::Python));
+        if (a != b) {
+          std::cerr << "Unpacking comprehension mismatch for " << u << "\n";
+          ok = false;
+        }
+      } catch (const std::runtime_error&) {
+        std::cerr << "Unpacking comprehension rejected: " << u << "\n";
+        ok = false;
+      }
     }
   }
 

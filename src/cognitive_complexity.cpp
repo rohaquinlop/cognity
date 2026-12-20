@@ -1,9 +1,12 @@
 #include "../include/cognitive_complexity.h"
+#include "../include/file_operations.h"
 #include "../include/gsg.h"
 #include "../include/languages.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <ranges>
+#include <stdexcept>
 
 static inline LineComplexity build_line_complexity_from_loc(
   const SourceLoc& loc, unsigned int c) {
@@ -75,9 +78,17 @@ std::vector<FunctionComplexity> functions_complexity_file(
   const std::string& source_code, TSParser* parser, Language lang) {
   std::vector<FunctionComplexity> functions;
 
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, source_code.c_str(),
-                                        strlen(source_code.c_str()));
+  const std::string source = decode_source(source_code, lang);
+  if (source.size() > UINT32_MAX)
+    throw std::runtime_error("Failed to parse code: source is too large");
+  TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
+                                        static_cast<uint32_t>(source.size()));
+  if (tree == nullptr) throw std::runtime_error("Failed to parse code");
   TSNode root_node = ts_tree_root_node(tree);
+  if (ts_node_is_error(root_node) || ts_node_has_error(root_node)) {
+    ts_tree_delete(tree);
+    throw std::runtime_error("Failed to parse code");
+  }
 
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) {
@@ -86,8 +97,8 @@ std::vector<FunctionComplexity> functions_complexity_file(
   }
 
   auto builder = info->make_builder();
-  auto func_nodes = builder->build_functions(root_node, source_code);
-  auto recursive = builder->recursive_defs(root_node, source_code);
+  auto func_nodes = builder->build_functions(root_node, source);
+  auto recursive = builder->recursive_defs(root_node, source);
   std::ranges::sort(recursive, {}, &RecursiveDef::def_start_byte);
   for (const auto& fn : func_nodes) {
     unsigned int c = 0;
