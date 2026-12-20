@@ -65,6 +65,12 @@ int main(int argc, char** argv) {
     std::vector<FunctionComplexity> functions_complexity;
     try {
       source_code = load_file_content(path);
+    } catch (const std::runtime_error& e) {
+      cli_helpers::print_error(e.what());
+      had_failure = true;
+      continue;
+    }
+    try {
       functions_complexity =
         functions_complexity_file(source_code, parser, lang);
     } catch (const std::runtime_error& e) {

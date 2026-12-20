@@ -2004,6 +2004,7 @@ int main() {
         std::cerr << "Parse/encoding case was accepted: " << label << "\n";
         ok = false;
       } catch (const std::runtime_error&) {
+        return;
       }
     };
     rejects("def f(:\n    pass\n", Language::Python, "python syntax error");
@@ -2011,6 +2012,7 @@ int main() {
     rejects("const x = ;\n", Language::TypeScript, "typescript syntax error");
     rejects("int f( {\n", Language::C, "c syntax error");
     rejects("int f( {\n", Language::Cpp, "cpp syntax error");
+    rejects("int f() { return 1 }\n", Language::C, "c missing node");
 
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
@@ -2038,6 +2040,10 @@ int main() {
     rejects(invalid_utf8, Language::Python, "python invalid UTF-8");
     rejects(invalid_utf8, Language::JavaScript, "javascript invalid UTF-8");
     rejects("# coding: utf-7\nx = 1\n", Language::Python, "utf-7 cookie");
+    rejects("# coding: cp125-bogus\nx = 1\n", Language::Python,
+            "unknown cp125 family codec");
+    rejects("# coding: latin_bogus\nx = 1\n", Language::Python,
+            "unknown latin family codec");
     std::string cp1252_bad = "# coding: cp1252\nx = '";
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
@@ -2060,6 +2066,16 @@ int main() {
         Language::Python);
       if (second_line_fns.size() != 1 || second_line_fns[0].complexity != 1) {
         std::cerr << "Second-line coding cookie failed\n";
+        ok = false;
+      }
+      auto nonascii_cookie_fns = analyze_source(
+        "# caf\xC3\xA9 coding: latin-1\ndef caf\xC3\xA9():\n"
+        "    if a:\n        return 1\n",
+        Language::Python);
+      if (nonascii_cookie_fns.size() != 1 ||
+          nonascii_cookie_fns[0].name != "caf\xC3\xA9" ||
+          nonascii_cookie_fns[0].complexity != 1) {
+        std::cerr << "Non-ASCII cookie line was honored\n";
         ok = false;
       }
     } catch (const std::runtime_error&) {
@@ -2085,8 +2101,33 @@ int main() {
       "def f(x):\n    if x:\n        return 1\n",
       Language::Python);
     if (lazy_fns.size() != 1 || lazy_fns[0].name != "f" ||
-        lazy_fns[0].complexity != 1) {
+        lazy_fns[0].complexity != 1 || lazy_fns[0].row != 2 ||
+        row_cost(lazy_fns, 3) != 1) {
       std::cerr << "Lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto bom_lazy_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (bom_lazy_fns.size() != 1 || bom_lazy_fns[0].name != "f" ||
+        bom_lazy_fns[0].complexity != 1 || bom_lazy_fns[0].row != 1) {
+      std::cerr << "BOM lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto inline_lazy_fns = analyze_source(
+      "if x: lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (inline_lazy_fns.size() != 1 || inline_lazy_fns[0].complexity != 1) {
+      std::cerr << "Inline lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto tstring_fns = analyze_source(
+      "def f(x):\n    s = t\"{x if a else b}\"\n"
+      "    if x:\n        return 1\n",
+      Language::Python);
+    if (tstring_fns.size() != 1 || tstring_fns[0].complexity != 2) {
+      std::cerr << "Template string source scored wrong\n";
       ok = false;
     }
     auto lazy_name = analyze_source(
@@ -2120,6 +2161,21 @@ int main() {
         std::cerr << "Unpacking comprehension rejected: " << u << "\n";
         ok = false;
       }
+    }
+    try {
+      auto wrapped = total(analyze_source(
+        "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
+        Language::Python));
+      auto plain = total(analyze_source(
+        "def f(xss):\n    if xss:\n        return f\"{[xs for xs in xss]}\"\n",
+        Language::Python));
+      if (wrapped != plain) {
+        std::cerr << "Unpacking comprehension in f-string mismatch\n";
+        ok = false;
+      }
+    } catch (const std::runtime_error&) {
+      std::cerr << "Unpacking comprehension in f-string rejected\n";
+      ok = false;
     }
   }
 

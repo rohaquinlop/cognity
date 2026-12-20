@@ -191,3 +191,9 @@ target_compile_definitions(cognity_tests PRIVATE ${COGNITY_NODE_TYPES_DEFS})
 
 enable_testing()
 add_test(NAME cognity_complexity_tests COMMAND cognity_tests)
+add_test(
+  NAME cognity_cli_parse_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOGNITY=$<TARGET_FILE:cognity>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_parse_error.cmake
+)

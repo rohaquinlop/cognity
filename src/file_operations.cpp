@@ -1,5 +1,6 @@
 #include "../include/file_operations.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -7,11 +8,16 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
 constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
+
+size_t skip_bom(std::string_view s) {
+  return s.starts_with(kUtf8Bom) ? kUtf8Bom.size() : 0;
+}
 
 bool is_ident_char(unsigned char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -57,7 +63,7 @@ void blank_comprehension_splats(std::string& s) {
     bool saw_for{false};
   };
   std::vector<Frame> stack;
-  for (size_t i = 0; i < s.size();) {
+  for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
     if (c == '#') {
       while (i < s.size() && s[i] != '\n') ++i;
@@ -121,7 +127,7 @@ void blank_comprehension_splats(std::string& s) {
 void rewrite_lazy_imports(std::string& s) {
   bool statement_start = true;
   int bracket_depth = 0;
-  for (size_t i = 0; i < s.size();) {
+  for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
     if (c == '#') {
       while (i < s.size() && s[i] != '\n') ++i;
@@ -149,10 +155,18 @@ void rewrite_lazy_imports(std::string& s) {
       ++i;
       continue;
     }
-    if (c == ';' && bracket_depth == 0) {
+    if ((c == ';' || c == ':') && bracket_depth == 0) {
       statement_start = true;
       ++i;
       continue;
+    }
+    if (c == '\\' && bracket_depth == 0) {
+      size_t next = i + 1;
+      if (next < s.size() && s[next] == '\r') ++next;
+      if (next < s.size() && s[next] == '\n') {
+        i = next + 1;
+        continue;
+      }
     }
     if ((c == ' ' || c == '\t' || c == '\r' || c == '\f') && statement_start) {
       ++i;
@@ -169,9 +183,16 @@ void rewrite_lazy_imports(std::string& s) {
     if (statement_start && word == "lazy" && i + 1 < s.size() &&
         (s[i] == ' ' || s[i] == '\t')) {
       size_t word_start = i + 1;
-      while (word_start < s.size() &&
-             (s[word_start] == ' ' || s[word_start] == '\t'))
-        ++word_start;
+      auto skip_hspace = [&](size_t p) {
+        while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+        return p;
+      };
+      word_start = skip_hspace(word_start);
+      if (word_start < s.size() && s[word_start] == '\\') {
+        size_t p = word_start + 1;
+        if (p < s.size() && s[p] == '\r') ++p;
+        if (p < s.size() && s[p] == '\n') word_start = skip_hspace(p + 1);
+      }
       const size_t word_end = [&] {
         size_t p = word_start;
         while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p])))
@@ -194,7 +215,147 @@ void rewrite_lazy_imports(std::string& s) {
   }
 }
 
+// Python 3.14 template strings (t"...") are valid syntax the pinned grammar
+// lacks. Rewrite the t prefix to f in place, preserving byte offsets, so the
+// interpolation expressions parse and score as f-string expressions.
+void rewrite_template_strings(std::string& s) {
+  for (size_t i = skip_bom(s); i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      size_t start = i;
+      while (start > 0) {
+        const char p = s[start - 1];
+        if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
+            p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
+          --start;
+        else
+          break;
+      }
+      const bool boundary =
+        start == 0 || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+      if (boundary && start < i) {
+        bool has_t = false;
+        bool has_f = false;
+        for (size_t k = start; k < i; ++k) {
+          has_t = has_t || s[k] == 't' || s[k] == 'T';
+          has_f = has_f || s[k] == 'f' || s[k] == 'F';
+        }
+        if (has_t && !has_f) {
+          for (size_t k = start; k < i; ++k)
+            if (s[k] == 't')
+              s[k] = 'f';
+            else if (s[k] == 'T')
+              s[k] = 'F';
+        }
+      }
+      skip_string(s, i);
+      continue;
+    }
+    if (is_ident_char(static_cast<unsigned char>(c))) {
+      while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
+        ++i;
+      continue;
+    }
+    ++i;
+  }
+}
+
+void blank_fstring_splats(std::string& s) {
+  for (size_t i = skip_bom(s); i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (is_ident_char(static_cast<unsigned char>(c))) {
+      while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
+        ++i;
+      continue;
+    }
+    if (c != '\'' && c != '"') {
+      ++i;
+      continue;
+    }
+    size_t start = i;
+    while (start > 0) {
+      const char p = s[start - 1];
+      if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
+          p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
+        --start;
+      else
+        break;
+    }
+    const bool boundary =
+      start == 0 || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+    bool is_f = false;
+    if (boundary)
+      for (size_t k = start; k < i; ++k)
+        is_f = is_f || s[k] == 'f' || s[k] == 'F';
+    if (!is_f) {
+      skip_string(s, i);
+      continue;
+    }
+    const char quote = c;
+    const bool triple =
+      i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
+    i += triple ? 3 : 1;
+    while (i < s.size()) {
+      if (s[i] == '\\') {
+        i += i + 1 < s.size() ? 2 : 1;
+        continue;
+      }
+      if (s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
+        const size_t expr_start = i + 1;
+        size_t j = expr_start;
+        int depth = 1;
+        while (j < s.size() && depth > 0) {
+          if (s[j] == '\'' || s[j] == '"') {
+            skip_string(s, j);
+            continue;
+          }
+          if (s[j] == '{') ++depth;
+          if (s[j] == '}') --depth;
+          if (depth == 0) break;
+          ++j;
+        }
+        if (depth == 0) {
+          std::string expr = s.substr(expr_start, j - expr_start);
+          blank_fstring_splats(expr);
+          blank_comprehension_splats(expr);
+          s.replace(expr_start, j - expr_start, expr);
+          i = j + 1;
+          continue;
+        }
+      }
+      if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
+        i += 2;
+        continue;
+      }
+      if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
+        i += 2;
+        continue;
+      }
+      if (!triple && s[i] == quote) {
+        ++i;
+        break;
+      }
+      if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
+          s[i + 2] == quote) {
+        i += 3;
+        break;
+      }
+      ++i;
+    }
+  }
+}
+
 std::string normalize_python_source(std::string source) {
+  rewrite_template_strings(source);
+  blank_fstring_splats(source);
   blank_comprehension_splats(source);
   rewrite_lazy_imports(source);
   return source;
@@ -203,41 +364,43 @@ std::string normalize_python_source(std::string source) {
 bool valid_utf8(std::string_view bytes) {
   size_t i = 0;
   while (i < bytes.size()) {
-    const unsigned char c = static_cast<unsigned char>(bytes[i]);
+    const auto c = static_cast<unsigned char>(bytes[i]);
     if (c < 0x80) {
       ++i;
       continue;
     }
     size_t len = 0;
-    uint32_t cp = 0;
-    if ((c & 0xE0) == 0xC0) {
+    uint32_t cp = 0u;
+    const auto uc = static_cast<unsigned int>(c);
+    if ((uc & 0xE0u) == 0xC0u) {
       len = 2;
-      cp = c & 0x1F;
-    } else if ((c & 0xF0) == 0xE0) {
+      cp = uc & 0x1Fu;
+    } else if ((uc & 0xF0u) == 0xE0u) {
       len = 3;
-      cp = c & 0x0F;
-    } else if ((c & 0xF8) == 0xF0) {
+      cp = uc & 0x0Fu;
+    } else if ((uc & 0xF8u) == 0xF0u) {
       len = 4;
-      cp = c & 0x07;
+      cp = uc & 0x07u;
     } else {
       return false;
     }
     if (i + len > bytes.size()) return false;
     for (size_t k = 1; k < len; ++k) {
-      const unsigned char cc = static_cast<unsigned char>(bytes[i + k]);
-      if ((cc & 0xC0) != 0x80) return false;
-      cp = (cp << 6) | (cc & 0x3F);
+      const auto cc = static_cast<unsigned char>(bytes[i + k]);
+      const auto ucc = static_cast<unsigned int>(cc);
+      if ((ucc & 0xC0u) != 0x80u) return false;
+      cp = (cp << 6u) | (ucc & 0x3Fu);
     }
-    if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) ||
-        (len == 4 && cp < 0x10000) || cp > 0x10FFFF ||
-        (cp >= 0xD800 && cp <= 0xDFFF))
+    if ((len == 2 && cp < 0x80u) || (len == 3 && cp < 0x800u) ||
+        (len == 4 && cp < 0x10000u) || cp > 0x10FFFFu ||
+        (cp >= 0xD800u && cp <= 0xDFFFu))
       return false;
     i += len;
   }
   return true;
 }
 
-enum class Codec { Utf8, Latin1, AsciiCompatible };
+enum class Codec : std::uint8_t { Utf8, Latin1, AsciiCompatible };
 
 std::string lower_ascii(std::string s) {
   for (char& c : s)
@@ -254,22 +417,22 @@ std::string normalize_codec_name(std::string name) {
 
 Codec codec_named(const std::string& raw) {
   const std::string name = normalize_codec_name(raw);
-  static constexpr std::string_view kUtf8[] = {"utf_8", "utf8", "u8", "utf",
-                                               "cp65001"};
+  constexpr std::array<std::string_view, 5> kUtf8 = {"utf_8", "utf8", "u8",
+                                                     "utf", "cp65001"};
   for (std::string_view n : kUtf8)
     if (name == n) return Codec::Utf8;
-  if (name.rfind("utf_8_", 0) == 0) return Codec::Utf8;
+  if (name.starts_with("utf_8_")) return Codec::Utf8;
 
-  static constexpr std::string_view kLatin1[] = {
+  constexpr std::array<std::string_view, 9> kLatin1 = {
     "latin_1",   "latin1", "latin", "l1",         "iso_8859_1",
     "iso8859_1", "8859",   "cp819", "iso_latin_1"};
   for (std::string_view n : kLatin1)
     if (name == n) return Codec::Latin1;
-  if (name.rfind("latin_1_", 0) == 0 || name.rfind("iso_8859_1_", 0) == 0 ||
-      name.rfind("iso_latin_1_", 0) == 0)
+  if (name.starts_with("latin_1_") || name.starts_with("iso_8859_1_") ||
+      name.starts_with("iso_latin_1_"))
     return Codec::Latin1;
 
-  static constexpr std::string_view kAscii[] = {
+  constexpr std::array<std::string_view, 33> kAscii = {
     "ascii",       "us_ascii",   "646",        "us",          "mac_roman",
     "macroman",    "macintosh",  "mac_latin2", "maclatin2",   "mac_cyrillic",
     "maccyrillic", "mac_greek",  "macgreek",   "mac_iceland", "maciceland",
@@ -279,16 +442,27 @@ Codec codec_named(const std::string& raw) {
     "cp936",       "cp949",      "cp950"};
   for (std::string_view n : kAscii)
     if (name == n) return Codec::AsciiCompatible;
-  static constexpr std::string_view kPrefixes[] = {
-    "cp125", "windows_125", "iso8859_", "iso_8859_", "latin", "koi8_"};
-  for (std::string_view p : kPrefixes)
-    if (name.rfind(p, 0) == 0) return Codec::AsciiCompatible;
+  auto digits_suffix = [&](std::string_view prefix) {
+    if (!name.starts_with(prefix)) return false;
+    const std::string_view tail(name.data() + prefix.size(),
+                                name.size() - prefix.size());
+    if (tail.empty()) return false;
+    for (char c : tail)
+      if (c < '0' || c > '9') return false;
+    return true;
+  };
+  if (digits_suffix("cp125") || digits_suffix("windows_125") ||
+      digits_suffix("iso8859_") || digits_suffix("iso_8859_") ||
+      digits_suffix("latin") || name == "koi8_r" || name == "koi8_u" ||
+      name == "koi8_t")
+    return Codec::AsciiCompatible;
 
   throw std::runtime_error("declares the '" + name +
                            "' encoding, which cognity cannot decode");
 }
-
 bool find_cookie(std::string_view line, std::string& out) {
+  for (char c : line)
+    if (static_cast<unsigned char>(c) >= 0x80) return false;
   size_t p = 0;
   while (p < line.size() &&
          (line[p] == ' ' || line[p] == '\t' || line[p] == '\f'))
@@ -344,7 +518,7 @@ Codec declared_codec(std::string_view body) {
 }
 
 std::string decode_python_source(const std::string& bytes) {
-  const bool has_bom = bytes.rfind(std::string(kUtf8Bom), 0) == 0;
+  const bool has_bom = std::string_view(bytes).starts_with(kUtf8Bom);
   const std::string_view body =
     has_bom ? std::string_view(bytes).substr(kUtf8Bom.size())
             : std::string_view(bytes);
@@ -364,8 +538,9 @@ std::string decode_python_source(const std::string& bytes) {
       if (c < 0x80) {
         decoded.push_back(static_cast<char>(c));
       } else {
-        decoded.push_back(static_cast<char>(0xC0 | (c >> 6)));
-        decoded.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+        const auto uc = static_cast<unsigned int>(c);
+        decoded.push_back(static_cast<char>(0xC0u | (uc >> 6u)));
+        decoded.push_back(static_cast<char>(0x80u | (uc & 0x3Fu)));
       }
     }
     return decoded;
