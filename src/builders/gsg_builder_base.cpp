@@ -1,7 +1,10 @@
 #include "../../include/builders/gsg_builder_base.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -9,6 +12,182 @@
 
 using std::string;
 using std::string_view;
+
+namespace {
+
+bool marker_ident(char c) {
+  const auto u = static_cast<unsigned char>(c);
+  return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
+         (u >= '0' && u <= '9') || u == '_' || u >= 0x80;
+}
+
+bool ascii_ieq(std::string_view text, size_t pos, std::string_view word) {
+  if (pos + word.size() > text.size()) return false;
+  for (size_t i = 0; i < word.size(); ++i) {
+    const auto a = static_cast<unsigned char>(text[pos + i]);
+    const auto b = static_cast<unsigned char>(word[i]);
+    if (std::tolower(a) != std::tolower(b)) return false;
+  }
+  return true;
+}
+
+size_t skip_hspace(std::string_view text, size_t pos) {
+  while (pos < text.size() &&
+         (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r'))
+    ++pos;
+  return pos;
+}
+
+bool match_word(std::string_view text, size_t& pos, std::string_view word) {
+  if (!ascii_ieq(text, pos, word)) return false;
+  const size_t end = pos + word.size();
+  if (end < text.size() && marker_ident(text[end])) return false;
+  if (pos > 0 && marker_ident(text[pos - 1])) return false;
+  pos = end;
+  return true;
+}
+
+bool valid_rule_list(std::string_view inside) {
+  if (inside.empty()) return true;
+  size_t start = 0;
+  while (start <= inside.size()) {
+    size_t comma = inside.find(',', start);
+    std::string_view tok = inside.substr(start, comma == std::string_view::npos
+                                                  ? std::string_view::npos
+                                                  : comma - start);
+    while (!tok.empty() && (tok.front() == ' ' || tok.front() == '\t'))
+      tok.remove_prefix(1);
+    while (!tok.empty() && (tok.back() == ' ' || tok.back() == '\t'))
+      tok.remove_suffix(1);
+    if (tok.empty()) return false;
+    if (!((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z')))
+      return false;
+    if (tok.size() < 2) return false;
+    for (size_t i = 1; i < tok.size(); ++i)
+      if (tok[i] < '0' || tok[i] > '9') return false;
+    if (comma == std::string_view::npos) break;
+    start = comma + 1;
+  }
+  return true;
+}
+
+bool is_rule_list(std::string_view text, size_t& pos) {
+  const size_t j = skip_hspace(text, pos);
+  if (j >= text.size() || text[j] != '[') return false;
+  const size_t close = text.find(']', j + 1);
+  if (close == std::string_view::npos) return false;
+  const bool valid = valid_rule_list(text.substr(j + 1, close - j - 1));
+  if (!valid) return false;
+  pos = close + 1;
+  return true;
+}
+
+std::optional<unsigned> marker_row(std::string_view text,
+                                   unsigned comment_start_row) {
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (i > 0 && marker_ident(text[i - 1])) continue;
+    for (std::string_view first : {"noqa", "cognity", "complexipy"}) {
+      size_t pos = i;
+      if (!match_word(text, pos, first)) continue;
+      pos = skip_hspace(text, pos);
+      if (pos >= text.size() || text[pos] != ':') continue;
+      ++pos;
+      pos = skip_hspace(text, pos);
+      const std::string_view second = first == "noqa"
+                                        ? std::string_view("complexipy")
+                                        : std::string_view("ignore");
+      if (!match_word(text, pos, second)) continue;
+      if (is_rule_list(text, pos)) continue;
+      unsigned row = comment_start_row;
+      for (size_t k = 0; k < i; ++k)
+        if (text[k] == '\n') ++row;
+      return row;
+    }
+  }
+  return std::nullopt;
+}
+
+bool has_marker_keyword(std::string_view source) {
+  for (size_t i = 0; i < source.size(); ++i) {
+    if (i > 0 && marker_ident(source[i - 1])) continue;
+    for (std::string_view word : {"cognity", "complexipy", "noqa"})
+      if (ascii_ieq(source, i, word)) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source)
+    : source_(&source) {
+  if (!has_marker_keyword(source)) return;
+  std::vector<TSNode> stack{root};
+  while (!stack.empty()) {
+    TSNode node = stack.back();
+    stack.pop_back();
+    const std::string ty = ts_node_grammar_type(node);
+    if (ty == "comment") {
+      const uint32_t a = ts_node_start_byte(node);
+      const uint32_t b = ts_node_end_byte(node);
+      const std::string_view text(source.data() + a, b - a);
+      const unsigned start_row = ts_node_start_point(node).row;
+      auto row = marker_row(text, start_row);
+      if (row.has_value())
+        comments_.push_back(
+          MarkerComment{.start_byte = a,
+                        .end_byte = b,
+                        .start_row = start_row,
+                        .end_row = ts_node_end_point(node).row,
+                        .marker_row = *row});
+      continue;
+    }
+    const uint32_t m = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < m; ++i)
+      stack.push_back(ts_node_named_child(node, i));
+  }
+}
+
+bool IgnoreScanner::standalone_before(const MarkerComment& comment,
+                                      unsigned definition_row) const {
+  if (comment.end_row + 1 != definition_row) return false;
+  const std::string& src = *source_;
+  size_t line_start = 0;
+  if (comment.start_byte > 0) {
+    const size_t pos = src.find_last_of("\r\n", comment.start_byte - 1);
+    if (pos != std::string::npos) line_start = pos + 1;
+  }
+  for (size_t i = line_start; i < comment.start_byte; ++i)
+    if (src[i] != ' ' && src[i] != '\t' && src[i] != '\f' && src[i] != '\r')
+      return false;
+  for (size_t i = comment.end_byte; i < src.size(); ++i) {
+    if (src[i] == '\n' || src[i] == '\r') break;
+    if (src[i] != ' ' && src[i] != '\t' && src[i] != '\f') return false;
+  }
+  return true;
+}
+
+bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) const {
+  if (comments_.empty()) return false;
+  const unsigned def_start = ts_node_start_point(def).row;
+  const unsigned start_row =
+    start_row_override == std::numeric_limits<unsigned>::max()
+      ? def_start
+      : std::min(def_start, start_row_override);
+  TSNode body = ts_node_child_by_field_name(def, "body", 4);
+  unsigned sig_end = def_start;
+  const uint32_t child_count = ts_node_named_child_count(def);
+  for (uint32_t i = 0; i < child_count; ++i) {
+    TSNode ch = ts_node_named_child(def, i);
+    if (!ts_node_is_null(body) && ts_node_eq(ch, body)) continue;
+    if (std::string_view(ts_node_grammar_type(ch)) == "comment") continue;
+    sig_end = std::max(sig_end, ts_node_end_point(ch).row);
+  }
+  for (const auto& c : comments_) {
+    if (c.marker_row >= start_row && c.marker_row <= sig_end) return true;
+    if (start_row > 0 && standalone_before(c, start_row)) return true;
+  }
+  return false;
+}
 
 SourceLoc ExprBuilderBase::loc(TSNode n) {
   TSPoint p = ts_node_start_point(n), q = ts_node_end_point(n);
