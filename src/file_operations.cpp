@@ -483,28 +483,72 @@ Codec codec_named(const std::string& raw) {
   std::string dotted = name;
   for (char& c : dotted)
     if (c == '.') c = '_';
-  constexpr std::array<std::string_view, 8> kUtf8 = {
-    "cp65001",   "u8",        "utf",   "utf8",
-    "utf8_ucs2", "utf8_ucs4", "utf_8", "utf_8_sig",
-  };
+  // Match CPython tokenize._get_normal_name prefixes in addition to the
+  // explicit alias tables below.
+  if (name == "utf_8" || name.starts_with("utf_8_")) return Codec::Utf8;
+  if (name == "latin_1" || name == "iso_8859_1" || name == "iso_latin_1" ||
+      name.starts_with("latin_1_") || name.starts_with("iso_8859_1_") ||
+      name.starts_with("iso_latin_1_"))
+    return Codec::Latin1;
 
-  auto in_list = [](std::string_view value, const auto& list) {
-    for (std::string_view n : list)
+  auto in_any = [](std::string_view value, const auto& aliases,
+                   const auto& canonical) {
+    for (std::string_view n : canonical)
+      if (value == n) return true;
+    for (std::string_view n : aliases)
       if (value == n) return true;
     return false;
   };
-  if (in_list(name, kUtf8) || in_list(dotted, kUtf8)) return Codec::Utf8;
-
-  constexpr std::array<std::string_view, 13> kLatin1Aliases = {
-    "8859",      "cp819",      "csisolatin1",     "ibm819",     "iso8859",
-    "iso8859_1", "iso_8859_1", "iso_8859_1_1987", "iso_ir_100", "l1",
-    "latin",     "latin1",     "latin_1",
+  auto in_any_dotted = [&](const auto& aliases, const auto& canonical) {
+    return in_any(name, aliases, canonical) || (dotted != name && [&] {
+             for (std::string_view n : aliases)
+               if (dotted == n) return true;
+             return false;
+           }());
   };
 
-  if (in_list(name, kLatin1Aliases) || in_list(dotted, kLatin1Aliases))
-    return Codec::Latin1;
+  constexpr std::array<std::string_view, 2> kUtf8Canonical = {
+    "utf_8",
+    "utf_8_sig",
+  };
+  constexpr std::array<std::string_view, 6> kUtf8Aliases = {
+    "cp65001", "u8", "utf", "utf8", "utf8_ucs2", "utf8_ucs4",
+  };
+  if (in_any_dotted(kUtf8Aliases, kUtf8Canonical)) return Codec::Utf8;
 
-  constexpr std::array<std::string_view, 312> kAsciiAliases = {
+  constexpr std::array<std::string_view, 1> kLatin1Canonical = {
+    "latin_1",
+  };
+  constexpr std::array<std::string_view, 12> kLatin1Aliases = {
+    "8859",       "cp819",     "csisolatin1", "ibm819",
+    "iso8859",    "iso8859_1", "iso_8859_1",  "iso_8859_1_1987",
+    "iso_ir_100", "l1",        "latin",       "latin1",
+  };
+  if (in_any_dotted(kLatin1Aliases, kLatin1Canonical)) return Codec::Latin1;
+
+  constexpr std::array<std::string_view, 78> kAsciiCanonical = {
+    "ascii",          "big5",       "big5hkscs",    "cp1006",
+    "cp1125",         "cp1250",     "cp1251",       "cp1252",
+    "cp1253",         "cp1254",     "cp1255",       "cp1256",
+    "cp1257",         "cp1258",     "cp437",        "cp720",
+    "cp737",          "cp775",      "cp850",        "cp852",
+    "cp855",          "cp856",      "cp857",        "cp858",
+    "cp860",          "cp861",      "cp862",        "cp863",
+    "cp865",          "cp866",      "cp869",        "cp874",
+    "cp932",          "cp949",      "cp950",        "euc_jis_2004",
+    "euc_jisx0213",   "euc_jp",     "euc_kr",       "gb18030",
+    "gb2312",         "gbk",        "hp_roman8",    "iso8859_10",
+    "iso8859_11",     "iso8859_13", "iso8859_14",   "iso8859_15",
+    "iso8859_16",     "iso8859_2",  "iso8859_3",    "iso8859_4",
+    "iso8859_5",      "iso8859_6",  "iso8859_7",    "iso8859_8",
+    "iso8859_9",      "johab",      "koi8_r",       "koi8_t",
+    "koi8_u",         "kz1048",     "mac_arabic",   "mac_croatian",
+    "mac_cyrillic",   "mac_farsi",  "mac_greek",    "mac_iceland",
+    "mac_latin2",     "mac_roman",  "mac_romanian", "mac_turkish",
+    "palmos",         "ptcp154",    "shift_jis",    "shift_jis_2004",
+    "shift_jisx0213", "tis_620",
+  };
+  constexpr std::array<std::string_view, 246> kAsciiAliases = {
     "1125",
     "1250",
     "1251",
@@ -539,57 +583,24 @@ Codec codec_named(const std::string& raw) {
     "ansi_x3.4_1986",
     "ansi_x3_4_1968",
     "arabic",
-    "ascii",
     "asmo_708",
-    "big5",
     "big5_hkscs",
     "big5_tw",
-    "big5hkscs",
     "chinese",
-    "cp1006",
+    "cp00858",
     "cp1051",
-    "cp1125",
-    "cp1250",
-    "cp1251",
-    "cp1252",
-    "cp1253",
-    "cp1254",
-    "cp1255",
-    "cp1256",
-    "cp1257",
-    "cp1258",
     "cp1361",
     "cp154",
     "cp367",
-    "cp437",
-    "cp720",
-    "cp737",
-    "cp775",
-    "cp850",
-    "cp852",
-    "cp855",
-    "cp856",
-    "cp857",
-    "cp858",
-    "cp860",
-    "cp861",
-    "cp862",
-    "cp863",
-    "cp865",
-    "cp866",
     "cp866u",
-    "cp869",
-    "cp874",
-    "cp932",
     "cp936",
-    "cp949",
-    "cp950",
     "cp_gr",
     "cp_is",
     "csascii",
     "csbig5",
     "cseuckr",
     "cshproman8",
+    "csibm00858",
     "csibm855",
     "csibm857",
     "csibm858",
@@ -624,27 +635,20 @@ Codec codec_named(const std::string& raw) {
     "elot_928",
     "euc_cn",
     "euc_jis2004",
-    "euc_jis_2004",
-    "euc_jisx0213",
-    "euc_jp",
-    "euc_kr",
     "euccn",
     "eucgb2312_cn",
     "eucjis2004",
     "eucjisx0213",
     "eucjp",
     "euckr",
-    "gb18030",
     "gb18030_2000",
-    "gb2312",
     "gb2312_1980",
     "gb2312_80",
-    "gbk",
     "greek",
     "greek8",
     "hebrew",
     "hkscs",
-    "hp_roman8",
+    "ibm00858",
     "ibm1051",
     "ibm1125",
     "ibm367",
@@ -663,20 +667,6 @@ Codec codec_named(const std::string& raw) {
     "ibm866",
     "ibm869",
     "iso646_us",
-    "iso8859_10",
-    "iso8859_11",
-    "iso8859_13",
-    "iso8859_14",
-    "iso8859_15",
-    "iso8859_16",
-    "iso8859_2",
-    "iso8859_3",
-    "iso8859_4",
-    "iso8859_5",
-    "iso8859_6",
-    "iso8859_7",
-    "iso8859_8",
-    "iso8859_9",
     "iso_646.irv_1991",
     "iso_8859_10",
     "iso_8859_10_1992",
@@ -722,17 +712,12 @@ Codec codec_named(const std::string& raw) {
     "iso_ir_58",
     "iso_ir_6",
     "jisx0213",
-    "johab",
-    "koi8_r",
-    "koi8_t",
-    "koi8_u",
     "korean",
     "ks_c_5601",
     "ks_c_5601_1987",
     "ks_x_1001",
     "ksc5601",
     "ksx1001",
-    "kz1048",
     "kz_1048",
     "l10",
     "l2",
@@ -752,17 +737,7 @@ Codec codec_named(const std::string& raw) {
     "latin7",
     "latin8",
     "latin9",
-    "mac_arabic",
     "mac_centeuro",
-    "mac_croatian",
-    "mac_cyrillic",
-    "mac_farsi",
-    "mac_greek",
-    "mac_iceland",
-    "mac_latin2",
-    "mac_roman",
-    "mac_romanian",
-    "mac_turkish",
     "maccentraleurope",
     "maccyrillic",
     "macgreek",
@@ -779,21 +754,24 @@ Codec codec_named(const std::string& raw) {
     "ms950",
     "ms_kanji",
     "mskanji",
-    "palmos",
+    "pc_multilingual_850_euro",
     "pt154",
-    "ptcp154",
     "r8",
     "rk1048",
     "roman8",
     "ruscii",
     "s_jis",
-    "shift_jis",
+    "s_jis_2004",
+    "s_jisx0213",
     "shiftjis",
+    "shiftjis2004",
+    "shiftjisx0213",
     "sjis",
+    "sjis_2004",
+    "sjisx0213",
     "strk1048_2002",
     "thai",
     "tis620",
-    "tis_620",
     "tis_620_0",
     "tis_620_2529_0",
     "tis_620_2529_1",
@@ -818,8 +796,7 @@ Codec codec_named(const std::string& raw) {
     "x_mac_simp_chinese",
     "x_mac_trad_chinese",
   };
-
-  if (in_list(name, kAsciiAliases) || in_list(dotted, kAsciiAliases))
+  if (in_any_dotted(kAsciiAliases, kAsciiCanonical))
     return Codec::AsciiCompatible;
 
   throw std::runtime_error("declares the '" + raw +

@@ -2066,6 +2066,14 @@ int main() {
             "bogus latin year suffix");
     rejects("# coding: iso_8859_2_9999\nx = 1\n", Language::Python,
             "bogus iso year suffix");
+    rejects("# coding: utf.8\nx = 1\n", Language::Python,
+            "dotted utf canonical name");
+    rejects("# coding: latin.1\nx = 1\n", Language::Python,
+            "dotted latin canonical name");
+    rejects("# coding: utf.8.sig\nx = 1\n", Language::Python,
+            "dotted utf sig canonical name");
+    rejects("# coding: shift.jis\nx = 1\n", Language::Python,
+            "dotted shift_jis canonical name");
     std::string cp1252_bad = "# coding: cp1252\nx = '";
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
@@ -2111,9 +2119,44 @@ int main() {
         std::cerr << "Valid iso alias was rejected\n";
         ok = false;
       }
+      auto utf8_unix_fns = analyze_source(
+        "# coding: utf-8-unix\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (utf8_unix_fns.size() != 1 || utf8_unix_fns[0].complexity != 1) {
+        std::cerr << "utf-8-unix coding cookie was rejected\n";
+        ok = false;
+      }
+      std::string iso_latin_src = "# coding: iso-latin-1\ndef caf";
+      iso_latin_src.push_back(static_cast<char>(0xE9));
+      iso_latin_src += "():\n    if a:\n        return 1\n";
+      auto iso_latin_fns = analyze_source(iso_latin_src, Language::Python);
+      if (iso_latin_fns.size() != 1 || iso_latin_fns[0].name != "caf\xC3\xA9" ||
+          iso_latin_fns[0].complexity != 1) {
+        std::cerr << "iso-latin-1 coding cookie was rejected\n";
+        ok = false;
+      }
       const std::vector<std::string> codec_aliases = {
-        "utf8_ucs2",        "utf--8", "iso.8859.1", "cp437", "ibm437",
-        "cspc8codepage437", "cp850",  "ibm850",     "cp866"};
+        "utf8_ucs2",
+        "utf--8",
+        "iso.8859.1",
+        "cp437",
+        "ibm437",
+        "cspc8codepage437",
+        "cp850",
+        "ibm850",
+        "cp866",
+        "cp00858",
+        "csibm00858",
+        "ibm00858",
+        "pc_multilingual_850_euro",
+        "shift_jis_2004",
+        "shiftjis2004",
+        "sjis_2004",
+        "s_jis_2004",
+        "shift_jisx0213",
+        "shiftjisx0213",
+        "sjisx0213",
+        "s_jisx0213"};
       for (const auto& alias : codec_aliases) {
         std::string src = "# coding: " + alias + "\n";
         if (alias == "iso.8859.1") {
