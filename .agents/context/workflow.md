@@ -16,6 +16,8 @@ integration, and the final report.
 - Review every handoff and inspect the resulting diff.
 - Run `scripts/check.sh all` on the integrated tree before reporting done.
 - Do not commit, push, or edit issues unless the user asks.
+- Run `pre-push-review` from a fresh `reviewer` subagent before any push or PR.
+- Record the reviewed SHA and result in the PR body and final report.
 
 ## Pi setup
 
@@ -116,9 +118,15 @@ must not invent test results or silently skip a check.
 2. Check that the agent stayed inside its allowed paths.
 3. Check that fixtures were not edited to fit the result.
 4. Run the relevant targeted test, then `scripts/check.sh all`.
-5. Use the `reviewer` role for a fresh read-only pass when the change is more
-   than trivial. Give it the issue and changed files.
-6. Fix findings or record the remaining risk in the final report.
+5. Commit locally when the user asks. The `pre-push-review` skill owns the
+   review rubric. The `reviewer` role executes it.
+6. Before any push or PR, the main session calls a fresh `reviewer` subagent
+   with the `pre-push-review` skill and the current `HEAD` SHA. Give it the
+   issue and changed paths. Do not use the author as the reviewer.
+7. Fix findings. If `HEAD` changes, rerun `scripts/check.sh all` and
+   `pre-push-review`. Do not push or open a PR without a pass at that `HEAD`.
+8. Record the reviewed SHA and result in the PR body and final report. Keep
+   open risks explicit when the review cannot clear them.
 
 If the change needs a product decision, stop and ask the user one short
 question. Do not let an agent choose a scoring rule or user-facing default.
@@ -129,5 +137,8 @@ question. Do not let an agent choose a scoring rule or user-facing default.
 - Check the full issue body and settled decisions. Earlier chat may be
   compacted.
 - Use the `git-commit` skill before committing. Commit only when asked.
-- Use the `create-pr` skill when asked to open a pull request.
+- Before any push or PR, confirm `pre-push-review` passed at the current
+  `HEAD` SHA.
+- Use the `create-pr` skill when asked to open a pull request. Include the
+  reviewed SHA and result in the PR body.
 - Keep issue and PR text in normal prose. Do not include AI footers.

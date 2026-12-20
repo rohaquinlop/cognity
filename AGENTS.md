@@ -73,7 +73,12 @@ cannot run, report exit code `3` and the cause.
 6. Run `scripts/check.sh all`. Fix failures before reporting done.
 7. Do not commit or push unless the user asks. Leave the diff clean and
    reviewable.
-8. End with a compact report: changed files, validation results, residual
+8. Before any push or pull request, commit locally and run `pre-push-review`
+   from a fresh `reviewer` subagent at the current `HEAD`. Fix findings, rerun
+   `scripts/check.sh all`, and rerun the review if `HEAD` changes. Do not push
+   or open a pull request without a pass at that `HEAD` SHA. Record the
+   reviewed SHA and result in the PR body and final report.
+9. End with a compact report: changed files, validation results, residual
    risks. Keep the same headings in every report.
 
 If a task needs a product decision, ask one short question. Do not choose a
@@ -179,6 +184,7 @@ resources; read the skill before running its workflow.
 - `git-commit` — inspect, group, and commit changes.
 - `create-pr` — build a PR title and body from the branch diff.
 - `delegate-work` — split work across the roles and integrate handoffs.
+- `pre-push-review` — run the mandatory local review before push or PR.
 - `scoring-change` — implement or fix a scoring rule with fixture proof.
 
 ## Pi setup
@@ -186,8 +192,9 @@ resources; read the skill before running its workflow.
 - Pi loads this `AGENTS.md` file automatically. It discovers project skills
   from `.agents/skills/`.
 - The project subagent extension lives in `.pi/extensions/subagent/`. It
-  loads roles from `.agents/agents/`. Use the `subagent` tool with
-  `agentScope: "project"` or `"both"`.
+  loads roles from `.agents/agents/`. The main session calls the `subagent`
+  tool with `agentScope: "project"` or `"both"`. Subagents do not call
+  subagents.
 - Subagents have isolated context. They load `AGENTS.md` and project skills,
   but they do not see the chat. Put the task contract in every task.
 - Pi has no automatic format or stop hook here. Run

@@ -111,9 +111,11 @@ Use the handoff format from .agents/context/workflow.md.
 2. Check scope, fixture integrity, and shared-file ownership.
 3. Run the targeted test when useful, then run `scripts/check.sh all` on the
    integrated tree.
-4. Send a `reviewer` pass for non-trivial changes. Give the reviewer the issue
-   and the changed paths. The reviewer is read-only.
-5. Fix findings or record them as residual risks.
+4. For any push or PR, send a fresh `reviewer` pass with the
+   `pre-push-review` skill at the current `HEAD` SHA. Give the reviewer the
+   issue and changed paths. The reviewer is read-only.
+5. Fix findings. If `HEAD` changes, rerun the check and review. Record the
+   reviewed SHA and result in the PR body and final report.
 
 Do not report completion from a subagent's claim alone. The final tree must
 pass `scripts/check.sh all` in the main session.
