@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Single entrypoint for local checks, agent hooks and CI.
+# Single entrypoint for local checks and CI.
 #
 # Usage: scripts/check.sh <format|format-fix|configure|build|test|lint|all>
 #

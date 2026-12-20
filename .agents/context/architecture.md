@@ -1,0 +1,87 @@
+# Architecture and ownership
+
+Load this file before changing shared code, adding a language, or assigning a
+task to a builder or test agent.
+
+## Data flow
+
+```
+file path
+  → sourcing.cpp: extension filter, ignore files, excludes
+  → languages.cpp: pick grammar and builder
+  → tree-sitter parse
+  → builder (src/builders/*): tree-sitter nodes → GSG
+  → cognitive_complexity.cpp: GSG → per-function score and line costs
+  → recursion resolver: same-file cycles → +1 per function in a cycle
+  → output.cpp: text, JSON, or CSV
+```
+
+The GSG is the contract between builders and scoring. A builder maps syntax
+to `GSGNode` values. `compute_cognitive_complexity_gsg` applies increments and
+nesting without knowing the source language.
+
+## File ownership
+
+| Area | Primary files | Notes |
+|---|---|---|
+| GSG and language enum | `include/gsg.h` | `GSGNodeKind`, `GSGNode`, `Language`, `IBuilder` |
+| Shared scoring | `src/cognitive_complexity.cpp`, `include/cognitive_complexity.h` | Language-independent increments, nesting, recursion attachment |
+| Shared expression rules | `src/builders/gsg_builder_base.cpp`, `include/builders/gsg_builder_base.h` | Boolean sequences, parentheses, expression walking |
+| Shared statement rules | same base files | If/else-if, loops, switch, try/catch, ternary, jumps |
+| Python builder | `src/builders/python_gsg_builder.cpp`, `.h` | Python uses `ExprBuilderBase`, not `StmtBuilderBase` |
+| JavaScript and TypeScript builder | `src/builders/javascript_gsg_builder.cpp`, `.h` | JS and TS/TSX share one builder |
+| C and C++ builder | `src/builders/c_gsg_builder.cpp`, `.h` | `CLikeGSGBuilder(bool cpp)` |
+| Recursion graph | `src/recursion.cpp`, `include/recursion.h` | Tarjan SCC, one increment per recursive definition |
+| Language recursion | `src/builders/python_recursion.cpp`, `javascript_recursion.cpp`, `c_recursion.cpp` | Per-language name and scope resolution |
+| Language registry | `src/languages.cpp`, `include/languages.h` | One entry per `Language`; `static_assert` requires completeness |
+| Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h` | Paths, `.gitignore`, excludes |
+| CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/main.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h` | Flags, `cognity.toml`, exit codes |
+| Output | `src/output.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
+| Tests | `tests/test_complexity.cpp`, `tests/src/<lang>/` | Fixture totals, rule maps, coverage gate |
+| Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
+
+## Invariants
+
+- The scoring algorithm is language-independent. Change
+  `compute_cognitive_complexity_gsg` first when a rule changes. Change a
+  builder only when the language must emit a different GSG.
+- Do not encode nesting in `addl_cost` unless the existing GSG rule for that
+  node uses `addl_cost` for expression cost. Missing constructs need GSG nodes.
+- `GSGNodeKind::Header` keeps the enclosing nesting level while still carrying
+  header expression cost. Check `count_children` in
+  `src/cognitive_complexity.cpp` before adding a header-like node.
+- Test fixtures under `tests/src/` are analyzer inputs. They are never
+  formatted and never edited to make a test pass.
+- `src/languages.cpp` is the only language registry. Every `Language` value
+  needs tokens, extensions, a grammar, and a builder.
+- New language checklist:
+  - Add `Language` value in `include/gsg.h` and a full entry in
+    `src/languages.cpp`.
+  - Fetch the pinned grammar in `CMakeLists.txt` and add its library target.
+  - Add a builder and a recursion resolver.
+  - Add `tests/src/<lang>/` fixtures and test tables.
+  - Add `COGNITY_NODE_TYPES_*` and a `coverage_cases()` row. The statement
+    gate expands `statement` supertypes from `node-types.json`.
+  - Add tokens and extensions to the registry tests.
+- New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
+  it. `cognity_tests` omits `main.cpp`, `output.cpp`, and `sourcing.cpp`.
+- Includes use relative paths such as `"../include/x.h"`.
+- CI targets Linux, macOS, and Windows (MSVC). Avoid POSIX-only APIs and
+  compiler-specific extensions.
+- Do not change ignore matching or path normalization without reading issue
+  #46 and the current tests.
+
+## Known gap clusters
+
+Run `gh issue list --state open` before planning work. Issue state changes.
+The current gap clusters are:
+
+- Core scoring and Python parity: #40 module and class scopes, #41 inline
+  ignores, #42 parse errors and encodings, #43 `except*`, #47 output schema.
+- Language builders: #34 C/C++ SEH, #35 case labels, #36 JavaScript
+  declarative outer functions, #44 preprocessor scope, #45 C++ constructor
+  initializers and function-try-blocks.
+- Tests and tooling: #37 coverage gate beyond statements, #38 dogfooding,
+  #39 CLI parity, #46 path discovery, #48 config, #49 language server.
+- Read settled decisions in the issue bodies before implementing. Decisions
+  in #40, #41, #44, and #47 constrain implementation.

@@ -20,6 +20,10 @@ Examples:
 - "Create a PR for staging" → targets `staging`
 - "Create a PR against release-v2" → targets `release-v2`
 
+## Preconditions
+
+Complete the pre-push review gate in `AGENTS.md` before creating a PR.
+
 ## PR Description Format
 
 When generating the PR description:
@@ -57,9 +61,16 @@ Brief context on why this change is needed.
 - Bullet points of specific changes made
 - Group related changes together
 - Mention any files deleted or renamed
+
+## Validation
+
+- Commands run and their results
+- Pre-push review: `current at <full-head-sha>`, or findings and their fixes
 ```
 
 ## Workflow
+
+1. **Confirm the pre-push review.** Check the reviewed SHA against `git rev-parse HEAD`.
 
 1. **Generate the PR description** following the format above - run `git diff <target-branch>...HEAD`, then create `PR_DESCRIPTION.md` with the title and body.
 

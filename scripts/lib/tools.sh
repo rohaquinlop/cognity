@@ -1,4 +1,4 @@
-# Pinned clang tooling, shared by scripts/check.sh and the agent hooks.
+# Pinned clang tooling for scripts/check.sh.
 # Override with CLANG_FORMAT / CLANG_TIDY (path to a binary) if needed.
 
 CLANG_FORMAT_VERSION=23.1.5

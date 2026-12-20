@@ -1,0 +1,93 @@
+# Testing and proof
+
+Load this file before editing tests, adding a fixture, or claiming a change
+works.
+
+## Test layout
+
+`tests/test_complexity.cpp` has three test sources:
+
+- `file_totals` in `main()`: each fixture's expected total complexity, with
+  its language.
+- `rule_cases()`: the rule fixtures `tests/src/<lang>/test_rules.<ext>`, one
+  function per rule, with the expected score per function. A missing,
+  unexpected, duplicated, or wrongly scored function fails the test.
+- `coverage_cases()`: the statement coverage gate. For each language it reads
+  `node-types.json`, expands statement supertypes, and requires each type in
+  `mapped` or `no_score`. A type in neither, in both, or absent from the
+  grammar fails.
+
+Fixtures live in `tests/src/<lang>/`. They are analyzer inputs:
+
+- Never edit a fixture to make a test pass.
+- Never format them. `tests/src/.clang-format` disables formatting for a
+  reason.
+- Add a new fixture file or a new function in an existing rule fixture when
+  adding a rule case.
+- A rule fixture function needs one entry in the owning `rule_cases()` map.
+  The map is strict about missing and unexpected names.
+
+## Adding a case
+
+For a file total case:
+
+1. Add `tests/src/<lang>/<fixture>.<ext>`.
+2. Add its path, language, and total to `file_totals`.
+3. Run `scripts/check.sh test`.
+
+For a rule case:
+
+1. Add one function per rule to `tests/src/<lang>/test_rules.<ext>`.
+2. Add its name and expected score to the language's `rule_cases()` map.
+3. Run `scripts/check.sh test`.
+
+For a new language:
+
+1. Add the `Language` value and full registry entry.
+2. Add the grammar pin and CMake target.
+3. Add the builder and recursion resolver.
+4. Add `tests/src/<lang>/` fixtures and the test table rows.
+5. Add the `COGNITY_NODE_TYPES_*` macro and `coverage_cases()` row.
+6. Add tokens and paths to the registry tests.
+7. Run `scripts/check.sh all`.
+
+## Proof standard
+
+- Reproduce the defect or missing rule before editing. Capture the current
+  score and the expected score.
+- For Python, compare against Complexipy 9.0.0. Check the version first.
+  Compare per-function scores and total. Use the same ignore and script flags
+  on both tools.
+- For other languages, state the paper rule and the language construct
+  mapping. Capture the current score and the expected score.
+- Add a test that fails before the fix and passes after it. If the old code
+  cannot express the case, state why and add a companion regression case.
+- Do not change an expected value to fit new output. Change it only when the
+  scoring rule changes on purpose. Name the rule in the commit message.
+- The statement coverage gate does not prove scoring correctness. Add a rule
+  fixture for clause, header, and expression rules the gate cannot see.
+- Check nested and non-nested forms when nesting changes. Check siblings and
+  false positives when a new node is classified.
+
+## Validation commands
+
+- Targeted build and test: `scripts/check.sh test`.
+- Full gate: `scripts/check.sh all`.
+- Format edited C/C++ files: `scripts/check.sh format-fix`. Pi has no automatic
+  format hook, so run this after editing C/C++ source.
+- Lint needs a merge-base with `origin/main`. Run `git fetch origin` when the
+  lint base is missing.
+- Exit `3` is an environment problem, not a code failure. Report the exact
+  cause. Do not claim checks passed when they did not run.
+- CI tests Linux, macOS, and Windows. Avoid POSIX-only APIs and path
+  assumptions. Check Windows path handling when changing sourcing, config, or
+  output.
+
+## Reporting
+
+Report the exact commands and exit codes. Report failures with the failing
+case or assertion. Keep the final report in three sections:
+
+- Changed files
+- Validation results
+- Residual risks
