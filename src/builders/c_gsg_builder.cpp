@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,7 +47,10 @@ static string compute_ancestor_qual(TSNode n, const string& src) {
 std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
                                                       const string& src) {
   std::vector<GSGNode> funcs;
+  IgnoreScanner scanner(root, src);
+  scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+  scanner_ = nullptr;
   return funcs;
 }
 
@@ -265,6 +269,7 @@ void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,
     string ty = t(ch);
     // debug: std::cerr << "[CLike] node type: " << ty << "\n";
     if (ty == "function_definition") {
+      if (scanner_ != nullptr && scanner_->is_ignored(ch, UINT32_MAX)) continue;
       string aq = compute_ancestor_qual(ch, src);
       string merged;
       if (qual.empty())
@@ -287,7 +292,9 @@ void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,
         string ity = t(inner);
         // std::cerr << "[CLike] template child: " << ity << "\n";
         if (ity == "function_definition") {
-          out.emplace_back(build_function(inner, src, qual));
+          if (scanner_ == nullptr ||
+              !scanner_->is_ignored(inner, ts_node_start_point(ch).row))
+            out.emplace_back(build_function(inner, src, qual));
         } else if (ity == "field_declaration_list") {
           string q = qual;
           if (ti - 1 >= 0) {

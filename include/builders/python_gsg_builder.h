@@ -20,7 +20,9 @@ class PythonGSGBuilder : public ExprBuilderBase {
 
  private:
   void collect_functions(TSNode node, const std::string& source,
-                         const std::string& qual, std::vector<GSGNode>& out);
+                         const std::string& qual, std::vector<GSGNode>& out,
+                         const IgnoreScanner& scanner,
+                         TSNode decorated = TSNode{});
   GSGNode build_function(TSNode node, const std::string& source);
   void build_function_body(TSNode def, const std::string& source,
                            std::vector<GSGNode>& out);

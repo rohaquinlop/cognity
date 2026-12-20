@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -119,7 +120,8 @@ TSNode PythonGSGBuilder::clause_body(TSNode clause) {
 std::vector<GSGNode> PythonGSGBuilder::build_functions(TSNode root,
                                                        const string& source) {
   std::vector<GSGNode> funcs;
-  collect_functions(root, source, "", funcs);
+  IgnoreScanner scanner(root, source);
+  collect_functions(root, source, "", funcs, scanner);
   return funcs;
 }
 
@@ -137,7 +139,9 @@ GSGNode PythonGSGBuilder::build_module(TSNode root, const string& source,
 
 void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
                                          const string& qual,
-                                         std::vector<GSGNode>& out) {
+                                         std::vector<GSGNode>& out,
+                                         const IgnoreScanner& scanner,
+                                         TSNode decorated) {
   static const std::vector<string_view> suites = {
     "module",          "block",         "if_statement",   "for_statement",
     "while_statement", "try_statement", "with_statement", "match_statement",
@@ -146,10 +150,19 @@ void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
   string t = node_type(node);
   if (t == "decorated_definition") {
     TSNode def = ts_node_child_by_field_name(node, "definition", 10);
-    if (!ts_node_is_null(def)) collect_functions(def, source, qual, out);
+    if (!ts_node_is_null(def)) {
+      if (node_type(def) == "function_definition")
+        collect_functions(def, source, qual, out, scanner, node);
+      else
+        collect_functions(def, source, qual, out, scanner);
+    }
     return;
   }
   if (t == "function_definition") {
+    const unsigned override_row = ts_node_is_null(decorated)
+                                    ? std::numeric_limits<unsigned>::max()
+                                    : ts_node_start_point(decorated).row;
+    if (scanner.is_ignored(node, override_row)) return;
     GSGNode f = build_function(node, source);
     if (!qual.empty()) f.name = qual + "::" + f.name;
     out.emplace_back(std::move(f));
@@ -159,13 +172,13 @@ void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
     string name(get_identifier(node, source));
     string q = qual.empty() ? name : qual + "::" + name;
     collect_functions(ts_node_child_by_field_name(node, "body", 4), source, q,
-                      out);
+                      out, scanner);
     return;
   }
   if (std::ranges::find(suites, t) == suites.end()) return;
   uint32_t n = ts_node_named_child_count(node);
   for (uint32_t i = 0; i < n; ++i)
-    collect_functions(ts_node_named_child(node, i), source, qual, out);
+    collect_functions(ts_node_named_child(node, i), source, qual, out, scanner);
 }
 
 GSGNode PythonGSGBuilder::build_function(TSNode node, const string& source) {

@@ -23,6 +23,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
                              std::vector<GSGNode>& out) override;
 
  private:
+  const IgnoreScanner* scanner_{nullptr};
   bool cpp_;
 
   static std::string function_name_from_declarator(TSNode decl,
