@@ -77,7 +77,8 @@ cannot run, report exit code `3` and the cause.
    from a fresh `reviewer` subagent at the current `HEAD`. Fix findings, rerun
    `scripts/check.sh all`, and rerun the review if `HEAD` changes. Do not push
    or open a pull request without a pass at that `HEAD` SHA. Record the
-   reviewed SHA and result in the PR body and final report.
+   reviewed SHA and tree, scope endpoints, and result in the PR body and
+   final report.
 9. End with a compact report: changed files, validation results, residual
    risks. Keep the same headings in every report.
 
@@ -138,8 +139,8 @@ check which other roles or agents own it.
 - Do not change user-facing CLI text unless the task is about it.
 - Do not hand-format C/C++ source. Run `scripts/check.sh format-fix` after
   C/C++ edits.
-- Pi loads `AGENTS.md`. Pi discovers skills from `.agents/skills/`. The
-  project subagent extension loads roles from `.agents/agents/`. Keep those
+- Pi loads `AGENTS.md`. Pi discovers skills from `.agents/skills/`. The Pi
+  `subagent` extension loads project roles from `.agents/agents/`. Keep those
   paths canonical; do not add duplicate copies of agent resources.
 
 ## Delegation
@@ -191,10 +192,15 @@ resources; read the skill before running its workflow.
 
 - Pi loads this `AGENTS.md` file automatically. It discovers project skills
   from `.agents/skills/`.
-- The project subagent extension lives in `.pi/extensions/subagent/`. It
-  loads roles from `.agents/agents/`. The main session calls the `subagent`
-  tool with `agentScope: "project"` or `"both"`. Subagents do not call
-  subagents.
+- The `subagent` extension is global (`~/.pi/agent/extensions/subagent/`)
+  and loads project roles from `.agents/agents/`. Install it from the Pi
+  configuration repository (`https://github.com/rohaquinlop/my-pi-config`),
+  which also provides `agent/agents/reviewer.md`; the extension needs
+  `.agents/agents/` project-role discovery and `readonly: true` support for
+  `readonly_bash`. This repository does not vendor a copy; a local copy
+  conflicts with the global extension's `subagent` tool. The main session
+  calls the `subagent` tool with `agentScope: "project"` or `"both"`.
+  Subagents do not call subagents.
 - Subagents have isolated context. They load `AGENTS.md` and project skills,
   but they do not see the chat. Put the task contract in every task.
 - Pi has no automatic format or stop hook here. Run

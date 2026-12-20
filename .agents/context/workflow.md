@@ -23,8 +23,8 @@ integration, and the final report.
 Pi loads `AGENTS.md` automatically. It discovers project skills from
 `.agents/skills/`.
 
-The project subagent extension lives in `.pi/extensions/subagent/`. It loads
-roles from `.agents/agents/`. The `subagent` tool supports:
+The global Pi `subagent` extension loads project roles from
+`.agents/agents/`. The `subagent` tool supports:
 
 - Single mode: `{ agent, task }`
 - Parallel mode: `{ tasks: [...] }`
@@ -93,7 +93,9 @@ Return: handoff fields below
 ```
 
 For a read-only role, state `Do not edit files` and list the questions to
-answer. For a writer role, state the owned files and the acceptance command.
+answer. Include the issue body and settled decisions in the brief; the
+reviewer's `readonly_bash` tool cannot run `gh issue view`. For a writer role,
+state the owned files and the acceptance command.
 
 ## Handoff template
 

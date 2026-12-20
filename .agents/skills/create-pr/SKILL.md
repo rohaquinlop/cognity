@@ -65,12 +65,12 @@ Brief context on why this change is needed.
 ## Validation
 
 - Commands run and their results
-- Pre-push review: `current at <full-head-sha>`, or findings and their fixes
+- Pre-push review: `current at <full-head-sha>`, tree `<full-head-tree>`, scope `<merge-base-sha>..<full-head-sha>`, result clean, or findings and their fixes
 ```
 
 ## Workflow
 
-1. **Confirm the pre-push review.** Check the reviewed SHA against `git rev-parse HEAD`.
+1. **Confirm the pre-push review.** Check the reviewed SHA and tree against `git rev-parse HEAD` and `git rev-parse 'HEAD^{tree}'`.
 
 1. **Generate the PR description** following the format above - run `git diff <target-branch>...HEAD`, then create `PR_DESCRIPTION.md` with the title and body.
 
