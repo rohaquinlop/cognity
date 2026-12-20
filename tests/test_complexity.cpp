@@ -2044,6 +2044,14 @@ int main() {
             "unknown cp125 family codec");
     rejects("# coding: latin_bogus\nx = 1\n", Language::Python,
             "unknown latin family codec");
+    rejects("# coding: cp125999\nx = 1\n", Language::Python,
+            "out of range cp125 codec");
+    rejects("# coding: windows_12599\nx = 1\n", Language::Python,
+            "out of range windows_125 codec");
+    rejects("# coding: iso8859_99\nx = 1\n", Language::Python,
+            "out of range iso8859 codec");
+    rejects("# coding: latin999\nx = 1\n", Language::Python,
+            "out of range latin codec");
     std::string cp1252_bad = "# coding: cp1252\nx = '";
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
@@ -2066,6 +2074,20 @@ int main() {
         Language::Python);
       if (second_line_fns.size() != 1 || second_line_fns[0].complexity != 1) {
         std::cerr << "Second-line coding cookie failed\n";
+        ok = false;
+      }
+      auto latin_alias_fns = analyze_source(
+        "# coding: latin_2\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (latin_alias_fns.size() != 1 || latin_alias_fns[0].complexity != 1) {
+        std::cerr << "Valid latin alias was rejected\n";
+        ok = false;
+      }
+      auto iso_alias_fns = analyze_source(
+        "# coding: iso_8859_2_1987\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (iso_alias_fns.size() != 1 || iso_alias_fns[0].complexity != 1) {
+        std::cerr << "Valid iso alias was rejected\n";
         ok = false;
       }
       auto nonascii_cookie_fns = analyze_source(
@@ -2128,6 +2150,24 @@ int main() {
       Language::Python);
     if (tstring_fns.size() != 1 || tstring_fns[0].complexity != 2) {
       std::cerr << "Template string source scored wrong\n";
+      ok = false;
+    }
+    auto nested_tstring_fns = analyze_source(
+      "def f(x):\n    s = f\"{t'x'}\"\n"
+      "    if x:\n        return 1\n",
+      Language::Python);
+    if (nested_tstring_fns.size() != 1 ||
+        nested_tstring_fns[0].complexity != 1) {
+      std::cerr << "Nested template string source scored wrong\n";
+      ok = false;
+    }
+    auto backslash_lazy_fns = analyze_source(
+      "lazy \\\nimport os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (backslash_lazy_fns.size() != 1 ||
+        backslash_lazy_fns[0].complexity != 1 ||
+        backslash_lazy_fns[0].row != 2) {
+      std::cerr << "Backslash lazy import source scored wrong\n";
       ok = false;
     }
     auto lazy_name = analyze_source(

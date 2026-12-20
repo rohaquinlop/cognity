@@ -225,42 +225,94 @@ void rewrite_template_strings(std::string& s) {
       while (i < s.size() && s[i] != '\n') ++i;
       continue;
     }
-    if (c == '\'' || c == '"') {
-      size_t start = i;
-      while (start > 0) {
-        const char p = s[start - 1];
-        if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
-            p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
-          --start;
-        else
-          break;
-      }
-      const bool boundary =
-        start == 0 || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
-      if (boundary && start < i) {
-        bool has_t = false;
-        bool has_f = false;
-        for (size_t k = start; k < i; ++k) {
-          has_t = has_t || s[k] == 't' || s[k] == 'T';
-          has_f = has_f || s[k] == 'f' || s[k] == 'F';
-        }
-        if (has_t && !has_f) {
-          for (size_t k = start; k < i; ++k)
-            if (s[k] == 't')
-              s[k] = 'f';
-            else if (s[k] == 'T')
-              s[k] = 'F';
-        }
-      }
-      skip_string(s, i);
-      continue;
-    }
     if (is_ident_char(static_cast<unsigned char>(c))) {
       while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
         ++i;
       continue;
     }
-    ++i;
+    if (c != '\'' && c != '"') {
+      ++i;
+      continue;
+    }
+    size_t start = i;
+    while (start > 0) {
+      const char p = s[start - 1];
+      if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
+          p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
+        --start;
+      else
+        break;
+    }
+    const bool boundary =
+      start == 0 || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+    bool has_t = false;
+    bool has_f = false;
+    if (boundary)
+      for (size_t k = start; k < i; ++k) {
+        has_t = has_t || s[k] == 't' || s[k] == 'T';
+        has_f = has_f || s[k] == 'f' || s[k] == 'F';
+      }
+    if (!boundary || (!has_t && !has_f)) {
+      skip_string(s, i);
+      continue;
+    }
+    if (has_t && !has_f) {
+      for (size_t k = start; k < i; ++k)
+        if (s[k] == 't')
+          s[k] = 'f';
+        else if (s[k] == 'T')
+          s[k] = 'F';
+    }
+    const char quote = c;
+    const bool triple =
+      i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
+    i += triple ? 3 : 1;
+    while (i < s.size()) {
+      if (s[i] == '\\') {
+        i += i + 1 < s.size() ? 2 : 1;
+        continue;
+      }
+      if (s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
+        const size_t expr_start = i + 1;
+        size_t j = expr_start;
+        int depth = 1;
+        while (j < s.size() && depth > 0) {
+          if (s[j] == '\'' || s[j] == '"') {
+            skip_string(s, j);
+            continue;
+          }
+          if (s[j] == '{') ++depth;
+          if (s[j] == '}') --depth;
+          if (depth == 0) break;
+          ++j;
+        }
+        if (depth == 0) {
+          std::string expr = s.substr(expr_start, j - expr_start);
+          rewrite_template_strings(expr);
+          s.replace(expr_start, j - expr_start, expr);
+          i = j + 1;
+          continue;
+        }
+      }
+      if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
+        i += 2;
+        continue;
+      }
+      if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
+        i += 2;
+        continue;
+      }
+      if (!triple && s[i] == quote) {
+        ++i;
+        break;
+      }
+      if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
+          s[i + 2] == quote) {
+        i += 3;
+        break;
+      }
+      ++i;
+    }
   }
 }
 
@@ -417,20 +469,16 @@ std::string normalize_codec_name(std::string name) {
 
 Codec codec_named(const std::string& raw) {
   const std::string name = normalize_codec_name(raw);
-  constexpr std::array<std::string_view, 5> kUtf8 = {"utf_8", "utf8", "u8",
-                                                     "utf", "cp65001"};
+  constexpr std::array<std::string_view, 6> kUtf8 = {
+    "utf_8", "utf8", "u8", "utf", "cp65001", "utf_8_sig"};
   for (std::string_view n : kUtf8)
     if (name == n) return Codec::Utf8;
-  if (name.starts_with("utf_8_")) return Codec::Utf8;
 
-  constexpr std::array<std::string_view, 9> kLatin1 = {
-    "latin_1",   "latin1", "latin", "l1",         "iso_8859_1",
-    "iso8859_1", "8859",   "cp819", "iso_latin_1"};
+  constexpr std::array<std::string_view, 10> kLatin1 = {
+    "latin_1",   "latin1", "latin", "l1",          "iso_8859_1",
+    "iso8859_1", "8859",   "cp819", "iso_latin_1", "iso_8859_1_1987"};
   for (std::string_view n : kLatin1)
     if (name == n) return Codec::Latin1;
-  if (name.starts_with("latin_1_") || name.starts_with("iso_8859_1_") ||
-      name.starts_with("iso_latin_1_"))
-    return Codec::Latin1;
 
   constexpr std::array<std::string_view, 33> kAscii = {
     "ascii",       "us_ascii",   "646",        "us",          "mac_roman",
@@ -442,24 +490,43 @@ Codec codec_named(const std::string& raw) {
     "cp936",       "cp949",      "cp950"};
   for (std::string_view n : kAscii)
     if (name == n) return Codec::AsciiCompatible;
-  auto digits_suffix = [&](std::string_view prefix) {
+  auto numbered_suffix = [&](std::string_view prefix, int low, int high,
+                             int skip) {
     if (!name.starts_with(prefix)) return false;
     const std::string_view tail(name.data() + prefix.size(),
                                 name.size() - prefix.size());
-    if (tail.empty()) return false;
-    for (char c : tail)
-      if (c < '0' || c > '9') return false;
-    return true;
+    if (tail.empty() || tail.size() > 6) return false;
+    size_t p = 0;
+    int value = 0;
+    while (p < tail.size() && tail[p] >= '0' && tail[p] <= '9') {
+      value = value * 10 + (tail[p] - '0');
+      ++p;
+    }
+    if (p == 0) return false;
+    if (p < tail.size()) {
+      if (tail[p] != '_') return false;
+      bool has_year = false;
+      for (++p; p < tail.size(); ++p) {
+        if (tail[p] < '0' || tail[p] > '9') return false;
+        has_year = true;
+      }
+      if (!has_year) return false;
+    }
+    return value >= low && value <= high && value != skip;
   };
-  if (digits_suffix("cp125") || digits_suffix("windows_125") ||
-      digits_suffix("iso8859_") || digits_suffix("iso_8859_") ||
-      digits_suffix("latin") || name == "koi8_r" || name == "koi8_u" ||
-      name == "koi8_t")
+  if (numbered_suffix("cp125", 0, 8, -1) ||
+      numbered_suffix("windows_125", 0, 8, -1) ||
+      numbered_suffix("iso8859_", 1, 16, 12) ||
+      numbered_suffix("iso_8859_", 1, 16, 12) ||
+      numbered_suffix("latin_", 2, 10, -1) ||
+      numbered_suffix("latin", 2, 10, -1) || name == "koi8_r" ||
+      name == "koi8_u" || name == "koi8_t")
     return Codec::AsciiCompatible;
 
   throw std::runtime_error("declares the '" + name +
                            "' encoding, which cognity cannot decode");
 }
+
 bool find_cookie(std::string_view line, std::string& out) {
   for (char c : line)
     if (static_cast<unsigned char>(c) >= 0x80) return false;
