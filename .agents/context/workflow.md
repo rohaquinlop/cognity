@@ -93,7 +93,9 @@ Return: handoff fields below
 ```
 
 For a read-only role, state `Do not edit files` and list the questions to
-answer. For a writer role, state the owned files and the acceptance command.
+answer. Include the issue body and settled decisions in the brief; the
+reviewer's `readonly_bash` tool cannot run `gh issue view`. For a writer role,
+state the owned files and the acceptance command.
 
 ## Handoff template
 
