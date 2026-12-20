@@ -197,13 +197,12 @@ void rewrite_lazy_imports(std::string& s) {
       };
       size_t word_start = skip_hspace(i);
       bool separated = word_start != i;
-      if (word_start < s.size() && s[word_start] == '\\') {
+      while (word_start < s.size() && s[word_start] == '\\') {
         size_t p = word_start + 1;
         if (p < s.size() && s[p] == '\r') ++p;
-        if (p < s.size() && s[p] == '\n') {
-          separated = true;
-          word_start = skip_hspace(p + 1);
-        }
+        if (p >= s.size() || s[p] != '\n') break;
+        separated = true;
+        word_start = skip_hspace(p + 1);
       }
       const size_t word_end = [&] {
         size_t p = word_start;
@@ -289,8 +288,9 @@ void rewrite_template_strings(std::string& s) {
         const size_t expr_start = i + 1;
         size_t j = expr_start;
         int depth = 1;
+        bool in_format = false;
         while (j < s.size() && depth > 0) {
-          if (s[j] == '#') {
+          if (s[j] == '#' && !in_format) {
             while (j < s.size() && s[j] != '\n') ++j;
             continue;
           }
@@ -301,6 +301,7 @@ void rewrite_template_strings(std::string& s) {
           if (s[j] == '{') ++depth;
           if (s[j] == '}') --depth;
           if (depth == 0) break;
+          if (s[j] == ':' && depth == 1) in_format = true;
           ++j;
         }
         if (depth == 0) {
@@ -384,8 +385,9 @@ void blank_fstring_splats(std::string& s) {
         const size_t expr_start = i + 1;
         size_t j = expr_start;
         int depth = 1;
+        bool in_format = false;
         while (j < s.size() && depth > 0) {
-          if (s[j] == '#') {
+          if (s[j] == '#' && !in_format) {
             while (j < s.size() && s[j] != '\n') ++j;
             continue;
           }
@@ -396,6 +398,7 @@ void blank_fstring_splats(std::string& s) {
           if (s[j] == '{') ++depth;
           if (s[j] == '}') --depth;
           if (depth == 0) break;
+          if (s[j] == ':' && depth == 1) in_format = true;
           ++j;
         }
         if (depth == 0) {
@@ -429,16 +432,10 @@ void blank_fstring_splats(std::string& s) {
   }
 }
 
-void blank_range_preserve_lines(std::string& s, size_t from, size_t to) {
-  for (size_t i = from; i < to && i < s.size(); ++i) {
-    if (s[i] == '\n' || s[i] == '\r' || s[i] == '\\') continue;
-    s[i] = ' ';
-  }
-}
-
 // PEP 758 allows unparenthesized exception lists. The pinned grammar accepts
-// at most the Python 2 two-expression except form, so blank the list after the
-// first exception while keeping byte offsets and lines unchanged.
+// at most one top-level comma in an except clause, so replace the separators
+// with `|` in place: it parses as an expression, preserves byte offsets and
+// lines, and leaves malformed list entries to fail the parse.
 void rewrite_except_lists(std::string& s) {
   for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
@@ -461,9 +458,6 @@ void rewrite_except_lists(std::string& s) {
     while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
     if (j < s.size() && s[j] == '*') ++j;
     int depth = 0;
-    bool has_top_comma = false;
-    size_t first_comma = std::string::npos;
-    size_t colon = std::string::npos;
     while (j < s.size()) {
       const char ch = s[j];
       if (ch == '#') {
@@ -479,22 +473,20 @@ void rewrite_except_lists(std::string& s) {
       } else if (ch == ')' || ch == ']' || ch == '}') {
         if (depth > 0) --depth;
       } else if (ch == ',' && depth == 0) {
-        if (!has_top_comma) first_comma = j;
-        has_top_comma = true;
+        s[j] = '|';
       } else if (ch == ':' && depth == 0) {
-        colon = j;
+        i = j + 1;
         break;
       }
       ++j;
     }
-    if (colon != std::string::npos && has_top_comma)
-      blank_range_preserve_lines(s, first_comma, colon);
-    i = colon != std::string::npos ? colon + 1 : i;
+    if (j >= s.size()) break;
   }
 }
 
-// PEP 696 type parameter defaults are not in the pinned grammar. Blank the
-// `= default` part of each type parameter, preserving offsets and lines.
+// PEP 696 type parameter defaults are not in the pinned grammar. Rewrite the
+// top-level `=` separator as a bound `:` in place, preserving offsets, lines,
+// the default expression, and any syntax error inside it.
 void rewrite_type_param_defaults(std::string& s) {
   for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
@@ -526,6 +518,10 @@ void rewrite_type_param_defaults(std::string& s) {
     size_t j = p;
     size_t close = std::string::npos;
     while (j < s.size()) {
+      if (s[j] == '#') {
+        while (j < s.size() && s[j] != '\n') ++j;
+        continue;
+      }
       if (s[j] == '\'' || s[j] == '"') {
         skip_string(s, j);
         continue;
@@ -543,9 +539,12 @@ void rewrite_type_param_defaults(std::string& s) {
     }
     if (close == std::string::npos) continue;
     int inner = 0;
-    std::vector<std::pair<size_t, size_t>> ranges;
-    size_t eq = std::string::npos;
+    bool has_eq = false;
     for (size_t k = open + 1; k < close;) {
+      if (s[k] == '#') {
+        while (k < close && s[k] != '\n') ++k;
+        continue;
+      }
       if (s[k] == '\'' || s[k] == '"') {
         skip_string(s, k);
         continue;
@@ -555,17 +554,14 @@ void rewrite_type_param_defaults(std::string& s) {
         ++inner;
       } else if (ch == ')' || ch == ']' || ch == '}') {
         if (inner > 0) --inner;
-      } else if (inner == 0 && ch == '=' && eq == std::string::npos) {
-        eq = k;
-      } else if (inner == 0 && ch == ',' && eq != std::string::npos) {
-        ranges.emplace_back(eq, k);
-        eq = std::string::npos;
+      } else if (inner == 0 && ch == ',' && has_eq) {
+        has_eq = false;
+      } else if (inner == 0 && ch == '=' && !has_eq) {
+        s[k] = ':';
+        has_eq = true;
       }
       ++k;
     }
-    if (eq != std::string::npos) ranges.emplace_back(eq, close);
-    for (const auto& [from, to] : ranges)
-      blank_range_preserve_lines(s, from, to);
     i = close + 1;
   }
 }

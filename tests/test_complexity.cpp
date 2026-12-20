@@ -2021,6 +2021,12 @@ int main() {
             "double star list comprehension");
     rejects("def f(xss):\n    return (**xs for xs in xss)\n", Language::Python,
             "double star generator comprehension");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except ValueError, 123abc:\n        pass\n",
+      Language::Python, "malformed PEP 758 exception list");
+    rejects("def f[T = 123abc]():\n    pass\n", Language::Python,
+            "malformed PEP 696 type default");
 
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
@@ -2222,6 +2228,10 @@ int main() {
     }
     parses("class C[T = int]:\n    pass\n", Language::Python,
            "PEP 696 class type parameter default");
+    parses("def f[T = \"\\\\\"]():\n    pass\n", Language::Python,
+           "PEP 696 escaped backslash default");
+    parses("def f[T = int,  # [\n]():\n    pass\n", Language::Python,
+           "PEP 696 comment bracket in type params");
     const std::string c_bom =
       "\xEF\xBB\xBF"
       "int f(int x) { if (x) return 1; return 0; }\n";
@@ -2324,6 +2334,23 @@ int main() {
     if (continuation_splat_fns.size() != 1 ||
         continuation_splat_fns[0].complexity != 1) {
       std::cerr << "Backslash continuation splat scored wrong\n";
+      ok = false;
+    }
+    auto repeated_lazy_fns = analyze_source(
+      "lazy \\\n\\\nimport os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (repeated_lazy_fns.size() != 1 || repeated_lazy_fns[0].complexity != 1 ||
+        repeated_lazy_fns[0].row != 3) {
+      std::cerr << "Repeated continuation lazy import scored wrong\n";
+      ok = false;
+    }
+    auto format_spec_splat_fns = analyze_source(
+      "def f(xss):\n    if xss:\n"
+      "        return f\"{[*xs for xs in xss]:#x}\"\n",
+      Language::Python);
+    if (format_spec_splat_fns.size() != 1 ||
+        format_spec_splat_fns[0].complexity != 1) {
+      std::cerr << "Format spec splat comprehension scored wrong\n";
       ok = false;
     }
     auto commented_fstring_fns = analyze_source(
