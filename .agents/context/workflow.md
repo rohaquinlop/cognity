@@ -23,8 +23,8 @@ integration, and the final report.
 Pi loads `AGENTS.md` automatically. It discovers project skills from
 `.agents/skills/`.
 
-The project subagent extension lives in `.pi/extensions/subagent/`. It loads
-roles from `.agents/agents/`. The `subagent` tool supports:
+The global Pi `subagent` extension loads project roles from
+`.agents/agents/`. The `subagent` tool supports:
 
 - Single mode: `{ agent, task }`
 - Parallel mode: `{ tasks: [...] }`

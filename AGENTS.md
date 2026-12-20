@@ -138,8 +138,8 @@ check which other roles or agents own it.
 - Do not change user-facing CLI text unless the task is about it.
 - Do not hand-format C/C++ source. Run `scripts/check.sh format-fix` after
   C/C++ edits.
-- Pi loads `AGENTS.md`. Pi discovers skills from `.agents/skills/`. The
-  project subagent extension loads roles from `.agents/agents/`. Keep those
+- Pi loads `AGENTS.md`. Pi discovers skills from `.agents/skills/`. The Pi
+  `subagent` extension loads project roles from `.agents/agents/`. Keep those
   paths canonical; do not add duplicate copies of agent resources.
 
 ## Delegation
@@ -191,10 +191,11 @@ resources; read the skill before running its workflow.
 
 - Pi loads this `AGENTS.md` file automatically. It discovers project skills
   from `.agents/skills/`.
-- The project subagent extension lives in `.pi/extensions/subagent/`. It
-  loads roles from `.agents/agents/`. The main session calls the `subagent`
-  tool with `agentScope: "project"` or `"both"`. Subagents do not call
-  subagents.
+- The `subagent` extension is global (`~/.pi/agent/extensions/subagent/`)
+  and loads project roles from `.agents/agents/`. This repository does not
+  vendor a copy; a local copy conflicts with the global extension's
+  `subagent` tool. The main session calls the `subagent` tool with
+  `agentScope: "project"` or `"both"`. Subagents do not call subagents.
 - Subagents have isolated context. They load `AGENTS.md` and project skills,
   but they do not see the chat. Put the task contract in every task.
 - Pi has no automatic format or stop hook here. Run
