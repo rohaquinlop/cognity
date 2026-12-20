@@ -641,8 +641,36 @@ void blank_fstring_splats(std::string& s) {
 
 // Normalize exception-clause edge cases that tree-sitter accepts or misses:
 // blank a top-level trailing comma, reject unparenthesized lists with `as`,
-// and reject `except*:` with no exception expression.
+// repeated or invalid aliases, repeated stars, and `except*:` with no
+// exception expression.
 void reject_invalid_except_as(std::string& s) {
+  auto skip_trivia = [&](size_t p) {
+    while (p < s.size()) {
+      if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n' ||
+          s[p] == '\f') {
+        ++p;
+        continue;
+      }
+      if (s[p] == '\\') {
+        size_t q = p + 1;
+        if (q < s.size() && s[q] == '\r') ++q;
+        if (q < s.size() && s[q] == '\n') {
+          p = q + 1;
+          continue;
+        }
+      }
+      if (s[p] == '#') {
+        while (p < s.size() && s[p] != '\n') ++p;
+        continue;
+      }
+      break;
+    }
+    return p;
+  };
+  auto ident_start = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+           static_cast<unsigned char>(c) >= 0x80;
+  };
   for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
     if (c == '#') {
@@ -660,15 +688,17 @@ void reject_invalid_except_as(std::string& s) {
     const size_t start = i;
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
     if (std::string_view(s).substr(start, i - start) != "except") continue;
-    size_t p = i;
-    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    size_t p = skip_trivia(i);
     bool starred = false;
+    bool double_star = false;
+    size_t star_pos = std::string::npos;
     if (p < s.size() && s[p] == '*') {
       starred = true;
+      star_pos = p;
       ++p;
     }
     int depth = 0;
-    bool has_as = false;
+    int as_count = 0;
     bool has_expr = false;
     bool trailing_comma = false;
     size_t first_comma = std::string::npos;
@@ -704,8 +734,15 @@ void reject_invalid_except_as(std::string& s) {
         while (j < s.size() && is_ident_char(static_cast<unsigned char>(s[j])))
           ++j;
         if (depth == 0 &&
-            std::string_view(s).substr(wstart, j - wstart) == "as")
-          has_as = true;
+            std::string_view(s).substr(wstart, j - wstart) == "as") {
+          ++as_count;
+          if (as_count > 1) {
+            s[wstart] = '?';
+          } else {
+            const size_t alias = skip_trivia(j);
+            if (alias >= s.size() || !ident_start(s[alias])) s[wstart] = '?';
+          }
+        }
         has_expr = true;
         trailing_comma = false;
         continue;
@@ -735,14 +772,17 @@ void reject_invalid_except_as(std::string& s) {
         colon = j;
         break;
       }
+      if (ch == '*' && depth == 0 && !has_expr) double_star = true;
       has_expr = true;
       trailing_comma = false;
       ++j;
     }
     if (colon != std::string::npos) {
-      if (starred && !has_expr)
+      if (double_star && star_pos != std::string::npos)
+        s[star_pos] = '?';
+      else if (starred && !has_expr)
         s[colon] = '?';
-      else if (has_as && first_comma != std::string::npos)
+      else if (as_count > 0 && first_comma != std::string::npos)
         s[first_comma] = '?';
       else if (trailing_comma && last_comma != std::string::npos)
         s[last_comma] = ' ';
@@ -1133,7 +1173,7 @@ Codec codec_named(const std::string& raw) {
     "palmos",         "ptcp154",    "shift_jis",    "shift_jis_2004",
     "shift_jisx0213", "tis_620",
   };
-  constexpr std::array<std::string_view, 246> kAsciiAliases = {
+  constexpr std::array<std::string_view, 242> kAsciiAliases = {
     "1125",
     "1250",
     "1251",
@@ -1172,7 +1212,6 @@ Codec codec_named(const std::string& raw) {
     "big5_hkscs",
     "big5_tw",
     "chinese",
-    "cp00858",
     "cp1051",
     "cp1361",
     "cp154",
@@ -1185,7 +1224,6 @@ Codec codec_named(const std::string& raw) {
     "csbig5",
     "cseuckr",
     "cshproman8",
-    "csibm00858",
     "csibm855",
     "csibm857",
     "csibm858",
@@ -1233,7 +1271,6 @@ Codec codec_named(const std::string& raw) {
     "greek8",
     "hebrew",
     "hkscs",
-    "ibm00858",
     "ibm1051",
     "ibm1125",
     "ibm367",
@@ -1339,7 +1376,6 @@ Codec codec_named(const std::string& raw) {
     "ms950",
     "ms_kanji",
     "mskanji",
-    "pc_multilingual_850_euro",
     "pt154",
     "r8",
     "rk1048",

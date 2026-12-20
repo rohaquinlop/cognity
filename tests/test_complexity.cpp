@@ -2033,8 +2033,36 @@ int main() {
       Language::Python, "malformed PEP 758 exception list");
     rejects("def f[T = 123abc]():\n    pass\n", Language::Python,
             "malformed PEP 696 type default");
+    rejects("# coding: cp00858\nx = 1\n", Language::Python,
+            "unknown cp00858 codec");
+    rejects("# coding: csibm00858\nx = 1\n", Language::Python,
+            "unknown csibm00858 codec");
+    rejects("# coding: ibm00858\nx = 1\n", Language::Python,
+            "unknown ibm00858 codec");
+    rejects("# coding: pc_multilingual_850_euro\nx = 1\n", Language::Python,
+            "unknown pc multilingual codec");
     rejects("def f():\n    try:\n        pass\n    except*:\n        pass\n",
             Language::Python, "empty except star");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except \\\n*:\n        pass\n",
+      Language::Python, "except star continuation before star");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except\f*:\n        pass\n",
+      Language::Python, "except formfeed star");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except A as e as f:\n        pass\n",
+      Language::Python, "repeated except as");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except A as 123:\n        pass\n",
+      Language::Python, "non-identifier except alias");
+    rejects(
+      "def f():\n    try:\n        pass\n"
+      "    except ** ValueError:\n        pass\n",
+      Language::Python, "double star except");
     rejects("def f():\n    try:\n        pass\n    except * :\n        pass\n",
             Language::Python, "spaced empty except star");
     rejects("def f[T = *int]():\n    pass\n", Language::Python,
@@ -2179,26 +2207,10 @@ int main() {
         ok = false;
       }
       const std::vector<std::string> codec_aliases = {
-        "utf8_ucs2",
-        "utf--8",
-        "iso.8859.1",
-        "cp437",
-        "ibm437",
-        "cspc8codepage437",
-        "cp850",
-        "ibm850",
-        "cp866",
-        "cp00858",
-        "csibm00858",
-        "ibm00858",
-        "pc_multilingual_850_euro",
-        "shift_jis_2004",
-        "shiftjis2004",
-        "sjis_2004",
-        "s_jis_2004",
-        "shift_jisx0213",
-        "shiftjisx0213",
-        "sjisx0213",
+        "utf8_ucs2",  "utf--8",           "iso.8859.1",    "cp437",
+        "ibm437",     "cspc8codepage437", "cp850",         "ibm850",
+        "cp866",      "shift_jis_2004",   "shiftjis2004",  "sjis_2004",
+        "s_jis_2004", "shift_jisx0213",   "shiftjisx0213", "sjisx0213",
         "s_jisx0213"};
       for (const auto& alias : codec_aliases) {
         std::string src = "# coding: " + alias + "\n";
@@ -2243,6 +2255,15 @@ int main() {
       "def f(x):\n    try:\n        pass\n    except* ValueError:\n"
       "        pass\n",
       Language::Python, "except*");
+    auto except_star_score_fns = analyze_source(
+      "def f(x):\n    try:\n        pass\n    except* ValueError:\n"
+      "        pass\n",
+      Language::Python);
+    if (except_star_score_fns.size() != 1 ||
+        except_star_score_fns[0].complexity != 1) {
+      std::cerr << "except* source scored wrong\n";
+      ok = false;
+    }
     parses(
       "def f(x):\n    try:\n        pass\n"
       "    except* ValueError, TypeError:\n        pass\n",
@@ -2275,7 +2296,8 @@ int main() {
       total(analyze_source("def f():\n    try:\n        pass\n"
                            "    except (A and B, C and D):\n        pass\n",
                            Language::Python));
-    if (p758_unparenthesized != p758_parenthesized) {
+    if (p758_unparenthesized != p758_parenthesized ||
+        p758_unparenthesized != 3) {
       std::cerr << "PEP 758 list score parity failed\n";
       ok = false;
     }
@@ -2327,6 +2349,17 @@ int main() {
            "PEP 696 param spec default");
     parses("def f[T = lambda x=1, y=(a and b): x]():\n    pass\n",
            Language::Python, "PEP 696 lambda default");
+    auto type_param_bool_fns =
+      analyze_source("def f[T = a and b]():\n    pass\n", Language::Python);
+    auto type_param_bound_fns =
+      analyze_source("def f[T: a and b]():\n    pass\n", Language::Python);
+    if (type_param_bool_fns.size() != 1 ||
+        type_param_bool_fns[0].complexity != 0 ||
+        type_param_bound_fns.size() != 1 ||
+        type_param_bound_fns[0].complexity != 0) {
+      std::cerr << "Type parameter expression scored wrong\n";
+      ok = false;
+    }
     auto attribute_type_fns = analyze_source(
       "def f(item, types):\n"
       "    if item.type in [t for t in types if t != \"none\"]:\n"
