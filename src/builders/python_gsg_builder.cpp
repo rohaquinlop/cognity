@@ -123,6 +123,18 @@ std::vector<GSGNode> PythonGSGBuilder::build_functions(TSNode root,
   return funcs;
 }
 
+GSGNode PythonGSGBuilder::build_module(TSNode root, const string& source,
+                                       bool check_script) {
+  module_mode_ = true;
+  module_check_script_ = check_script;
+  GSGNode module;
+  module.kind = GSGNodeKind::Module;
+  module.loc = loc(root);
+  build_block_children(root, source, module.children);
+  module_mode_ = false;
+  return module;
+}
+
 void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
                                          const string& qual,
                                          std::vector<GSGNode>& out) {
@@ -237,19 +249,55 @@ void PythonGSGBuilder::build_function_body(TSNode def, const string& source,
   build_block_children(body, source, out);
 }
 
+void PythonGSGBuilder::append_method_headers(TSNode body, const string& source,
+                                             std::vector<GSGNode>& out) {
+  if (ts_node_is_null(body)) return;
+  uint32_t n = ts_node_named_child_count(body);
+  for (uint32_t i = 0; i < n; ++i) {
+    TSNode stmt = ts_node_named_child(body, i);
+    TSNode def = definition_of(stmt);
+    if (ts_node_is_null(def) || node_type(def) != "function_definition")
+      continue;
+    GSGNode header = expr_node(GSGNodeKind::Header, stmt);
+    collect_definition_header(ts_node_eq(def, stmt) ? TSNode{} : stmt, def,
+                              source, header);
+    if (!header.addl_cost && header.children.empty()) continue;
+    GSGNode fn = expr_node(GSGNodeKind::Function, def);
+    fn.children.emplace_back(std::move(header));
+    out.emplace_back(std::move(fn));
+  }
+}
+
 void PythonGSGBuilder::build_definition(TSNode stmt, const string& source,
                                         std::vector<GSGNode>& out) {
   TSNode def = definition_of(stmt);
   if (ts_node_is_null(def)) return;
   bool is_class = node_type(def) == "class_definition";
   if (!is_class && node_type(def) != "function_definition") return;
-  GSGNode g =
-    expr_node(is_class ? GSGNodeKind::Class : GSGNodeKind::Function, def);
   GSGNode header = expr_node(GSGNodeKind::Header, stmt);
   collect_definition_header(ts_node_eq(def, stmt) ? TSNode{} : stmt, def,
                             source, header);
-  if (header.addl_cost || !header.children.empty())
-    g.children.emplace_back(std::move(header));
+  const bool has_header = header.addl_cost || !header.children.empty();
+  if (module_mode_) {
+    if (is_class) {
+      GSGNode g = expr_node(GSGNodeKind::Class, def);
+      if (has_header) g.children.emplace_back(std::move(header));
+      TSNode body = ts_node_child_by_field_name(def, "body", 4);
+      if (module_check_script_)
+        build_block_children(body, source, g.children);
+      else
+        append_method_headers(body, source, g.children);
+      out.emplace_back(std::move(g));
+    } else if (has_header) {
+      GSGNode fn = expr_node(GSGNodeKind::Function, def);
+      fn.children.emplace_back(std::move(header));
+      out.emplace_back(std::move(fn));
+    }
+    return;
+  }
+  if (has_header) out.emplace_back(std::move(header));
+  GSGNode g =
+    expr_node(is_class ? GSGNodeKind::Class : GSGNodeKind::Function, def);
   if (is_class)
     build_block_children(ts_node_child_by_field_name(def, "body", 4), source,
                          g.children);

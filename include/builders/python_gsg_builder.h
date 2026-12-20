@@ -8,6 +8,8 @@ class PythonGSGBuilder : public ExprBuilderBase {
   PythonGSGBuilder();
   std::vector<GSGNode> build_functions(TSNode root,
                                        const std::string& source) override;
+  GSGNode build_module(TSNode root, const std::string& source,
+                       bool check_script) override;
 
   std::vector<RecursiveDef> recursive_defs(TSNode root,
                                            const std::string& src) override;
@@ -51,6 +53,10 @@ class PythonGSGBuilder : public ExprBuilderBase {
                                  const std::string& source, GSGNode& into);
   static bool returns_inner(TSNode ret, std::string_view inner,
                             const std::string& source);
+  void append_method_headers(TSNode body, const std::string& source,
+                             std::vector<GSGNode>& out);
+  bool module_mode_{false};
+  bool module_check_script_{false};
 };
 
 #endif

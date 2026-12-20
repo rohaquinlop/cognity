@@ -74,9 +74,11 @@ compute_cognitive_complexity_gsg(const GSGNode& node, int nesting_level) {
   return {complexity, lines};
 }
 
-std::vector<FunctionComplexity> functions_complexity_file(
-  const std::string& source_code, TSParser* parser, Language lang) {
-  std::vector<FunctionComplexity> functions;
+FileAnalysis analyze_file_complexity(const std::string& source_code,
+                                     TSParser* parser, Language lang,
+                                     bool check_script) {
+  FileAnalysis analysis;
+  std::vector<FunctionComplexity>& functions = analysis.functions;
 
   const std::string source = decode_source(source_code, lang);
   if (source.size() > UINT32_MAX)
@@ -93,13 +95,15 @@ std::vector<FunctionComplexity> functions_complexity_file(
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) {
     ts_tree_delete(tree);
-    return functions;
+    return analysis;
   }
 
   auto builder = info->make_builder();
   auto func_nodes = builder->build_functions(root_node, source);
+  auto module_node = builder->build_module(root_node, source, check_script);
   auto recursive = builder->recursive_defs(root_node, source);
   std::ranges::sort(recursive, {}, &RecursiveDef::def_start_byte);
+  unsigned int functions_complexity = 0;
   for (const auto& fn : func_nodes) {
     unsigned int c = 0;
     std::vector<LineComplexity> lines;
@@ -116,6 +120,7 @@ std::vector<FunctionComplexity> functions_complexity_file(
       c += 1;
       lines.push_back(build_line_complexity_from_loc(r.call, 1));
     }
+    functions_complexity += c;
     functions.push_back(FunctionComplexity{.name = fn.name,
                                            .complexity = c,
                                            .row = fn.loc.row,
@@ -123,7 +128,26 @@ std::vector<FunctionComplexity> functions_complexity_file(
                                            .end_col = fn.loc.end_col,
                                            .lines = lines});
   }
+  auto [module_complexity, module_lines] =
+    compute_cognitive_complexity_gsg(module_node, 0);
+  analysis.module_complexity = module_complexity;
+  analysis.complexity = functions_complexity + module_complexity;
+  if (check_script) {
+    functions.push_back(FunctionComplexity{.name = "<module>",
+                                           .complexity = module_complexity,
+                                           .row = 0,
+                                           .start_col = 0,
+                                           .end_col = 0,
+                                           .lines = module_lines});
+  }
 
   ts_tree_delete(tree);
-  return functions;
+  return analysis;
+}
+
+std::vector<FunctionComplexity> functions_complexity_file(
+  const std::string& source_code, TSParser* parser, Language lang,
+  bool check_script) {
+  return analyze_file_complexity(source_code, parser, lang, check_script)
+    .functions;
 }
