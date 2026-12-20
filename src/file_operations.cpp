@@ -24,31 +24,162 @@ bool is_ident_char(unsigned char c) {
          (c >= '0' && c <= '9') || c == '_' || c >= 0x80;
 }
 
+bool find_fstring_field_end(const std::string& s, size_t start,
+                            size_t& close_pos);
+
 void skip_string(const std::string& s, size_t& i) {
+  const size_t bom = skip_bom(s);
+  size_t start = i;
+  while (start > bom && i - start < 3) {
+    const char p = s[start - 1];
+    if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' || p == 'U' ||
+        p == 'f' || p == 'F' || p == 't' || p == 'T')
+      --start;
+    else
+      break;
+  }
+  const bool boundary =
+    start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+  bool is_f = false;
+  if (boundary)
+    for (size_t k = start; k < i; ++k)
+      is_f = is_f || s[k] == 'f' || s[k] == 'F' || s[k] == 't' || s[k] == 'T';
   const char quote = s[i];
-  bool triple = i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
+  const bool triple =
+    i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
   i += triple ? 3 : 1;
   while (i < s.size()) {
     if (s[i] == '\\') {
-      i += i + 1 < s.size() ? 2 : 1;
-      continue;
-    }
-    if (triple) {
-      if (s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
-          s[i + 2] == quote) {
-        i += 3;
-        return;
+      if (i + 1 < s.size()) {
+        const char next = s[i + 1];
+        if (next == quote || next == '\\' || next == '\n' || next == '\r') {
+          if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
+            i += 3;
+          else
+            i += 2;
+          continue;
+        }
       }
       ++i;
       continue;
     }
-    if (s[i] == quote) {
+    if (is_f && s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
+      size_t close = 0;
+      if (!find_fstring_field_end(s, i + 1, close)) {
+        i = s.size();
+        return;
+      }
+      i = close + 1;
+      continue;
+    }
+    if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
+      i += 2;
+      continue;
+    }
+    if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
+      i += 2;
+      continue;
+    }
+    if (!triple && s[i] == quote) {
       ++i;
       return;
     }
-    if (s[i] == '\n') return;
+    if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
+        s[i + 2] == quote) {
+      i += 3;
+      return;
+    }
+    if (!triple && s[i] == '\n') return;
     ++i;
   }
+}
+
+bool find_fstring_field_end(const std::string& s, size_t start,
+                            size_t& close_pos) {
+  struct Field {
+    bool in_format{false};
+    int paren{0};
+    int bracket{0};
+    int brace{0};
+  };
+  std::vector<Field> stack(1);
+  size_t j = start;
+  while (j < s.size()) {
+    Field& f = stack.back();
+    const char c = s[j];
+    if (!f.in_format && c == '#') {
+      while (j < s.size() && s[j] != '\n') ++j;
+      continue;
+    }
+    if (!f.in_format && (c == '\'' || c == '"')) {
+      skip_string(s, j);
+      continue;
+    }
+    if (!f.in_format) {
+      if (c == '(') {
+        ++f.paren;
+        ++j;
+        continue;
+      }
+      if (c == ')') {
+        if (f.paren > 0) --f.paren;
+        ++j;
+        continue;
+      }
+      if (c == '[') {
+        ++f.bracket;
+        ++j;
+        continue;
+      }
+      if (c == ']') {
+        if (f.bracket > 0) --f.bracket;
+        ++j;
+        continue;
+      }
+      if (c == '{') {
+        ++f.brace;
+        ++j;
+        continue;
+      }
+      if (c == '}') {
+        if (f.brace > 0) {
+          --f.brace;
+          ++j;
+          continue;
+        }
+        if (stack.size() == 1) {
+          close_pos = j;
+          return true;
+        }
+        stack.pop_back();
+        ++j;
+        continue;
+      }
+      if (c == ':' && f.paren == 0 && f.bracket == 0 && f.brace == 0) {
+        f.in_format = true;
+        ++j;
+        continue;
+      }
+      ++j;
+      continue;
+    }
+    if (c == '{') {
+      stack.push_back(Field{});
+      ++j;
+      continue;
+    }
+    if (c == '}') {
+      if (stack.size() == 1) {
+        close_pos = j;
+        return true;
+      }
+      stack.pop_back();
+      ++j;
+      continue;
+    }
+    ++j;
+  }
+  return false;
 }
 
 // PEP 798 unpacking in comprehension bodies is valid Python 3.15 syntax that
@@ -264,7 +395,14 @@ void rewrite_template_strings(std::string& s) {
           s[k] >= 'A' && s[k] <= 'Z' ? s[k] - 'A' + 'a' : s[k]));
     const bool valid_t = prefix == "t" || prefix == "tr" || prefix == "rt";
     const bool valid_f = prefix == "f" || prefix == "fr" || prefix == "rf";
-    if (!boundary || (!valid_t && !valid_f)) {
+    const bool valid_plain = prefix.empty() || prefix == "r" || prefix == "u" ||
+                             prefix == "b" || prefix == "br" || prefix == "rb";
+    if (!boundary || (!valid_t && !valid_f && !valid_plain)) {
+      if (boundary && !prefix.empty()) s[start] = '?';
+      skip_string(s, i);
+      continue;
+    }
+    if (!valid_t && !valid_f) {
       skip_string(s, i);
       continue;
     }
@@ -281,36 +419,30 @@ void rewrite_template_strings(std::string& s) {
     i += triple ? 3 : 1;
     while (i < s.size()) {
       if (s[i] == '\\') {
-        i += i + 1 < s.size() ? 2 : 1;
+        if (i + 1 < s.size()) {
+          const char next = s[i + 1];
+          if (next == quote || next == '\\' || next == '\n' || next == '\r') {
+            if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
+              i += 3;
+            else
+              i += 2;
+            continue;
+          }
+        }
+        ++i;
         continue;
       }
       if (s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
-        const size_t expr_start = i + 1;
-        size_t j = expr_start;
-        int depth = 1;
-        bool in_format = false;
-        while (j < s.size() && depth > 0) {
-          if (s[j] == '#' && !in_format) {
-            while (j < s.size() && s[j] != '\n') ++j;
-            continue;
-          }
-          if (s[j] == '\'' || s[j] == '"') {
-            skip_string(s, j);
-            continue;
-          }
-          if (s[j] == '{') ++depth;
-          if (s[j] == '}') --depth;
-          if (depth == 0) break;
-          if (s[j] == ':' && depth == 1) in_format = true;
-          ++j;
+        size_t close = 0;
+        if (!find_fstring_field_end(s, i + 1, close)) {
+          i = s.size();
+          break;
         }
-        if (depth == 0) {
-          std::string expr = s.substr(expr_start, j - expr_start);
-          rewrite_template_strings(expr);
-          s.replace(expr_start, j - expr_start, expr);
-          i = j + 1;
-          continue;
-        }
+        std::string expr = s.substr(i + 1, close - (i + 1));
+        rewrite_template_strings(expr);
+        s.replace(i + 1, close - (i + 1), expr);
+        i = close + 1;
+        continue;
       }
       if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
         i += 2;
@@ -378,37 +510,31 @@ void blank_fstring_splats(std::string& s) {
     i += triple ? 3 : 1;
     while (i < s.size()) {
       if (s[i] == '\\') {
-        i += i + 1 < s.size() ? 2 : 1;
+        if (i + 1 < s.size()) {
+          const char next = s[i + 1];
+          if (next == quote || next == '\\' || next == '\n' || next == '\r') {
+            if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
+              i += 3;
+            else
+              i += 2;
+            continue;
+          }
+        }
+        ++i;
         continue;
       }
       if (s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
-        const size_t expr_start = i + 1;
-        size_t j = expr_start;
-        int depth = 1;
-        bool in_format = false;
-        while (j < s.size() && depth > 0) {
-          if (s[j] == '#' && !in_format) {
-            while (j < s.size() && s[j] != '\n') ++j;
-            continue;
-          }
-          if (s[j] == '\'' || s[j] == '"') {
-            skip_string(s, j);
-            continue;
-          }
-          if (s[j] == '{') ++depth;
-          if (s[j] == '}') --depth;
-          if (depth == 0) break;
-          if (s[j] == ':' && depth == 1) in_format = true;
-          ++j;
+        size_t close = 0;
+        if (!find_fstring_field_end(s, i + 1, close)) {
+          i = s.size();
+          break;
         }
-        if (depth == 0) {
-          std::string expr = s.substr(expr_start, j - expr_start);
-          blank_fstring_splats(expr);
-          blank_comprehension_splats(expr);
-          s.replace(expr_start, j - expr_start, expr);
-          i = j + 1;
-          continue;
-        }
+        std::string expr = s.substr(i + 1, close - (i + 1));
+        blank_fstring_splats(expr);
+        blank_comprehension_splats(expr);
+        s.replace(i + 1, close - (i + 1), expr);
+        i = close + 1;
+        continue;
       }
       if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
         i += 2;
@@ -432,11 +558,9 @@ void blank_fstring_splats(std::string& s) {
   }
 }
 
-// PEP 758 allows unparenthesized exception lists. The pinned grammar accepts
-// at most one top-level comma in an except clause, so replace the separators
-// with `|` in place: it parses as an expression, preserves byte offsets and
-// lines, and leaves malformed list entries to fail the parse.
-void rewrite_except_lists(std::string& s) {
+// Reject unparenthesized exception lists combined with `as`: valid Python
+// requires parentheses for that form, but tree-sitter accepts it.
+void reject_invalid_except_as(std::string& s) {
   for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
     if (c == '#') {
@@ -454,10 +578,10 @@ void rewrite_except_lists(std::string& s) {
     const size_t start = i;
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
     if (std::string_view(s).substr(start, i - start) != "except") continue;
-    size_t j = i;
-    while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
-    if (j < s.size() && s[j] == '*') ++j;
     int depth = 0;
+    bool has_as = false;
+    size_t first_comma = std::string::npos;
+    size_t j = i;
     while (j < s.size()) {
       const char ch = s[j];
       if (ch == '#') {
@@ -468,19 +592,28 @@ void rewrite_except_lists(std::string& s) {
         skip_string(s, j);
         continue;
       }
+      if (is_ident_char(static_cast<unsigned char>(ch))) {
+        const size_t wstart = j;
+        while (j < s.size() && is_ident_char(static_cast<unsigned char>(s[j])))
+          ++j;
+        if (depth == 0 &&
+            std::string_view(s).substr(wstart, j - wstart) == "as")
+          has_as = true;
+        continue;
+      }
       if (ch == '(' || ch == '[' || ch == '{') {
         ++depth;
       } else if (ch == ')' || ch == ']' || ch == '}') {
         if (depth > 0) --depth;
       } else if (ch == ',' && depth == 0) {
-        s[j] = '|';
+        if (first_comma == std::string::npos) first_comma = j;
       } else if (ch == ':' && depth == 0) {
-        i = j + 1;
         break;
       }
       ++j;
     }
-    if (j >= s.size()) break;
+    if (has_as && first_comma != std::string::npos) s[first_comma] = '?';
+    i = j < s.size() ? j + 1 : s.size();
   }
 }
 
@@ -570,7 +703,7 @@ std::string normalize_python_source(std::string source) {
   rewrite_template_strings(source);
   blank_fstring_splats(source);
   blank_comprehension_splats(source);
-  rewrite_except_lists(source);
+  reject_invalid_except_as(source);
   rewrite_type_param_defaults(source);
   rewrite_lazy_imports(source);
   return source;

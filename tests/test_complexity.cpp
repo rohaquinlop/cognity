@@ -2102,11 +2102,14 @@ int main() {
         std::cerr << "ASCII-compatible cookie failed for ASCII source\n";
         ok = false;
       }
-      auto second_line_fns = analyze_source(
-        "#!/usr/bin/env python\n# coding: latin-1\n"
-        "def f():\n    if a:\n        return 1\n",
-        Language::Python);
-      if (second_line_fns.size() != 1 || second_line_fns[0].complexity != 1) {
+      std::string second_line_src =
+        "#!/usr/bin/env python\n# coding: latin-1\ndef caf";
+      second_line_src.push_back(static_cast<char>(0xE9));
+      second_line_src += "():\n    if a:\n        return 1\n";
+      auto second_line_fns = analyze_source(second_line_src, Language::Python);
+      if (second_line_fns.size() != 1 ||
+          second_line_fns[0].name != "caf\xC3\xA9" ||
+          second_line_fns[0].complexity != 1) {
         std::cerr << "Second-line coding cookie failed\n";
         ok = false;
       }
@@ -2220,6 +2223,34 @@ int main() {
       "def f(x):\n    try:\n        pass\n"
       "    except ValueError, TypeError, OSError:\n        pass\n",
       Language::Python, "PEP 758 except list");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except *ValueError:\n        pass\n",
+      Language::Python, "spaced except star");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except *ValueError, TypeError:\n        pass\n",
+      Language::Python, "spaced except star list");
+    rejects(
+      "def f(x):\n    try:\n        pass\n"
+      "    except ValueError, TypeError as e:\n        pass\n",
+      Language::Python, "PEP 758 list with as");
+    rejects(
+      "def f(x):\n    try:\n        pass\n"
+      "    except ValueError as e, TypeError:\n        pass\n",
+      Language::Python, "PEP 758 as before list");
+    const auto p758_unparenthesized =
+      total(analyze_source("def f():\n    try:\n        pass\n"
+                           "    except A and B, C and D:\n        pass\n",
+                           Language::Python));
+    const auto p758_parenthesized =
+      total(analyze_source("def f():\n    try:\n        pass\n"
+                           "    except (A and B, C and D):\n        pass\n",
+                           Language::Python));
+    if (p758_unparenthesized != p758_parenthesized) {
+      std::cerr << "PEP 758 list score parity failed\n";
+      ok = false;
+    }
     auto type_default_fns = analyze_source(
       "def f[T = int]():\n    if T:\n        return 1\n", Language::Python);
     if (type_default_fns.size() != 1 || type_default_fns[0].complexity != 1) {
@@ -2351,6 +2382,76 @@ int main() {
     if (format_spec_splat_fns.size() != 1 ||
         format_spec_splat_fns[0].complexity != 1) {
       std::cerr << "Format spec splat comprehension scored wrong\n";
+      ok = false;
+    }
+    auto nested_format_splat_fns = analyze_source(
+      "def f(xss, width):\n    if xss:\n"
+      "        return f\"{[*xs for xs in xss]:{width}}\"\n",
+      Language::Python);
+    if (nested_format_splat_fns.size() != 1 ||
+        nested_format_splat_fns[0].complexity != 1) {
+      std::cerr << "Nested format spec splat comprehension scored wrong\n";
+      ok = false;
+    }
+    auto slice_comment_fns = analyze_source(
+      "def f(d):\n    s = f\"\"\"{(\n"
+      "        d[1:2]  # }\n        + len(t'x')\n"
+      "    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (slice_comment_fns.size() != 1 || slice_comment_fns[0].complexity != 1) {
+      std::cerr << "Slice comment f-string scored wrong\n";
+      ok = false;
+    }
+    auto lambda_comment_fns = analyze_source(
+      "def f(d):\n    s = f\"\"\"{(\n"
+      "        (lambda x: x)(1)  # }\n        + d[1:2]\n"
+      "    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (lambda_comment_fns.size() != 1 ||
+        lambda_comment_fns[0].complexity != 1) {
+      std::cerr << "Lambda comment f-string scored wrong\n";
+      ok = false;
+    }
+    auto walrus_comment_fns = analyze_source(
+      "def f(d):\n    s = f\"\"\"{(\n"
+      "        (x := 1)  # }\n        + d[1:2]\n"
+      "    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (walrus_comment_fns.size() != 1 ||
+        walrus_comment_fns[0].complexity != 1) {
+      std::cerr << "Walrus comment f-string scored wrong\n";
+      ok = false;
+    }
+    auto backslash_brace_splat_fns = analyze_source(
+      "def f(xss):\n    if xss:\n"
+      "        return f\"\\{[*xs for xs in xss]}\"\n",
+      Language::Python);
+    if (backslash_brace_splat_fns.size() != 1 ||
+        backslash_brace_splat_fns[0].complexity != 1) {
+      std::cerr << "Backslash-brace splat f-string scored wrong\n";
+      ok = false;
+    }
+    auto backslash_brace_tstring_fns = analyze_source(
+      "def f():\n    s = f\"\\{t'x'}\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (backslash_brace_tstring_fns.size() != 1 ||
+        backslash_brace_tstring_fns[0].complexity != 1) {
+      std::cerr << "Backslash-brace template f-string scored wrong\n";
+      ok = false;
+    }
+    auto quote_reuse_fns = analyze_source(
+      "def f(d):\n    s = f\"{d[\"except\"]}\"\n"
+      "    x = a and b, c and d\n    if s:\n        return x\n",
+      Language::Python);
+    if (quote_reuse_fns.size() != 1 || quote_reuse_fns[0].complexity != 3) {
+      std::cerr << "f-string quote reuse source scored wrong\n";
+      ok = false;
+    }
+    auto call_gen_splat_fns = analyze_source(
+      "def f(y):\n    return g(*x for x in y)\n", Language::Python);
+    if (call_gen_splat_fns.size() != 1 ||
+        call_gen_splat_fns[0].complexity != 0) {
+      std::cerr << "Call generator splat source scored wrong\n";
       ok = false;
     }
     auto commented_fstring_fns = analyze_source(

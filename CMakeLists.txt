@@ -34,7 +34,7 @@ target_include_directories(tree_sitter PUBLIC
 
 # Pinned grammar versions (tags or commit SHAs).
 # To update, edit these values directly.
-set(TS_PYTHON_TAG      "v0.23.0")
+set(TS_PYTHON_TAG      "v0.25.0")
 set(TS_JAVASCRIPT_TAG  "v0.23.0")
 set(TS_TYPESCRIPT_TAG  "v0.23.0")
 set(TS_TSX_TAG         "v0.23.0")
