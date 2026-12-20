@@ -563,8 +563,9 @@ void blank_fstring_splats(std::string& s) {
   }
 }
 
-// Reject unparenthesized exception lists combined with `as`: valid Python
-// requires parentheses for that form, but tree-sitter accepts it.
+// Normalize exception-clause edge cases that tree-sitter accepts or misses:
+// blank a top-level trailing comma, reject unparenthesized lists with `as`,
+// and reject `except*:` with no exception expression.
 void reject_invalid_except_as(std::string& s) {
   for (size_t i = skip_bom(s); i < s.size();) {
     const char c = s[i];
@@ -583,17 +584,34 @@ void reject_invalid_except_as(std::string& s) {
     const size_t start = i;
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
     if (std::string_view(s).substr(start, i - start) != "except") continue;
+    size_t p = i;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    bool starred = false;
+    if (p < s.size() && s[p] == '*') {
+      starred = true;
+      ++p;
+    }
     int depth = 0;
     bool has_as = false;
+    bool has_expr = false;
+    bool trailing_comma = false;
     size_t first_comma = std::string::npos;
-    size_t j = i;
+    size_t last_comma = std::string::npos;
+    size_t colon = std::string::npos;
+    size_t j = p;
     while (j < s.size()) {
       const char ch = s[j];
+      if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f') {
+        ++j;
+        continue;
+      }
       if (ch == '#') {
         while (j < s.size() && s[j] != '\n') ++j;
         continue;
       }
       if (ch == '\'' || ch == '"') {
+        has_expr = true;
+        trailing_comma = false;
         skip_string(s, j);
         continue;
       }
@@ -604,21 +622,48 @@ void reject_invalid_except_as(std::string& s) {
         if (depth == 0 &&
             std::string_view(s).substr(wstart, j - wstart) == "as")
           has_as = true;
+        has_expr = true;
+        trailing_comma = false;
         continue;
       }
       if (ch == '(' || ch == '[' || ch == '{') {
         ++depth;
-      } else if (ch == ')' || ch == ']' || ch == '}') {
+        has_expr = true;
+        trailing_comma = false;
+        ++j;
+        continue;
+      }
+      if (ch == ')' || ch == ']' || ch == '}') {
         if (depth > 0) --depth;
-      } else if (ch == ',' && depth == 0) {
+        has_expr = true;
+        trailing_comma = false;
+        ++j;
+        continue;
+      }
+      if (ch == ',' && depth == 0) {
         if (first_comma == std::string::npos) first_comma = j;
-      } else if (ch == ':' && depth == 0) {
+        last_comma = j;
+        trailing_comma = true;
+        ++j;
+        continue;
+      }
+      if (ch == ':' && depth == 0) {
+        colon = j;
         break;
       }
+      has_expr = true;
+      trailing_comma = false;
       ++j;
     }
-    if (has_as && first_comma != std::string::npos) s[first_comma] = '?';
-    i = j < s.size() ? j + 1 : s.size();
+    if (colon != std::string::npos) {
+      if (starred && !has_expr)
+        s[colon] = '?';
+      else if (has_as && first_comma != std::string::npos)
+        s[first_comma] = '?';
+      else if (trailing_comma && last_comma != std::string::npos)
+        s[last_comma] = ' ';
+    }
+    i = colon != std::string::npos ? colon + 1 : s.size();
   }
 }
 
@@ -752,6 +797,8 @@ void rewrite_type_param_defaults(std::string& s) {
     if (close == std::string::npos) continue;
     int inner = 0;
     bool has_eq = false;
+    bool in_lambda_header = false;
+    size_t segment_start = open + 1;
     for (size_t k = open + 1; k < close;) {
       if (s[k] == '#') {
         while (k < close && s[k] != '\n') ++k;
@@ -762,20 +809,62 @@ void rewrite_type_param_defaults(std::string& s) {
         continue;
       }
       const char ch = s[k];
+      if (inner == 0 && is_ident_char(static_cast<unsigned char>(ch))) {
+        const size_t wstart = k;
+        while (k < close && is_ident_char(static_cast<unsigned char>(s[k])))
+          ++k;
+        if (!in_lambda_header && has_eq &&
+            std::string_view(s).substr(wstart, k - wstart) == "lambda")
+          in_lambda_header = true;
+        continue;
+      }
       if (ch == '(' || ch == '[' || ch == '{') {
         ++inner;
-      } else if (ch == ')' || ch == ']' || ch == '}') {
+        ++k;
+        continue;
+      }
+      if (ch == ')' || ch == ']' || ch == '}') {
         if (inner > 0) --inner;
-      } else if (inner == 0 && ch == ',' && has_eq) {
+        ++k;
+        continue;
+      }
+      if (inner > 0) {
+        ++k;
+        continue;
+      }
+      if (in_lambda_header) {
+        if (ch == ':') in_lambda_header = false;
+        ++k;
+        continue;
+      }
+      if (ch == ',') {
         has_eq = false;
-      } else if (inner == 0 && ch == '=' && !has_eq) {
+        segment_start = k + 1;
+        ++k;
+        continue;
+      }
+      if (ch == '=' && !has_eq) {
         const bool part_of_operator =
           (k > open + 1 &&
            (s[k - 1] == '=' || s[k - 1] == '<' || s[k - 1] == '>' ||
             s[k - 1] == '!' || s[k - 1] == ':')) ||
           (k + 1 < close && s[k + 1] == '=');
         if (!part_of_operator) {
-          s[k] = ':';
+          size_t lhs = segment_start;
+          while (lhs < k && (s[lhs] == ' ' || s[lhs] == '\t' ||
+                             s[lhs] == '\r' || s[lhs] == '\n'))
+            ++lhs;
+          int lhs_stars = 0;
+          while (lhs < k && s[lhs] == '*' && lhs_stars < 2) {
+            ++lhs_stars;
+            ++lhs;
+          }
+          size_t rhs = k + 1;
+          while (rhs < close && (s[rhs] == ' ' || s[rhs] == '\t' ||
+                                 s[rhs] == '\r' || s[rhs] == '\n'))
+            ++rhs;
+          const bool rhs_star = rhs < close && s[rhs] == '*';
+          s[k] = (rhs_star && lhs_stars != 1) ? '?' : ':';
           has_eq = true;
         }
       }

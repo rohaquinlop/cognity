@@ -2029,6 +2029,14 @@ int main() {
       Language::Python, "malformed PEP 758 exception list");
     rejects("def f[T = 123abc]():\n    pass\n", Language::Python,
             "malformed PEP 696 type default");
+    rejects("def f():\n    try:\n        pass\n    except*:\n        pass\n",
+            Language::Python, "empty except star");
+    rejects("def f():\n    try:\n        pass\n    except * :\n        pass\n",
+            Language::Python, "spaced empty except star");
+    rejects("def f[T = *int]():\n    pass\n", Language::Python,
+            "starred default on type parameter");
+    rejects("def f[**P = *int]():\n    pass\n", Language::Python,
+            "starred default on param spec");
 
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
@@ -2277,6 +2285,20 @@ int main() {
            "PEP 696 less-equal comparison in bound");
     parses("def f[T: A >= B]():\n    pass\n", Language::Python,
            "PEP 696 greater-equal comparison in bound");
+    parses(
+      "def f():\n    try:\n        pass\n"
+      "    except ValueError, TypeError,:\n        pass\n",
+      Language::Python, "PEP 758 trailing comma list");
+    parses(
+      "def f():\n    try:\n        pass\n"
+      "    except* ValueError, TypeError,:\n        pass\n",
+      Language::Python, "PEP 758 trailing comma star list");
+    parses("def f[*Ts = *tuple[int, ...]]():\n    pass\n", Language::Python,
+           "PEP 696 starred type parameter default");
+    parses("def f[**P = [int, str]]():\n    pass\n", Language::Python,
+           "PEP 696 param spec default");
+    parses("def f[T = lambda x=1, y=(a and b): x]():\n    pass\n",
+           Language::Python, "PEP 696 lambda default");
     auto attribute_type_fns = analyze_source(
       "def f(item, types):\n"
       "    if item.type in [t for t in types if t != \"none\"]:\n"
