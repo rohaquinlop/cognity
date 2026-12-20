@@ -620,7 +620,7 @@ export default function (pi: ExtensionAPI) {
 		description: [
 			"Delegate tasks to specialized subagents with isolated context.",
 			"Modes: single (agent + task), parallel (tasks array), chain (sequential with {previous} placeholder).",
-			`Default agent scope is "user" (from ${path.join(getAgentDir(), "agents")}).`,
+			`Agent scope "user" loads from ${path.join(getAgentDir(), "agents")}.`,
 			`Project-local agents load from .agents/agents by default (agentScope "both").`,
 		].join(" "),
 		parameters: SubagentParams,

@@ -34,8 +34,4 @@ Rules:
 - Flag human decisions as `DECISION:` with the options. Do not choose for the
   user.
 
-Return findings in the format required by `pre-push-review`. Put the most important finding first. Include the reviewed SHA and scope endpoints. If there are no actionable findings, return exactly:
-
-```text
-current at <full-head-sha>
-```
+Return findings in the format defined by `.agents/skills/pre-push-review/SKILL.md`.

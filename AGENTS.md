@@ -156,7 +156,7 @@ final diff, integration, and final report.
 | `c-builder` | C and C++ builders, preprocessor rules, and recursion | Yes |
 | `test-author` | Fixtures, rule tables, coverage gate, and test gaps | Yes |
 | `maintainer` | Docs, scripts, build/tooling cleanup, and resource hygiene | Yes |
-| `reviewer` | Fresh read-only review before commit or push | No |
+| `reviewer` | Fresh read-only review after commit, before push or PR | No |
 
 Rules for delegation:
 

@@ -20,7 +20,7 @@ focused edit. Delegate when:
 - The work divides into independent parts with disjoint files.
 - A language specialist is needed for Python, JavaScript/TypeScript, or C/C++.
 - Tests need a dedicated author.
-- The change needs a fresh read-only review before commit or push.
+- The change needs a fresh read-only review after commit, before push or PR.
 
 ## 2. Prepare the context pack
 
@@ -111,11 +111,9 @@ Use the handoff format from .agents/context/workflow.md.
 2. Check scope, fixture integrity, and shared-file ownership.
 3. Run the targeted test when useful, then run `scripts/check.sh all` on the
    integrated tree.
-4. For any push or PR, send a fresh `reviewer` pass with the
-   `pre-push-review` skill at the current `HEAD` SHA. Give the reviewer the
-   issue and changed paths. The reviewer is read-only.
-5. Fix findings. If `HEAD` changes, rerun the check and review. Record the
-   reviewed SHA and result in the PR body and final report.
+4. For any push or PR, run the pre-push review gate in
+   `.agents/skills/pre-push-review/SKILL.md` with a fresh `reviewer` subagent.
+   The reviewer is read-only.
 
 Do not report completion from a subagent's claim alone. The final tree must
 pass `scripts/check.sh all` in the main session.

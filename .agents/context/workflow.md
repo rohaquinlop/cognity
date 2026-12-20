@@ -16,8 +16,7 @@ integration, and the final report.
 - Review every handoff and inspect the resulting diff.
 - Run `scripts/check.sh all` on the integrated tree before reporting done.
 - Do not commit, push, or edit issues unless the user asks.
-- Run `pre-push-review` from a fresh `reviewer` subagent before any push or PR.
-- Record the reviewed SHA and result in the PR body and final report.
+- Follow the pre-push review gate in `AGENTS.md`.
 
 ## Pi setup
 
@@ -45,7 +44,7 @@ Delegate when:
 - Research spans several files and the main context should stay focused.
 - The task needs a language specialist (Python, JavaScript/TypeScript, C/C++).
 - Test design is separate from implementation.
-- A fresh reviewer should inspect the change before commit or push.
+- A fresh reviewer inspects the committed change before push or PR.
 - Several read-only investigations can run in parallel.
 
 Do not delegate a tiny single-file edit. Do not split work across agents when
@@ -61,7 +60,7 @@ they need the same file at the same time.
 | `c-builder` | C or C++ rules, preprocessor, recursion | Diff, tests, paper mapping |
 | `test-author` | Fixtures, rule tables, coverage gate, test gaps | New tests, failing/passing evidence |
 | `maintainer` | Docs, scripts, tooling, and repo cleanup | Clean diff, deleted/renamed paths |
-| `reviewer` | Fresh review of a scoped change | Findings by severity, no edits |
+| `reviewer` | Fresh review of a committed change | Findings in `pre-push-review` format, no edits |
 
 ## Shared files and write locks
 
@@ -98,7 +97,7 @@ answer. For a writer role, state the owned files and the acceptance command.
 
 ## Handoff template
 
-Every subagent returns:
+Every writer subagent returns:
 
 ```text
 Status: done | blocked | needs decision
@@ -109,6 +108,8 @@ Open risks: unresolved edge cases or follow-up issues
 Next read or next step: one concrete action for the lead
 ```
 
+Read-only roles return the format defined by their role or the invoked skill.
+
 If a subagent is blocked, it must state what it tried and what it needs. It
 must not invent test results or silently skip a check.
 
@@ -118,15 +119,10 @@ must not invent test results or silently skip a check.
 2. Check that the agent stayed inside its allowed paths.
 3. Check that fixtures were not edited to fit the result.
 4. Run the relevant targeted test, then `scripts/check.sh all`.
-5. Commit locally when the user asks. The `pre-push-review` skill owns the
-   review rubric. The `reviewer` role executes it.
-6. Before any push or PR, the main session calls a fresh `reviewer` subagent
-   with the `pre-push-review` skill and the current `HEAD` SHA. Give it the
-   issue and changed paths. Do not use the author as the reviewer.
-7. Fix findings. If `HEAD` changes, rerun `scripts/check.sh all` and
-   `pre-push-review`. Do not push or open a PR without a pass at that `HEAD`.
-8. Record the reviewed SHA and result in the PR body and final report. Keep
-   open risks explicit when the review cannot clear them.
+5. Commit locally when the user asks.
+6. Before push or PR, run the pre-push review gate in
+   `.agents/skills/pre-push-review/SKILL.md` with a fresh `reviewer` subagent.
+   The skill owns the procedure and output format.
 
 If the change needs a product decision, stop and ask the user one short
 question. Do not let an agent choose a scoring rule or user-facing default.
@@ -137,8 +133,7 @@ question. Do not let an agent choose a scoring rule or user-facing default.
 - Check the full issue body and settled decisions. Earlier chat may be
   compacted.
 - Use the `git-commit` skill before committing. Commit only when asked.
-- Before any push or PR, confirm `pre-push-review` passed at the current
-  `HEAD` SHA.
+- Before any push or PR, complete the pre-push review gate in `AGENTS.md`.
 - Use the `create-pr` skill when asked to open a pull request. Include the
-  reviewed SHA and result in the PR body.
+  review result in the PR body.
 - Keep issue and PR text in normal prose. Do not include AI footers.
