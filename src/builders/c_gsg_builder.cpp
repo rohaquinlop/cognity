@@ -50,6 +50,208 @@ std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
   return funcs;
 }
 
+GSGNode CLikeGSGBuilder::build_module(TSNode root, const string& src,
+                                      bool check_script) {
+  GSGNode module;
+  module.kind = GSGNodeKind::Module;
+  module.loc = loc(root);
+  build_module_nodes(root, src, module.children, check_script);
+  return module;
+}
+
+void CLikeGSGBuilder::collect_default_args(TSNode n, const string& src,
+                                           GSGNode& header) {
+  if (ts_node_is_null(n)) return;
+  string ty = t(n);
+  if (ty == "optional_parameter_declaration") {
+    TSNode def = ts_node_child_by_field_name(n, "default_value", 13);
+    collect_expr(def, src, header);
+    return;
+  }
+  if (ty == "init_declarator") {
+    collect_default_args(ts_node_child_by_field_name(n, "declarator", 10), src,
+                         header);
+    return;
+  }
+  if (ty == "lambda_expression" || ty == "conditional_expression" ||
+      ty == "binary_expression" || ty == "call_expression")
+    return;
+  uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i)
+    collect_default_args(ts_node_named_child(n, i), src, header);
+}
+
+void CLikeGSGBuilder::emit_default_header(TSNode n, const string& src,
+                                          std::vector<GSGNode>& out) {
+  GSGNode header;
+  header.kind = GSGNodeKind::Header;
+  header.loc = loc(n);
+  collect_default_args(n, src, header);
+  if (!header.addl_cost && header.children.empty()) return;
+  GSGNode fn;
+  fn.kind = GSGNodeKind::Function;
+  fn.loc = loc(n);
+  fn.children.emplace_back(std::move(header));
+  out.emplace_back(std::move(fn));
+}
+
+void CLikeGSGBuilder::collect_decl_values(TSNode n, const string& src,
+                                          std::vector<GSGNode>& out) {
+  if (ts_node_is_null(n)) return;
+  string ty = t(n);
+  if (ty == "init_declarator") {
+    TSNode value = ts_node_child_by_field_name(n, "value", 5);
+    if (!ts_node_is_null(value)) {
+      GSGNode e;
+      e.kind = GSGNodeKind::Expr;
+      e.loc = loc(value);
+      collect_expr(value, src, e);
+      if (e.addl_cost || !e.children.empty()) out.emplace_back(std::move(e));
+    }
+    collect_decl_values(ts_node_child_by_field_name(n, "declarator", 10), src,
+                        out);
+    return;
+  }
+  if (ty == "lambda_expression" || ty == "conditional_expression" ||
+      ty == "binary_expression" || ty == "call_expression")
+    return;
+  uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i)
+    collect_decl_values(ts_node_named_child(n, i), src, out);
+}
+
+void CLikeGSGBuilder::process_module_declaration(TSNode decl, const string& src,
+                                                 std::vector<GSGNode>& out,
+                                                 bool include_values,
+                                                 bool check_script) {
+  TSNode declarator = ts_node_child_by_field_name(decl, "declarator", 10);
+  emit_default_header(declarator, src, out);
+  if (include_values) {
+    collect_decl_values(declarator, src, out);
+    TSNode val = ts_node_child_by_field_name(decl, "value", 5);
+    if (!ts_node_is_null(val)) {
+      GSGNode e;
+      e.kind = GSGNodeKind::Expr;
+      e.loc = loc(val);
+      collect_expr(val, src, e);
+      if (e.addl_cost || !e.children.empty()) out.emplace_back(std::move(e));
+    }
+  }
+  uint32_t m = ts_node_named_child_count(decl);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode ch = ts_node_named_child(decl, i);
+    string ty = t(ch);
+    if (ty == "class_specifier" || ty == "struct_specifier" ||
+        ty == "union_specifier") {
+      out.emplace_back(build_module_class(ch, src, check_script));
+      continue;
+    }
+    if (!include_values || ts_node_eq(ch, declarator)) continue;
+    GSGNode e;
+    e.kind = GSGNodeKind::Expr;
+    e.loc = loc(ch);
+    collect_expr(ch, src, e);
+    if (e.addl_cost || !e.children.empty()) out.emplace_back(std::move(e));
+  }
+}
+
+GSGNode CLikeGSGBuilder::build_module_class(TSNode n, const string& src,
+                                            bool check_script) {
+  GSGNode cls;
+  cls.kind = GSGNodeKind::Class;
+  cls.loc = loc(n);
+  GSGNode header;
+  header.kind = GSGNodeKind::Header;
+  header.loc = loc(n);
+  uint32_t cn = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < cn; ++i) {
+    TSNode ch = ts_node_named_child(n, i);
+    if (t(ch) == "base_class_clause") collect_expr(ch, src, header);
+  }
+  if (header.addl_cost || !header.children.empty())
+    cls.children.emplace_back(std::move(header));
+  TSNode body = ts_node_child_by_field_name(n, "body", 4);
+  uint32_t m = ts_node_is_null(body) ? 0 : ts_node_named_child_count(body);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode mem = ts_node_named_child(body, i);
+    string ty = t(mem);
+    if (ty == "function_definition") {
+      TSNode decl = ts_node_child_by_field_name(mem, "declarator", 10);
+      emit_default_header(decl, src, cls.children);
+    } else if (ty == "declaration" || ty == "field_declaration") {
+      process_module_declaration(mem, src, cls.children, check_script,
+                                 check_script);
+    } else if (ty == "class_specifier" || ty == "struct_specifier" ||
+               ty == "union_specifier") {
+      cls.children.emplace_back(build_module_class(mem, src, check_script));
+    } else if (ty == "template_declaration" || ty == "namespace_definition" ||
+               ty == "linkage_specification") {
+      build_module_nodes(mem, src, cls.children, check_script);
+    }
+  }
+  return cls;
+}
+
+void CLikeGSGBuilder::build_module_preproc(TSNode n, const string& src,
+                                           std::vector<GSGNode>& out,
+                                           GSGNodeKind kind,
+                                           bool check_script) {
+  GSGNode g;
+  g.kind = kind;
+  g.loc = loc(n);
+  TSNode cond = ts_node_child_by_field_name(n, "condition", 9);
+  TSNode name = ts_node_child_by_field_name(n, "name", 4);
+  TSNode alt = ts_node_child_by_field_name(n, "alternative", 11);
+  push_header(g, cond, src);
+  uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode ch = ts_node_named_child(n, i);
+    if (ts_node_eq(ch, cond) || ts_node_eq(ch, name) || ts_node_eq(ch, alt))
+      continue;
+    build_module_nodes(ch, src, g.children, check_script);
+  }
+  out.emplace_back(std::move(g));
+  if (ts_node_is_null(alt)) return;
+  build_module_preproc(
+    alt, src, out,
+    t(alt) == "preproc_else" ? GSGNodeKind::Else : GSGNodeKind::ElseIf,
+    check_script);
+}
+
+void CLikeGSGBuilder::build_module_nodes(TSNode n, const string& src,
+                                         std::vector<GSGNode>& out,
+                                         bool check_script) {
+  string ty = t(n);
+  if (ty == "function_definition") {
+    TSNode decl = ts_node_child_by_field_name(n, "declarator", 10);
+    emit_default_header(decl, src, out);
+    return;
+  }
+  if (ty == "declaration" || ty == "field_declaration") {
+    process_module_declaration(n, src, out, true, check_script);
+    return;
+  }
+  if (ty == "class_specifier" || ty == "struct_specifier" ||
+      ty == "union_specifier") {
+    out.emplace_back(build_module_class(n, src, check_script));
+    return;
+  }
+  if (ty == "namespace_definition") {
+    TSNode body = ts_node_child_by_field_name(n, "body", 4);
+    if (!ts_node_is_null(body))
+      build_module_nodes(body, src, out, check_script);
+    return;
+  }
+  if (ty == "preproc_if" || ty == "preproc_ifdef") {
+    build_module_preproc(n, src, out, GSGNodeKind::If, check_script);
+    return;
+  }
+  if (ty == "lambda_expression") return;
+  uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i)
+    build_module_nodes(ts_node_named_child(n, i), src, out, check_script);
+}
+
 void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,
                                                  const string& qual,
                                                  std::vector<GSGNode>& out) {
@@ -245,6 +447,13 @@ bool CLikeGSGBuilder::collect_function_like(TSNode n, const string& src,
     return true;
   }
   if (ty == "function_definition") {
+    GSGNode header;
+    header.kind = GSGNodeKind::Header;
+    header.loc = loc(n);
+    collect_default_args(ts_node_child_by_field_name(n, "declarator", 10), src,
+                         header);
+    if (header.addl_cost || !header.children.empty())
+      into.children.emplace_back(std::move(header));
     into.children.emplace_back(build_function(n, src));
     return true;
   }

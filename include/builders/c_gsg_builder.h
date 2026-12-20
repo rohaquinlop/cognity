@@ -10,6 +10,8 @@ class CLikeGSGBuilder : public StmtBuilderBase {
 
   std::vector<GSGNode> build_functions(TSNode root,
                                        const std::string& source) override;
+  GSGNode build_module(TSNode root, const std::string& source,
+                       bool check_script) override;
 
   std::vector<RecursiveDef> recursive_defs(TSNode root,
                                            const std::string& src) override;
@@ -35,6 +37,21 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   void build_preproc(TSNode n, const std::string& src,
                      std::vector<GSGNode>& out, GSGNodeKind kind);
   GSGNode build_lambda(TSNode n, const std::string& src);
+  void build_module_nodes(TSNode n, const std::string& src,
+                          std::vector<GSGNode>& out, bool check_script);
+  GSGNode build_module_class(TSNode n, const std::string& src,
+                             bool check_script);
+  void collect_default_args(TSNode n, const std::string& src, GSGNode& header);
+  void collect_decl_values(TSNode n, const std::string& src,
+                           std::vector<GSGNode>& out);
+  void process_module_declaration(TSNode decl, const std::string& src,
+                                  std::vector<GSGNode>& out,
+                                  bool include_values, bool check_script);
+  void emit_default_header(TSNode n, const std::string& src,
+                           std::vector<GSGNode>& out);
+  void build_module_preproc(TSNode n, const std::string& src,
+                            std::vector<GSGNode>& out, GSGNodeKind kind,
+                            bool check_script);
 };
 
 #endif
