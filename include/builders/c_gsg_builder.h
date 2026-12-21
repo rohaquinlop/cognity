@@ -39,7 +39,8 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   GSGNode build_lambda(TSNode n, const std::string& src);
   void build_module_nodes(TSNode n, const std::string& src,
                           std::vector<GSGNode>& out, bool check_script,
-                          bool include_values = true);
+                          bool include_values = true,
+                          bool score_condition = true);
   GSGNode build_module_class(TSNode n, const std::string& src,
                              bool check_script);
   void collect_default_args(TSNode n, const std::string& src, GSGNode& header);

@@ -292,7 +292,8 @@ GSGNode CLikeGSGBuilder::build_module_class(TSNode n, const string& src,
     } else if (ty == "template_declaration" || ty == "namespace_definition" ||
                ty == "linkage_specification") {
       build_module_nodes(mem, src, cls.children, check_script,
-                         /*include_values=*/check_script);
+                         /*include_values=*/check_script,
+                         /*score_condition=*/check_script);
     }
   }
   return cls;
@@ -316,7 +317,8 @@ void CLikeGSGBuilder::build_module_preproc(TSNode n, const string& src,
       TSNode ch = ts_node_named_child(n, i);
       if (ts_node_eq(ch, cond) || ts_node_eq(ch, name) || ts_node_eq(ch, alt))
         continue;
-      build_module_nodes(ch, src, g.children, check_script, include_values);
+      build_module_nodes(ch, src, g.children, check_script, include_values,
+                         score_condition);
     }
     out.emplace_back(std::move(g));
   } else {
@@ -325,7 +327,8 @@ void CLikeGSGBuilder::build_module_preproc(TSNode n, const string& src,
       TSNode ch = ts_node_named_child(n, i);
       if (ts_node_eq(ch, cond) || ts_node_eq(ch, name) || ts_node_eq(ch, alt))
         continue;
-      build_module_nodes(ch, src, out, check_script, include_values);
+      build_module_nodes(ch, src, out, check_script, include_values,
+                         score_condition);
     }
   }
   if (ts_node_is_null(alt)) return;
@@ -337,8 +340,8 @@ void CLikeGSGBuilder::build_module_preproc(TSNode n, const string& src,
 
 void CLikeGSGBuilder::build_module_nodes(TSNode n, const string& src,
                                          std::vector<GSGNode>& out,
-                                         bool check_script,
-                                         bool include_values) {
+                                         bool check_script, bool include_values,
+                                         bool score_condition) {
   string ty = t(n);
   if (ty == "function_definition") {
     TSNode decl = ts_node_child_by_field_name(n, "declarator", 10);
@@ -357,7 +360,8 @@ void CLikeGSGBuilder::build_module_nodes(TSNode n, const string& src,
   if (ty == "namespace_definition") {
     TSNode body = ts_node_child_by_field_name(n, "body", 4);
     if (!ts_node_is_null(body))
-      build_module_nodes(body, src, out, check_script, include_values);
+      build_module_nodes(body, src, out, check_script, include_values,
+                         score_condition);
     return;
   }
   if (ty == "preproc_if" || ty == "preproc_ifdef") {
@@ -370,12 +374,13 @@ void CLikeGSGBuilder::build_module_nodes(TSNode n, const string& src,
         TSNode ch = ts_node_named_child(n, i);
         if (ts_node_eq(ch, cond) || ts_node_eq(ch, name) || ts_node_eq(ch, alt))
           continue;
-        build_module_nodes(ch, src, out, check_script, include_values);
+        build_module_nodes(ch, src, out, check_script, include_values,
+                           score_condition);
       }
       return;
     }
     build_module_preproc(n, src, out, GSGNodeKind::If, check_script,
-                         include_values);
+                         include_values, score_condition);
     return;
   }
   if (ty == "lambda_expression") return;
@@ -386,7 +391,7 @@ void CLikeGSGBuilder::build_module_nodes(TSNode n, const string& src,
   uint32_t m = ts_node_named_child_count(n);
   for (uint32_t i = 0; i < m; ++i)
     build_module_nodes(ts_node_named_child(n, i), src, out, check_script,
-                       include_values);
+                       include_values, score_condition);
 }
 
 void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,

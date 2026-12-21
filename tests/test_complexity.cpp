@@ -2263,6 +2263,15 @@ int main() {
                   0, false, "js static block off");
     expect_module("class C { static { if (x) { } } }\n", Language::JavaScript,
                   1, true, "js static block on");
+    expect_module("foo({ a: () => { if (x) return 1; } });\n",
+                  Language::JavaScript, 2, false,
+                  "js object literal anonymous callback");
+    const std::string ts_wrapped_field_fn =
+      "class C { h = ((x: number = a ? b : c) => { if (x) return 1; }); }\n";
+    expect_module(ts_wrapped_field_fn, Language::TypeScript, 1, false,
+                  "ts wrapped class field function header off");
+    expect_module(ts_wrapped_field_fn, Language::TypeScript, 1, true,
+                  "ts wrapped class field function header on");
     expect_module(js_class_field_fn, Language::JavaScript, 1, false,
                   "js class field function header off");
     expect_module(js_class_field_fn, Language::JavaScript, 1, true,
@@ -2317,6 +2326,21 @@ int main() {
     expect_module("#ifndef G\n#define OTHER\nint g = a && b;\n#endif\n",
                   Language::C, 2, false,
                   "c non-guard preprocessor conditional");
+    expect_module(
+      "#ifndef G\n#define G\n#if INNER\nint g = a && b;\n#endif\n#endif\n",
+      Language::C, 2, false, "c inner conditional inside include guard");
+    const std::string cpp_nested_class_preproc =
+      "struct S {\n"
+      "#ifdef OUTER\n"
+      "#ifdef INNER\n"
+      "  int m(int y = a ? b : c) { if (y) return 1; return 0; }\n"
+      "#endif\n"
+      "#endif\n"
+      "};\n";
+    expect_module(cpp_nested_class_preproc, Language::Cpp, 1, false,
+                  "cpp nested class preproc off");
+    expect_module(cpp_nested_class_preproc, Language::Cpp, 6, true,
+                  "cpp nested class preproc on");
     expect_module("int f(int x = a ? b : c) { if (x) return 1; }\n",
                   Language::Cpp, 1, false, "cpp default argument");
     const std::string cpp_class =

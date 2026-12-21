@@ -43,13 +43,13 @@ static bool js_is_named_function_value(TSNode n) {
     TSNode parent = ts_node_parent(cur);
     if (ts_node_is_null(parent)) return false;
     string ty = t(parent);
-    if (ty == "parenthesized_expression") {
+    if (ty == "parenthesized_expression" || ty == "pair" || ty == "object") {
       cur = parent;
       continue;
     }
     return ty == "variable_declarator" || ty == "assignment_expression" ||
            ty == "field_definition" || ty == "public_field_definition" ||
-           ty == "pair" || ty == "export_statement";
+           ty == "export_statement";
   }
 }
 

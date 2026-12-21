@@ -59,6 +59,7 @@ detail = "normal" # or "low"
 languages = ["py", "js", "ts", "c", "cpp"]
 output_json = false
 output_csv = false
+check_script = false # include module scope and <module> row
 ```
 
 ## Supported Languages
