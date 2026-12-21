@@ -2085,6 +2085,51 @@ int main() {
       ok = false;
     }
 
+    const std::string py_class_conditional =
+      "class C:\n"
+      "    if X:\n"
+      "        @deco(a if b else c)\n"
+      "        def m(self):\n"
+      "            pass\n";
+    expect_module(py_class_conditional, Language::Python, 1, false,
+                  "py conditional method header off");
+    expect_module(py_class_conditional, Language::Python, 3, true,
+                  "py conditional method header on");
+    const std::string py_nested_class =
+      "class C:\n"
+      "    class D:\n"
+      "        @deco(a if b else c)\n"
+      "        def m(self):\n"
+      "            pass\n";
+    expect_module(py_nested_class, Language::Python, 1, false,
+                  "py nested class method header off");
+    expect_module(py_nested_class, Language::Python, 1, true,
+                  "py nested class method header on");
+    const std::string py_conditional_default =
+      "class C:\n"
+      "    if X:\n"
+      "        def m(self, x=a if b else c):\n"
+      "            pass\n";
+    expect_module(py_conditional_default, Language::Python, 1, false,
+                  "py conditional method default off");
+    expect_module(py_conditional_default, Language::Python, 3, true,
+                  "py conditional method default on");
+
+    const std::string js_class_field_fn =
+      "class C { h = (x = a ? b : c) => { if (x) return 1; }; }\n";
+    expect_module(js_class_field_fn, Language::JavaScript, 1, false,
+                  "js class field function header off");
+    expect_module(js_class_field_fn, Language::JavaScript, 1, true,
+                  "js class field function header on");
+    auto js_field_full =
+      analyze_source_full(js_class_field_fn, Language::JavaScript, "", false);
+    const auto* js_h = find_fn(js_field_full, "C::h");
+    if (js_h == nullptr || js_h->complexity != 1 ||
+        js_field_full.complexity != 2) {
+      std::cerr << "JavaScript class field function header mismatch\n";
+      ok = false;
+    }
+
     const std::string ts_issue =
       "function f(@dec(a ? b : c) x: number) { if (x) return 1; }\n"
       "class C {\n"
@@ -2130,6 +2175,14 @@ int main() {
       "};\n";
     expect_module(cpp_class, Language::Cpp, 1, false, "cpp class fields off");
     expect_module(cpp_class, Language::Cpp, 2, true, "cpp class fields on");
+    const std::string cpp_class_template =
+      "struct S {\n"
+      "  template <class T> static constexpr int h = a ? b : c;\n"
+      "};\n";
+    expect_module(cpp_class_template, Language::Cpp, 0, false,
+                  "cpp class template field off");
+    expect_module(cpp_class_template, Language::Cpp, 1, true,
+                  "cpp class template field on");
     auto cpp_full = analyze_source_full(cpp_class, Language::Cpp, "", true);
     const auto* pm = find_fn(cpp_full, "S::m");
     if (pm == nullptr || pm->complexity != 1 || cpp_full.complexity != 3) {
