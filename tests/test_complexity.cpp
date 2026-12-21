@@ -2505,6 +2505,8 @@ int main() {
       "// cognity: ignore\nconst f =\n  (x) => {\n"
       "    if (x) return 1;\n  };\n"
       "const g = // cognity: ignore\n  (x) => {\n"
+      "    if (x) return 1;\n  };\n"
+      "// cognity: ignore\nconst\n  m = (x) => {\n"
       "    if (x) return 1;\n  };\n",
       Language::JavaScript, {}, "javascript multiline variable markers");
     expect_names(

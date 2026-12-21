@@ -362,14 +362,15 @@ void JavaScriptGSGBuilder::collect_units(TSNode n, const string& src,
     collect_value(js_field(n, "value"), src, js_qualify(qual, "default"), funcs,
                   value_row);
   } else if (ty == "lexical_declaration" || ty == "variable_declaration") {
+    const unsigned declaration_row = ts_node_start_point(n).row;
     uint32_t m = ts_node_named_child_count(n);
     for (uint32_t j = 0; j < m; ++j) {
       TSNode decl = ts_node_named_child(n, j);
       if (t(decl) != "variable_declarator") continue;
       TSNode name = js_field(decl, "name");
       if (ts_node_is_null(name) || t(name) != "identifier") continue;
-      const unsigned decl_row = ts_node_start_point(decl).row;
-      const unsigned value_row = std::min(decl_row, decorator_row);
+      const unsigned value_row = std::min(
+        {declaration_row, ts_node_start_point(decl).row, decorator_row});
       collect_value(js_field(decl, "value"), src,
                     js_qualify(qual, slice(src, name)), funcs, value_row);
     }
