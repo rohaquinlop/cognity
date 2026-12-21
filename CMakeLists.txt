@@ -65,17 +65,24 @@ function(ts_add_grammar LANG GRAMMAR_DIR)
   target_link_libraries(ts_${LANG} PUBLIC tree_sitter)
 endfunction()
 
-function(ts_fetch_grammar LANG REPO TAG)
-  # REPO should be full git URL, e.g. https://github.com/tree-sitter/tree-sitter-python
-  string(TOLOWER "${LANG}" LANG_LOWER)
-  set(FETCH_NAME ts_${LANG_LOWER}_repo)
+function(ts_populate_grammar FETCH_NAME REPO TAG)
   FetchContent_Declare(
     ${FETCH_NAME}
     GIT_REPOSITORY ${REPO}
     GIT_TAG        ${TAG}
   )
-  # Populate (MakeAvailable is safe even if repo has no CMakeLists)
-  FetchContent_MakeAvailable(${FETCH_NAME})
+  if(POLICY CMP0169)
+    cmake_policy(SET CMP0169 OLD)
+  endif()
+  FetchContent_Populate(${FETCH_NAME})
+  set(${FETCH_NAME}_SOURCE_DIR "${${FETCH_NAME}_SOURCE_DIR}" PARENT_SCOPE)
+endfunction()
+
+function(ts_fetch_grammar LANG REPO TAG)
+  # REPO should be full git URL, e.g. https://github.com/tree-sitter/tree-sitter-python
+  string(TOLOWER "${LANG}" LANG_LOWER)
+  set(FETCH_NAME ts_${LANG_LOWER}_repo)
+  ts_populate_grammar(${FETCH_NAME} ${REPO} ${TAG})
   ts_add_grammar(${LANG_LOWER} ${${FETCH_NAME}_SOURCE_DIR})
 endfunction()
 
@@ -83,12 +90,7 @@ endfunction()
 function(ts_fetch_grammar_subdir LANG REPO SUBDIR TAG)
   string(TOLOWER "${LANG}" LANG_LOWER)
   set(FETCH_NAME ts_${LANG_LOWER}_repo)
-  FetchContent_Declare(
-    ${FETCH_NAME}
-    GIT_REPOSITORY ${REPO}
-    GIT_TAG        ${TAG}
-  )
-  FetchContent_MakeAvailable(${FETCH_NAME})
+  ts_populate_grammar(${FETCH_NAME} ${REPO} ${TAG})
   ts_add_grammar(${LANG_LOWER} ${${FETCH_NAME}_SOURCE_DIR}/${SUBDIR})
 endfunction()
 
