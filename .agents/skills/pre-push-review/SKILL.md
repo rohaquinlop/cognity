@@ -43,7 +43,8 @@ git diff --find-renames "$MERGE_BASE..HEAD"
 - Record the exact endpoint SHAs and tree ID in the report.
 - Read the diff in chunks; read implementation before tests. Inspect tests, docs, and generated/data changes deliberately; skip irrelevant generated payloads.
 - If the working tree has uncommitted changes, list them separately and state that they are outside the committed review scope (or review them explicitly if the user asks).
-- For a follow-up review after a fix, review the delta since the last reviewed SHA plus affected callers and invariants; confirm prior findings are fixed without re-reviewing the whole branch from scratch.
+- For a follow-up review, use `<last-reviewed-sha>..HEAD` plus affected callers and invariants. Confirm each prior finding is fixed, still present, or superseded. Do not re-review the whole branch from scratch.
+- If the lead does not provide a last reviewed SHA, use the merge base and state that the review is a full review.
 - Do not rely on an empty diff; guard against shallow checkouts and unbound base refs (an empty variable can turn the diff into a no-op).
 
 ## 2. Read repository instructions
@@ -81,25 +82,40 @@ Also check:
 - If a high-level problem may invalidate lower-level work, report it first and defer the lower-level pass until remediation.
 - Report only actionable concerns. Be concise, concrete, non-repetitive, and friendly without praise.
 
-## 4. Independence from prior claims
+## 4. Classify findings
+
+Label every finding as `BLOCKING` or `NON-BLOCKING` using the definitions in the pre-push review gate in `AGENTS.md`. The lead makes the final triage. A non-blocking finding does not block the push unless the user promotes it. Record non-blocking findings in the deferred list.
+
+## 5. Independence from prior claims
 
 Treat settled decisions from the task, issue, or repo as constraints and check conformance instead of reopening them. Do not treat implementation rationale, local notes, or prior local review reports as evidence that a concern is resolved — verify against the code and diff.
 
 If there are prior findings to verify, check each one explicitly and say whether it is fixed, still present, or superseded.
 
-## 5. Output
+## 6. Output
 
-Return findings as text, most important first:
+Return findings as text, most important first, with a header:
 
 ```markdown
-- `path/to/file.py:123` — **problem** — concrete fix.
-```
-
-Report the reviewed HEAD SHA, tree ID, scope endpoints, and result. Do not post comments, submit a review, or edit the branch. The lead records the reviewed SHA/tree and result in the PR body and final report as required by `AGENTS.md`. If there are no actionable findings, return exactly:
-
-```
 current at <full-head-sha>
 tree <full-head-tree>
-scope <merge-base-sha>..<full-head-sha>
+scope <scope-start-sha>..<full-head-sha>
+result findings
+
+- `path/to/file.py:123` — **BLOCKING** — problem — concrete fix.
+- `path/to/file.py:456` — **NON-BLOCKING** — problem — concrete fix or defer.
+```
+
+Use the merge base as `<scope-start-sha>` for a full review. Use the last reviewed SHA for a follow-up review. For a follow-up review, state the status of each prior finding. Do not post comments, submit a review, or edit the branch. The lead records the reviewed SHA/tree and result in the PR body and final report as required by `AGENTS.md`.
+
+If there are no blocking findings, return the header with `result clean` and no findings list. Add a `deferred` section only when non-blocking findings exist:
+
+```markdown
+current at <full-head-sha>
+tree <full-head-tree>
+scope <scope-start-sha>..<full-head-sha>
 result clean
+
+deferred
+- `path/to/file.py:456` — **NON-BLOCKING** — problem — concrete fix.
 ```
