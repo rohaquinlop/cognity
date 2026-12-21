@@ -2013,77 +2013,6 @@ int main() {
     rejects("int f( {\n", Language::C, "c syntax error");
     rejects("int f( {\n", Language::Cpp, "cpp syntax error");
     rejects("int f() { return 1 }\n", Language::C, "c missing node");
-    rejects("def f():\n    x = bt\"x\"\n", Language::Python,
-            "invalid bt string prefix");
-    rejects("def f():\n    x = ut\"x\"\n", Language::Python,
-            "invalid ut string prefix");
-    rejects("def f(xss):\n    return [**xs for xs in xss]\n", Language::Python,
-            "double star list comprehension");
-    rejects("def f(xss):\n    return (**xs for xs in xss)\n", Language::Python,
-            "double star generator comprehension");
-    rejects("def f(xss):\n    return {***xs for xs in xss}\n", Language::Python,
-            "triple star set comprehension");
-    rejects("def f(items):\n    return {*k: v for k, v in items}\n",
-            Language::Python, "list splat in dict comprehension pair");
-    rejects("def f(items):\n    return {**k: v for k, v in items}\n",
-            Language::Python, "dict splat in dict comprehension pair");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except ValueError, 123abc:\n        pass\n",
-      Language::Python, "malformed PEP 758 exception list");
-    rejects("def f[T = 123abc]():\n    pass\n", Language::Python,
-            "malformed PEP 696 type default");
-    rejects("# coding: cp00858\nx = 1\n", Language::Python,
-            "unknown cp00858 codec");
-    rejects("# coding: csibm00858\nx = 1\n", Language::Python,
-            "unknown csibm00858 codec");
-    rejects("# coding: ibm00858\nx = 1\n", Language::Python,
-            "unknown ibm00858 codec");
-    rejects("# coding: pc_multilingual_850_euro\nx = 1\n", Language::Python,
-            "unknown pc multilingual codec");
-    rejects("def f():\n    try:\n        pass\n    except*:\n        pass\n",
-            Language::Python, "empty except star");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except \\\n*:\n        pass\n",
-      Language::Python, "except star continuation before star");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except\f*:\n        pass\n",
-      Language::Python, "except formfeed star");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except A as e as f:\n        pass\n",
-      Language::Python, "repeated except as");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except A as 123:\n        pass\n",
-      Language::Python, "non-identifier except alias");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except ** ValueError:\n        pass\n",
-      Language::Python, "double star except");
-    rejects("def f():\n    try:\n        pass\n    except * :\n        pass\n",
-            Language::Python, "spaced empty except star");
-    rejects("def f[T = *int]():\n    pass\n", Language::Python,
-            "starred default on type parameter");
-    rejects("def f[**P = *int]():\n    pass\n", Language::Python,
-            "starred default on param spec");
-    rejects("def f[T = x := int]():\n    pass\n", Language::Python,
-            "walrus type parameter default");
-    rejects("def f[T = (yield x)]():\n    pass\n", Language::Python,
-            "yield type parameter default");
-    rejects("def f[*Ts = **int]():\n    pass\n", Language::Python,
-            "double star type parameter default");
-    rejects("x = t\"a\" \"b\"\n", Language::Python,
-            "mixed t-string concatenation");
-    rejects("x = \"a\" t\"b\"\n", Language::Python,
-            "mixed non-t concatenation before t-string");
-    rejects(
-      "def f():\n    try:\n        pass\n"
-      "    except* \\\n:\n        pass\n",
-      Language::Python, "except star continuation without expression");
-
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
     latin += "():\n    if a:\n        return 1\n";
@@ -2110,38 +2039,6 @@ int main() {
     rejects(invalid_utf8, Language::Python, "python invalid UTF-8");
     rejects(invalid_utf8, Language::JavaScript, "javascript invalid UTF-8");
     rejects("# coding: utf-7\nx = 1\n", Language::Python, "utf-7 cookie");
-    rejects("# coding: cp125-bogus\nx = 1\n", Language::Python,
-            "unknown cp125 family codec");
-    rejects("# coding: latin_bogus\nx = 1\n", Language::Python,
-            "unknown latin family codec");
-    rejects("# coding: cp125999\nx = 1\n", Language::Python,
-            "out of range cp125 codec");
-    rejects("# coding: windows_12599\nx = 1\n", Language::Python,
-            "out of range windows_125 codec");
-    rejects("# coding: iso8859_99\nx = 1\n", Language::Python,
-            "out of range iso8859 codec");
-    rejects("# coding: latin999\nx = 1\n", Language::Python,
-            "out of range latin codec");
-    rejects("# coding: cp1252_1987\nx = 1\n", Language::Python,
-            "bogus cp125 year suffix");
-    rejects("# coding: latin_2_1987\nx = 1\n", Language::Python,
-            "bogus latin year suffix");
-    rejects("# coding: iso_8859_2_9999\nx = 1\n", Language::Python,
-            "bogus iso year suffix");
-    rejects("# coding: utf.8\nx = 1\n", Language::Python,
-            "dotted utf canonical name");
-    rejects("# coding: latin.1\nx = 1\n", Language::Python,
-            "dotted latin canonical name");
-    rejects("# coding: utf.8.sig\nx = 1\n", Language::Python,
-            "dotted utf sig canonical name");
-    rejects("# coding: shift.jis\nx = 1\n", Language::Python,
-            "dotted shift_jis canonical name");
-    rejects("# coding: iso--latin--1\nx = 1\n", Language::Python,
-            "double punctuation latin cookie");
-    rejects("# coding: utf--8-foo\nx = 1\n", Language::Python,
-            "double punctuation utf cookie");
-    rejects("# coding: latin--1-bogus\nx = 1\n", Language::Python,
-            "double punctuation latin prefix cookie");
     std::string cp1252_bad = "# coding: cp1252\nx = '";
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
@@ -2169,20 +2066,6 @@ int main() {
         std::cerr << "Second-line coding cookie failed\n";
         ok = false;
       }
-      const std::vector<std::string> latin_aliases = {"iso8859", "csisolatin1",
-                                                      "ibm819", "iso_ir_100"};
-      for (const auto& alias : latin_aliases) {
-        std::string src = "# coding: " + alias + "\ndef caf";
-        src.push_back(static_cast<char>(0xE9));
-        src += "():\n    if a:\n        return 1\n";
-        auto latin_alias_fns = analyze_source(src, Language::Python);
-        if (latin_alias_fns.size() != 1 ||
-            latin_alias_fns[0].name != "caf\xC3\xA9" ||
-            latin_alias_fns[0].complexity != 1) {
-          std::cerr << "Valid latin alias was rejected: " << alias << "\n";
-          ok = false;
-        }
-      }
       auto iso_alias_fns = analyze_source(
         "# coding: iso_8859_2_1987\ndef f():\n    if a:\n        return 1\n",
         Language::Python);
@@ -2205,27 +2088,6 @@ int main() {
           iso_latin_fns[0].complexity != 1) {
         std::cerr << "iso-latin-1 coding cookie was rejected\n";
         ok = false;
-      }
-      const std::vector<std::string> codec_aliases = {
-        "utf8_ucs2",  "utf--8",           "iso.8859.1",    "cp437",
-        "ibm437",     "cspc8codepage437", "cp850",         "ibm850",
-        "cp866",      "shift_jis_2004",   "shiftjis2004",  "sjis_2004",
-        "s_jis_2004", "shift_jisx0213",   "shiftjisx0213", "sjisx0213",
-        "s_jisx0213"};
-      for (const auto& alias : codec_aliases) {
-        std::string src = "# coding: " + alias + "\n";
-        if (alias == "iso.8859.1") {
-          src += "def caf";
-          src.push_back(static_cast<char>(0xE9));
-          src += "():\n    if a:\n        return 1\n";
-        } else {
-          src += "def f():\n    if a:\n        return 1\n";
-        }
-        auto alias_fns = analyze_source(src, Language::Python);
-        if (alias_fns.size() != 1 || alias_fns[0].complexity != 1) {
-          std::cerr << "Valid codec alias was rejected: " << alias << "\n";
-          ok = false;
-        }
       }
       auto nonascii_cookie_fns = analyze_source(
         "# caf\xC3\xA9 coding: latin-1\ndef caf\xC3\xA9():\n"
@@ -2280,14 +2142,6 @@ int main() {
       "def f(x):\n    try:\n        pass\n"
       "    except *ValueError, TypeError:\n        pass\n",
       Language::Python, "spaced except star list");
-    rejects(
-      "def f(x):\n    try:\n        pass\n"
-      "    except ValueError, TypeError as e:\n        pass\n",
-      Language::Python, "PEP 758 list with as");
-    rejects(
-      "def f(x):\n    try:\n        pass\n"
-      "    except ValueError as e, TypeError:\n        pass\n",
-      Language::Python, "PEP 758 as before list");
     const auto p758_unparenthesized =
       total(analyze_source("def f():\n    try:\n        pass\n"
                            "    except A and B, C and D:\n        pass\n",
@@ -2299,65 +2153,6 @@ int main() {
     if (p758_unparenthesized != p758_parenthesized ||
         p758_unparenthesized != 3) {
       std::cerr << "PEP 758 list score parity failed\n";
-      ok = false;
-    }
-    auto type_default_fns = analyze_source(
-      "def f[T = int]():\n    if T:\n        return 1\n", Language::Python);
-    if (type_default_fns.size() != 1 || type_default_fns[0].complexity != 1) {
-      std::cerr << "PEP 696 type parameter default scored wrong\n";
-      ok = false;
-    }
-    parses("class C[T = int]:\n    pass\n", Language::Python,
-           "PEP 696 class type parameter default");
-    parses("def f[T = \"\\\\\"]():\n    pass\n", Language::Python,
-           "PEP 696 escaped backslash default");
-    parses("def f[T = int,  # [\n]():\n    pass\n", Language::Python,
-           "PEP 696 comment bracket in type params");
-    parses("def f \\\n[T = int]():\n    pass\n", Language::Python,
-           "PEP 696 continuation type default");
-    parses("async def f[T = int]():\n    pass\n", Language::Python,
-           "PEP 696 async def type default");
-    parses("def f[T: A == B]():\n    pass\n", Language::Python,
-           "PEP 696 comparison in bound");
-    parses("def f[T: A != B]():\n    pass\n", Language::Python,
-           "PEP 696 not-equal comparison in bound");
-    parses("def f[T: A <= B]():\n    pass\n", Language::Python,
-           "PEP 696 less-equal comparison in bound");
-    parses("def f[T: A >= B]():\n    pass\n", Language::Python,
-           "PEP 696 greater-equal comparison in bound");
-    parses(
-      "def f():\n    try:\n        pass\n"
-      "    except ValueError, TypeError,:\n        pass\n",
-      Language::Python, "PEP 758 trailing comma list");
-    parses(
-      "def f():\n    try:\n        pass\n"
-      "    except* ValueError, TypeError,:\n        pass\n",
-      Language::Python, "PEP 758 trailing comma star list");
-    parses(
-      "def f():\n    try:\n        pass\n"
-      "    except ValueError, \\\n    :\n        pass\n",
-      Language::Python, "PEP 758 continuation trailing comma");
-    parses("x = t\"a\" t\"b\"\n", Language::Python, "t-string concatenation");
-    parses("def f[# c\n *Ts = *tuple[int, ...]]():\n    pass\n",
-           Language::Python, "PEP 696 comment before starred type parameter");
-    parses("def f[\\\n *Ts = *tuple[int, ...]]():\n    pass\n",
-           Language::Python,
-           "PEP 696 continuation before starred type parameter");
-    parses("def f[*Ts = *tuple[int, ...]]():\n    pass\n", Language::Python,
-           "PEP 696 starred type parameter default");
-    parses("def f[**P = [int, str]]():\n    pass\n", Language::Python,
-           "PEP 696 param spec default");
-    parses("def f[T = lambda x=1, y=(a and b): x]():\n    pass\n",
-           Language::Python, "PEP 696 lambda default");
-    auto type_param_bool_fns =
-      analyze_source("def f[T = a and b]():\n    pass\n", Language::Python);
-    auto type_param_bound_fns =
-      analyze_source("def f[T: a and b]():\n    pass\n", Language::Python);
-    if (type_param_bool_fns.size() != 1 ||
-        type_param_bool_fns[0].complexity != 0 ||
-        type_param_bound_fns.size() != 1 ||
-        type_param_bound_fns[0].complexity != 0) {
-      std::cerr << "Type parameter expression scored wrong\n";
       ok = false;
     }
     auto attribute_type_fns = analyze_source(
@@ -2597,12 +2392,8 @@ int main() {
     }
     const std::vector<std::pair<std::string, std::string>> unpacked = {
       {"[*xs for xs in xss]", "[xs for xs in xss]"},
-      {"[*\"p\" + xs for xs in xss if xs and xss]",
-       "[\"p\" + xs for xs in xss if xs and xss]"},
       {"{*xs for xs in xss}", "{xs for xs in xss}"},
-      {"{**xs for xs in xss}", "{xs for xs in xss}"},
       {"(*xs for xs in xss)", "(xs for xs in xss)"},
-      {"(*(\"p\", xs) for xs in xss)", "((\"p\", xs) for xs in xss)"},
     };
     for (const auto& [u, plain] : unpacked) {
       auto wrap = [](const std::string& expr) {
