@@ -37,6 +37,22 @@ static bool js_is_function_expr(TSNode n) {
          ty == "generator_function";
 }
 
+static bool js_is_named_function_value(TSNode n) {
+  TSNode cur = n;
+  while (true) {
+    TSNode parent = ts_node_parent(cur);
+    if (ts_node_is_null(parent)) return false;
+    string ty = t(parent);
+    if (ty == "parenthesized_expression") {
+      cur = parent;
+      continue;
+    }
+    return ty == "variable_declarator" || ty == "assignment_expression" ||
+           ty == "field_definition" || ty == "public_field_definition" ||
+           ty == "pair" || ty == "export_statement";
+  }
+}
+
 GSGNode JavaScriptGSGBuilder::build_function_expr(TSNode n, const string& src) {
   GSGNode fn;
   fn.kind = GSGNodeKind::Function;
@@ -154,6 +170,7 @@ GSGNode JavaScriptGSGBuilder::build_class_node(TSNode n, const string& src,
       pending.push_back(mem);
       continue;
     }
+    if (ty == "comment") continue;
     if (ty == "method_definition" || ty == "method_signature" ||
         ty == "abstract_method_signature") {
       GSGNode mh;
@@ -172,11 +189,12 @@ GSGNode JavaScriptGSGBuilder::build_class_node(TSNode n, const string& src,
     if (ty == "field_definition" || ty == "public_field_definition") {
       TSNode value = ts_node_child_by_field_name(mem, "value", 5);
       if (module_mode && !check_script) {
-        if (!ts_node_is_null(value) && js_is_function_expr(value)) {
+        TSNode unwrapped = unwrap_parens(value);
+        if (!ts_node_is_null(unwrapped) && js_is_function_expr(unwrapped)) {
           GSGNode mh;
           mh.kind = GSGNodeKind::Header;
-          mh.loc = loc(value);
-          collect_function_header(value, src, pending, mh);
+          mh.loc = loc(unwrapped);
+          collect_function_header(unwrapped, src, pending, mh);
           pending.clear();
           emit_function_header(cls.children, std::move(mh), mem);
         } else {
@@ -458,7 +476,8 @@ bool JavaScriptGSGBuilder::collect_function_like(TSNode n, const string& src,
     collect_function_header(n, src, {}, header);
     if (header.addl_cost || !header.children.empty())
       into.children.emplace_back(std::move(header));
-    if (!module_mode_) into.children.emplace_back(build_function_expr(n, src));
+    if (!module_mode_ || !js_is_named_function_value(n))
+      into.children.emplace_back(build_function_expr(n, src));
     return true;
   }
   if (js_is_class(n)) {

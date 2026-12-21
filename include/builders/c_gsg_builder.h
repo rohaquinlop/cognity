@@ -52,7 +52,9 @@ class CLikeGSGBuilder : public StmtBuilderBase {
                            std::vector<GSGNode>& out);
   void build_module_preproc(TSNode n, const std::string& src,
                             std::vector<GSGNode>& out, GSGNodeKind kind,
-                            bool check_script, bool include_values = true);
+                            bool check_script, bool include_values = true,
+                            bool score_condition = true);
+  TSNode module_guard_{};
 };
 
 #endif

@@ -86,6 +86,17 @@ static unsigned int row_cost(const std::vector<FunctionComplexity>& fns,
   return sum;
 }
 
+static unsigned int module_row_cost(const std::vector<FunctionComplexity>& fns,
+                                    unsigned int row) {
+  unsigned int sum = 0;
+  for (const auto& fn : fns) {
+    if (fn.name != "<module>") continue;
+    for (const auto& line : fn.lines)
+      if (line.row == row) sum += line.complexity;
+  }
+  return sum;
+}
+
 static std::vector<std::pair<std::string, unsigned int>> recursion_cases() {
   return {
     {R"py(def f(n):
@@ -1514,6 +1525,70 @@ static std::vector<RuleCase> rule_cases() {
   };
 }
 
+struct ModuleCase {
+  std::string path;
+  Language lang;
+  unsigned int plain_module;
+  unsigned int script_module;
+  unsigned int plain_total;
+  unsigned int script_total;
+  std::vector<std::pair<unsigned int, unsigned int>> script_lines;
+};
+
+static std::vector<ModuleCase> module_cases() {
+  return {
+    {.path = "tests/src/python/test_module.py",
+     .lang = Language::Python,
+     .plain_module = 5,
+     .script_module = 6,
+     .plain_total = 6,
+     .script_total = 7,
+     .script_lines = {{0, 2}, {3, 1}, {4, 1}, {8, 1}, {9, 1}}},
+    {.path = "tests/src/javascript/test_module.js",
+     .lang = Language::JavaScript,
+     .plain_module = 3,
+     .script_module = 3,
+     .plain_total = 4,
+     .script_total = 4,
+     .script_lines = {{0, 2}, {3, 1}}},
+    {.path = "tests/src/typescript/test_module.ts",
+     .lang = Language::TypeScript,
+     .plain_module = 3,
+     .script_module = 4,
+     .plain_total = 5,
+     .script_total = 6,
+     .script_lines = {{0, 1}, {7, 1}, {8, 1}, {13, 1}}},
+    {.path = "tests/src/c/test_module.c",
+     .lang = Language::C,
+     .plain_module = 2,
+     .script_module = 2,
+     .plain_total = 3,
+     .script_total = 3,
+     .script_lines = {{0, 2}}},
+    {.path = "tests/src/cpp/test_module.cpp",
+     .lang = Language::Cpp,
+     .plain_module = 6,
+     .script_module = 8,
+     .plain_total = 7,
+     .script_total = 9,
+     .script_lines = {{1, 1}, {2, 2}, {11, 1}, {13, 2}, {14, 2}}},
+    {.path = "tests/src/c/test_include_guard.c",
+     .lang = Language::C,
+     .plain_module = 1,
+     .script_module = 1,
+     .plain_total = 1,
+     .script_total = 1,
+     .script_lines = {{2, 1}}},
+    {.path = "tests/src/cpp/test_include_guard.cpp",
+     .lang = Language::Cpp,
+     .plain_module = 1,
+     .script_module = 1,
+     .plain_total = 1,
+     .script_total = 1,
+     .script_lines = {{2, 1}}},
+  };
+}
+
 struct CoverageCase {
   std::string_view lang;
   std::vector<std::string_view> node_types;
@@ -1739,7 +1814,7 @@ int main() {
       {"tests/src/javascript/test_recursion_bindings.js", Language::JavaScript,
        11},
       {"tests/src/javascript/test_module_bindings.js", Language::JavaScript,
-       16},
+       18},
       {"tests/src/typescript/test_if.ts", Language::TypeScript, 8},
       {"tests/src/typescript/test_expr_rules.ts", Language::TypeScript, 7},
       {"tests/src/typescript/test_recursion.ts", Language::TypeScript, 3},
@@ -1785,6 +1860,47 @@ int main() {
       std::cerr << "Mismatch for " << path << ": expected " << exp << ", got "
                 << got << "\n";
       ok = false;
+    }
+  }
+
+  for (const auto& mc : module_cases()) {
+    auto plain = analyze_file_full(mc.path, mc.lang, false);
+    auto script = analyze_file_full(mc.path, mc.lang, true);
+    if (plain.module_complexity != mc.plain_module ||
+        script.module_complexity != mc.script_module) {
+      std::cerr << "Module fixture " << mc.path << " expected "
+                << mc.plain_module << "/" << mc.script_module << ", got "
+                << plain.module_complexity << "/" << script.module_complexity
+                << "\n";
+      ok = false;
+    }
+    if (plain.complexity != mc.plain_total ||
+        script.complexity != mc.script_total) {
+      std::cerr << "Module fixture total " << mc.path << " expected "
+                << mc.plain_total << "/" << mc.script_total << ", got "
+                << plain.complexity << "/" << script.complexity << "\n";
+      ok = false;
+    }
+    bool found_module = false;
+    for (const auto& fn : script.functions) {
+      if (fn.name != "<module>") continue;
+      found_module = true;
+      if (fn.row != 0 || fn.complexity != mc.script_module) {
+        std::cerr << "Module row mismatch for " << mc.path << "\n";
+        ok = false;
+      }
+    }
+    if (!found_module) {
+      std::cerr << "Missing module row for " << mc.path << "\n";
+      ok = false;
+    }
+    for (const auto& [row, expected] : mc.script_lines) {
+      const unsigned int got = module_row_cost(script.functions, row);
+      if (got != expected) {
+        std::cerr << "Module line cost " << mc.path << " row " << row
+                  << " expected " << expected << ", got " << got << "\n";
+        ok = false;
+      }
     }
   }
 
@@ -2117,6 +2233,36 @@ int main() {
 
     const std::string js_class_field_fn =
       "class C { h = (x = a ? b : c) => { if (x) return 1; }; }\n";
+    const std::string js_wrapped_field_fn =
+      "class C { h = ((x = a ? b : c) => { if (x) return 1; }); }\n";
+    expect_module(js_wrapped_field_fn, Language::JavaScript, 1, false,
+                  "js wrapped class field function header off");
+    expect_module(js_wrapped_field_fn, Language::JavaScript, 1, true,
+                  "js wrapped class field function header on");
+    auto js_wrapped_full =
+      analyze_source_full(js_wrapped_field_fn, Language::JavaScript, "", false);
+    const auto* js_wrapped_h = find_fn(js_wrapped_full, "C::h");
+    if (js_wrapped_h == nullptr || js_wrapped_h->complexity != 1 ||
+        js_wrapped_full.complexity != 2) {
+      std::cerr << "Wrapped JavaScript class field header mismatch\n";
+      ok = false;
+    }
+    const std::string ts_decorator_comment =
+      "class C {\n"
+      "  @dec(a ? b : c)\n"
+      "  // comment\n"
+      "  m(x: number) { if (x) return 1; }\n"
+      "}\n";
+    expect_module(ts_decorator_comment, Language::TypeScript, 1, false,
+                  "ts decorator comment off");
+    expect_module(ts_decorator_comment, Language::TypeScript, 1, true,
+                  "ts decorator comment on");
+    expect_module("foo(() => { if (x) return 1; });\n", Language::JavaScript, 2,
+                  false, "js anonymous callback");
+    expect_module("class C { static { if (x) { } } }\n", Language::JavaScript,
+                  0, false, "js static block off");
+    expect_module("class C { static { if (x) { } } }\n", Language::JavaScript,
+                  1, true, "js static block on");
     expect_module(js_class_field_fn, Language::JavaScript, 1, false,
                   "js class field function header off");
     expect_module(js_class_field_fn, Language::JavaScript, 1, true,
@@ -2166,6 +2312,11 @@ int main() {
 
     expect_module("int g = a ? b : c && d;\n", Language::C, 2, false,
                   "c file initializer");
+    expect_module("#pragma once\nint g = a && b;\n", Language::C, 1, false,
+                  "c pragma once");
+    expect_module("#ifndef G\n#define OTHER\nint g = a && b;\n#endif\n",
+                  Language::C, 2, false,
+                  "c non-guard preprocessor conditional");
     expect_module("int f(int x = a ? b : c) { if (x) return 1; }\n",
                   Language::Cpp, 1, false, "cpp default argument");
     const std::string cpp_class =
