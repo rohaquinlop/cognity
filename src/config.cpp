@@ -267,6 +267,14 @@ LoadedConfig load_cognity_toml(const std::string& filepath) {
       continue;
     }
 
+    if (ieq(k, "check_script") || ieq(k, "check-script")) {
+      if (auto v = parse_bool_value(value)) {
+        cfg.args.check_script = *v;
+        cfg.present.check_script = true;
+      }
+      continue;
+    }
+
     if (ieq(k, "output_csv") || ieq(k, "output-csv")) {
       if (auto v = parse_bool_value(value)) {
         cfg.args.output_csv = *v;

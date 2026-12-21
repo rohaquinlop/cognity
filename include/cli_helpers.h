@@ -29,6 +29,7 @@ inline void print_usage() {
        "when printing\n"
        "  -h,  --help                   Show this help and exit\n"
        "       --version                Show version and exit\n"
+       "       --check-script           Include module scope and <module> row\n"
        "\n"
        "Note: place options after paths; directories are scanned "
        "recursively.\n"
@@ -74,6 +75,8 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
       cli_args.languages = file_cfg.args.languages;
     if (file_cfg.present.paths) cli_args.paths = file_cfg.args.paths;
     if (file_cfg.present.excludes) cli_args.excludes = file_cfg.args.excludes;
+    if (file_cfg.present.check_script)
+      cli_args.check_script = file_cfg.args.check_script;
   }
 
   // Apply CLI overrides where present
@@ -91,6 +94,7 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
   if (parsed.has_lang) cli_args.languages = parsed.args.languages;
   if (parsed.has_paths) cli_args.paths = parsed.args.paths;
   if (parsed.has_excludes) cli_args.excludes = parsed.args.excludes;
+  if (parsed.has_check_script) cli_args.check_script = parsed.args.check_script;
 
   return cli_args;
 }

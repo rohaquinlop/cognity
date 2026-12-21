@@ -29,6 +29,7 @@ struct CLI_ARGUMENTS {
   bool show_version = false;  // --version
   // Optional filter: if non-empty, only these languages are considered
   std::vector<Language> languages;
+  bool check_script = false;  // --check-script
 };
 
 std::vector<std::string> args_to_string(char**, int);
@@ -49,6 +50,7 @@ struct CLI_PARSE_RESULT {
   bool has_lang = false;
   bool has_help = false;
   bool has_version = false;
+  bool has_check_script = false;
 };
 
 CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>&);
