@@ -2252,6 +2252,20 @@ int main() {
            "PEP 696 param spec default");
     parses("def f[T = lambda x=1, y=(a and b): x]():\n    pass\n",
            Language::Python, "PEP 696 lambda default");
+    parses("def f[T = lambda x, y=1: x]():\n    pass\n", Language::Python,
+           "PEP 696 lambda comma default");
+    parses("def f[T: A = B]():\n    pass\n", Language::Python,
+           "PEP 696 bound and default");
+    rejects("def f[T = *int]():\n    pass\n", Language::Python,
+            "starred default on type parameter");
+    rejects("def f[**P = *int]():\n    pass\n", Language::Python,
+            "starred default on param spec");
+    rejects("def f[T = x := int]():\n    pass\n", Language::Python,
+            "walrus type parameter default");
+    rejects("def f[T = (yield x)]():\n    pass\n", Language::Python,
+            "yield type parameter default");
+    rejects("def f[*Ts = **int]():\n    pass\n", Language::Python,
+            "double star type parameter default");
     auto type_param_bool_fns =
       analyze_source("def f[T = a and b]():\n    pass\n", Language::Python);
     auto type_param_bound_fns =

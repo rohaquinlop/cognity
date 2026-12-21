@@ -145,18 +145,37 @@ void blank_comprehension_splats(std::string& s) {
 }
 
 // PEP 696 type parameter defaults are not in the pinned grammar. Rewrite the
-// separator as a bound in place, preserving offsets and lines.
+// top-level `=` separator as a bound `:` in place, preserving offsets, lines,
+// the default expression, and any syntax error inside it.
 void rewrite_type_param_defaults(std::string& s) {
-  auto skip_continuation = [&](size_t p) {
-    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r')) ++p;
-    while (p < s.size() && s[p] == '\\') {
-      size_t q = p + 1;
-      if (q < s.size() && s[q] == '\r') ++q;
-      if (q >= s.size() || s[q] != '\n') break;
-      p = q + 1;
-      while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+  auto skip_space_continuation = [&](size_t p) {
+    while (p < s.size()) {
+      if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r') {
+        ++p;
+        continue;
+      }
+      if (s[p] == '\\') {
+        size_t q = p + 1;
+        if (q < s.size() && s[q] == '\r') ++q;
+        if (q < s.size() && s[q] == '\n') {
+          p = q + 1;
+          continue;
+        }
+      }
+      break;
     }
     return p;
+  };
+  auto reserved_name = [](std::string_view name) {
+    static constexpr std::array<std::string_view, 35> kKeywords = {
+      "False",  "None",   "True",    "and",      "as",       "assert", "async",
+      "await",  "break",  "class",   "continue", "def",      "del",    "elif",
+      "else",   "except", "finally", "for",      "from",     "global", "if",
+      "import", "in",     "is",      "lambda",   "nonlocal", "not",    "or",
+      "pass",   "raise",  "return",  "try",      "while",    "with",   "yield"};
+    for (std::string_view kw : kKeywords)
+      if (name == kw) return true;
+    return false;
   };
   bool statement_start = true;
   int bracket_depth = 0;
@@ -206,9 +225,9 @@ void rewrite_type_param_defaults(std::string& s) {
     while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
     if (!statement_start) continue;
     statement_start = false;
-    const std::string_view word(s.data() + start, i - start);
+    const std::string word(s.data() + start, i - start);
     if (word == "async") {
-      size_t q = skip_continuation(i);
+      size_t q = skip_space_continuation(i);
       if (q >= s.size() || !is_ident_char(static_cast<unsigned char>(s[q])))
         continue;
       const size_t kw_start = q;
@@ -219,15 +238,20 @@ void rewrite_type_param_defaults(std::string& s) {
     } else if (word != "def" && word != "class" && word != "type") {
       continue;
     }
-    size_t p = skip_continuation(i);
+    size_t p = skip_space_continuation(i);
     if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
       continue;
+    const size_t name_start = p;
     while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p]))) ++p;
-    p = skip_continuation(p);
+    if (reserved_name(std::string_view(s).substr(name_start, p - name_start)))
+      continue;
+    p = skip_space_continuation(p);
     if (p >= s.size() || s[p] != '[') continue;
+    const size_t open = p;
     int depth = 0;
+    size_t j = p;
     size_t close = std::string::npos;
-    for (size_t j = p; j < s.size();) {
+    while (j < s.size()) {
       if (s[j] == '#') {
         while (j < s.size() && s[j] != '\n') ++j;
         continue;
@@ -248,9 +272,34 @@ void rewrite_type_param_defaults(std::string& s) {
       ++j;
     }
     if (close == std::string::npos) continue;
+    auto skip_trivia = [&](size_t p, size_t limit) {
+      while (p < limit) {
+        if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n' ||
+            s[p] == '\f') {
+          ++p;
+          continue;
+        }
+        if (s[p] == '\\') {
+          size_t q = p + 1;
+          if (q < limit && s[q] == '\r') ++q;
+          if (q < limit && s[q] == '\n') {
+            p = q + 1;
+            continue;
+          }
+        }
+        if (s[p] == '#') {
+          while (p < limit && s[p] != '\n') ++p;
+          continue;
+        }
+        break;
+      }
+      return p;
+    };
     int inner = 0;
-    bool in_default = false;
-    for (size_t k = p + 1; k < close;) {
+    bool has_eq = false;
+    bool in_lambda_header = false;
+    size_t segment_start = open + 1;
+    for (size_t k = open + 1; k < close;) {
       if (s[k] == '#') {
         while (k < close && s[k] != '\n') ++k;
         continue;
@@ -260,6 +309,16 @@ void rewrite_type_param_defaults(std::string& s) {
         continue;
       }
       const char ch = s[k];
+      if (is_ident_char(static_cast<unsigned char>(ch))) {
+        const size_t wstart = k;
+        while (k < close && is_ident_char(static_cast<unsigned char>(s[k])))
+          ++k;
+        const std::string_view word(s.data() + wstart, k - wstart);
+        if (has_eq && word == "yield") s[wstart] = '?';
+        if (inner == 0 && !in_lambda_header && has_eq && word == "lambda")
+          in_lambda_header = true;
+        continue;
+      }
       if (ch == '(' || ch == '[' || ch == '{') {
         ++inner;
         ++k;
@@ -274,20 +333,47 @@ void rewrite_type_param_defaults(std::string& s) {
         ++k;
         continue;
       }
-      if (ch == ',') {
-        in_default = false;
+      if (in_lambda_header) {
+        if (ch == ':') in_lambda_header = false;
         ++k;
         continue;
       }
-      if (ch == '=' && !in_default) {
-        const bool operator_part =
-          (k > p + 1 &&
+      if (ch == ':' && has_eq && k + 1 < close && s[k + 1] == '=') {
+        s[k] = '?';
+        ++k;
+        continue;
+      }
+      if (ch == ',') {
+        has_eq = false;
+        segment_start = k + 1;
+        ++k;
+        continue;
+      }
+      if (ch == '=' && !has_eq) {
+        const bool part_of_operator =
+          (k > open + 1 &&
            (s[k - 1] == '=' || s[k - 1] == '<' || s[k - 1] == '>' ||
             s[k - 1] == '!' || s[k - 1] == ':')) ||
           (k + 1 < close && s[k + 1] == '=');
-        if (!operator_part) {
-          s[k] = ':';
-          in_default = true;
+        if (!part_of_operator) {
+          size_t lhs = skip_trivia(segment_start, k);
+          int lhs_stars = 0;
+          while (lhs < k && s[lhs] == '*' && lhs_stars < 2) {
+            ++lhs_stars;
+            ++lhs;
+            lhs = skip_trivia(lhs, k);
+          }
+          size_t rhs = skip_trivia(k + 1, close);
+          int rhs_stars = 0;
+          while (rhs < close && s[rhs] == '*' && rhs_stars < 2) {
+            ++rhs_stars;
+            ++rhs;
+            rhs = skip_trivia(rhs, close);
+          }
+          const bool invalid =
+            rhs_stars == 2 || (rhs_stars == 1 && lhs_stars != 1);
+          s[k] = invalid ? '?' : ':';
+          has_eq = true;
         }
       }
       ++k;
