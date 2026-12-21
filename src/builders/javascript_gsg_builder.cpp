@@ -170,8 +170,18 @@ GSGNode JavaScriptGSGBuilder::build_class_node(TSNode n, const string& src,
       continue;
     }
     if (ty == "field_definition" || ty == "public_field_definition") {
+      TSNode value = ts_node_child_by_field_name(mem, "value", 5);
       if (module_mode && !check_script) {
-        pending.clear();
+        if (!ts_node_is_null(value) && js_is_function_expr(value)) {
+          GSGNode mh;
+          mh.kind = GSGNodeKind::Header;
+          mh.loc = loc(value);
+          collect_function_header(value, src, pending, mh);
+          pending.clear();
+          emit_function_header(cls.children, std::move(mh), mem);
+        } else {
+          pending.clear();
+        }
         continue;
       }
       GSGNode field;
@@ -184,7 +194,6 @@ GSGNode JavaScriptGSGBuilder::build_class_node(TSNode n, const string& src,
         TSNode ch = ts_node_named_child(mem, j);
         if (t(ch) == "decorator") collect_expr(ch, src, field);
       }
-      TSNode value = ts_node_child_by_field_name(mem, "value", 5);
       collect_expr(value, src, field);
       if (field.addl_cost || !field.children.empty())
         cls.children.emplace_back(std::move(field));

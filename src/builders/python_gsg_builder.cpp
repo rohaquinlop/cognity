@@ -251,21 +251,52 @@ void PythonGSGBuilder::build_function_body(TSNode def, const string& source,
 
 void PythonGSGBuilder::append_method_headers(TSNode body, const string& source,
                                              std::vector<GSGNode>& out) {
-  if (ts_node_is_null(body)) return;
-  uint32_t n = ts_node_named_child_count(body);
-  for (uint32_t i = 0; i < n; ++i) {
-    TSNode stmt = ts_node_named_child(body, i);
-    TSNode def = definition_of(stmt);
-    if (ts_node_is_null(def) || node_type(def) != "function_definition")
-      continue;
+  auto emit_header = [&](TSNode stmt, TSNode def) {
     GSGNode header = expr_node(GSGNodeKind::Header, stmt);
     collect_definition_header(ts_node_eq(def, stmt) ? TSNode{} : stmt, def,
                               source, header);
-    if (!header.addl_cost && header.children.empty()) continue;
+    if (!header.addl_cost && header.children.empty()) return;
     GSGNode fn = expr_node(GSGNodeKind::Function, def);
     fn.children.emplace_back(std::move(header));
     out.emplace_back(std::move(fn));
-  }
+  };
+  auto visit = [&](auto&& self, TSNode node) -> void {
+    if (ts_node_is_null(node)) return;
+    string ty = node_type(node);
+    if (ty == "decorated_definition") {
+      TSNode def = ts_node_child_by_field_name(node, "definition", 10);
+      if (ts_node_is_null(def)) return;
+      string dty = node_type(def);
+      if (dty == "function_definition") {
+        emit_header(node, def);
+        return;
+      }
+      if (dty == "class_definition") {
+        emit_header(node, def);
+        self(self, ts_node_child_by_field_name(def, "body", 4));
+        return;
+      }
+      return;
+    }
+    if (ty == "function_definition") {
+      emit_header(node, node);
+      return;
+    }
+    if (ty == "class_definition") {
+      emit_header(node, node);
+      self(self, ts_node_child_by_field_name(node, "body", 4));
+      return;
+    }
+    if (ty == "expression_statement" || ty == "assignment" ||
+        ty == "augmented_assignment" || ty == "return_statement" ||
+        ty == "import_statement" || ty == "import_from_statement" ||
+        ty == "pass_statement" || ty == "raise_statement" ||
+        ty == "assert_statement" || ty == "delete_statement")
+      return;
+    uint32_t n = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < n; ++i) self(self, ts_node_named_child(node, i));
+  };
+  visit(visit, body);
 }
 
 void PythonGSGBuilder::build_definition(TSNode stmt, const string& source,
