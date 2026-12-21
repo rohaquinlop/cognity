@@ -30,7 +30,7 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
                         const std::string& qual, std::vector<GSGNode>& funcs);
   void collect_value(TSNode v, const std::string& src, const std::string& name,
                      std::vector<GSGNode>& funcs,
-                     unsigned decorator_row = UINT32_MAX);
+                     unsigned start_row_override = UINT32_MAX);
   void collect_container(TSNode n, const std::string& src,
                          const std::string& qual, std::vector<GSGNode>& funcs);
   GSGNode build_function(TSNode n, const std::string& src);

@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -151,8 +150,13 @@ std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
 std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
   TSNode root, const string& src, bool include_ignored) {
   std::vector<GSGNode> funcs;
+  if (include_ignored) {
+    scanner_ = nullptr;
+    collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+    return funcs;
+  }
   IgnoreScanner scanner(root, src);
-  scanner_ = include_ignored ? nullptr : &scanner;
+  scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
   scanner_ = nullptr;
   return funcs;

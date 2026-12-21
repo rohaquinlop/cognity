@@ -20,7 +20,6 @@ class IgnoreScanner {
   struct MarkerComment {
     uint32_t start_byte{0};
     uint32_t end_byte{0};
-    unsigned start_row{0};
     unsigned end_row{0};
     unsigned marker_row{0};
   };

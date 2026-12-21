@@ -136,7 +136,6 @@ IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source)
         comments_.push_back(
           MarkerComment{.start_byte = a,
                         .end_byte = b,
-                        .start_row = start_row,
                         .end_row = ts_node_end_point(node).row,
                         .marker_row = *row});
       continue;
@@ -156,6 +155,7 @@ bool IgnoreScanner::standalone_before(const MarkerComment& comment,
     const size_t pos = src.find_last_of("\r\n", comment.start_byte - 1);
     if (pos != std::string::npos) line_start = pos + 1;
   }
+  if (line_start == 0 && src.starts_with("\xEF\xBB\xBF")) line_start = 3;
   for (size_t i = line_start; i < comment.start_byte; ++i)
     if (src[i] != ' ' && src[i] != '\t' && src[i] != '\f' && src[i] != '\r')
       return false;

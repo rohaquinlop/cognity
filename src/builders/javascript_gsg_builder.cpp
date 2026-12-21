@@ -355,10 +355,12 @@ void JavaScriptGSGBuilder::collect_units(TSNode n, const string& src,
         export_decorator =
           std::min(export_decorator, ts_node_start_point(ch).row);
     }
+    const unsigned export_row = ts_node_start_point(n).row;
+    const unsigned value_row = std::min(export_row, export_decorator);
     collect_units(js_field(n, "declaration"), src, qual, funcs,
                   export_decorator);
     collect_value(js_field(n, "value"), src, js_qualify(qual, "default"), funcs,
-                  export_decorator);
+                  value_row);
   } else if (ty == "lexical_declaration" || ty == "variable_declaration") {
     uint32_t m = ts_node_named_child_count(n);
     for (uint32_t j = 0; j < m; ++j) {
@@ -366,8 +368,10 @@ void JavaScriptGSGBuilder::collect_units(TSNode n, const string& src,
       if (t(decl) != "variable_declarator") continue;
       TSNode name = js_field(decl, "name");
       if (ts_node_is_null(name) || t(name) != "identifier") continue;
+      const unsigned decl_row = ts_node_start_point(decl).row;
+      const unsigned value_row = std::min(decl_row, decorator_row);
       collect_value(js_field(decl, "value"), src,
-                    js_qualify(qual, slice(src, name)), funcs, decorator_row);
+                    js_qualify(qual, slice(src, name)), funcs, value_row);
     }
   } else if (ty == "internal_module" || ty == "module") {
     TSNode name = js_field(n, "name");
@@ -381,9 +385,13 @@ void JavaScriptGSGBuilder::collect_units(TSNode n, const string& src,
       collect_units(e, src, qual, funcs);
     } else if (t(e) == "assignment_expression") {
       TSNode left = js_field(e, "left");
-      if (js_is_member_chain(left))
+      if (js_is_member_chain(left)) {
+        const unsigned expr_row = ts_node_start_point(e).row;
+        const unsigned value_row = std::min(expr_row, decorator_row);
         collect_value(js_field(e, "right"), src,
-                      js_qualify(qual, js_dotted(slice(src, left))), funcs);
+                      js_qualify(qual, js_dotted(slice(src, left))), funcs,
+                      value_row);
+      }
     }
   } else if (std::ranges::find(kJsUnitChildren, ty) != kJsUnitChildren.end()) {
     collect_children(n, src, qual, funcs);
@@ -409,11 +417,12 @@ void JavaScriptGSGBuilder::collect_units(TSNode n, const string& src,
 void JavaScriptGSGBuilder::collect_value(TSNode v, const string& src,
                                          const string& name,
                                          std::vector<GSGNode>& funcs,
-                                         unsigned decorator_row) {
+                                         unsigned start_row_override) {
   v = unwrap_parens(v);
   if (ts_node_is_null(v)) return;
   if (js_is_function_expr(v)) {
-    if (scanner_ != nullptr && scanner_->is_ignored(v, decorator_row)) return;
+    if (scanner_ != nullptr && scanner_->is_ignored(v, start_row_override))
+      return;
     GSGNode fn = build_function_expr(v, src);
     fn.name = name;
     funcs.emplace_back(std::move(fn));
@@ -459,10 +468,11 @@ void JavaScriptGSGBuilder::collect_container(TSNode n, const string& src,
         if (t(ch) == "decorator")
           dec = std::min(dec, ts_node_start_point(ch).row);
       }
+      const unsigned field_row = ts_node_start_point(mem).row;
       pending_decorator = std::numeric_limits<unsigned>::max();
       collect_value(js_field(mem, "value"), src,
                     js_qualify(qual, js_text(src, js_field(mem, "property"))),
-                    funcs, dec);
+                    funcs, std::min(field_row, dec));
     } else if (ty == "public_field_definition") {
       unsigned dec = pending_decorator;
       uint32_t fn = ts_node_named_child_count(mem);
@@ -471,15 +481,17 @@ void JavaScriptGSGBuilder::collect_container(TSNode n, const string& src,
         if (t(ch) == "decorator")
           dec = std::min(dec, ts_node_start_point(ch).row);
       }
+      const unsigned field_row = ts_node_start_point(mem).row;
       pending_decorator = std::numeric_limits<unsigned>::max();
       collect_value(js_field(mem, "value"), src,
                     js_qualify(qual, js_text(src, js_field(mem, "name"))),
-                    funcs, dec);
+                    funcs, std::min(field_row, dec));
     } else if (ty == "pair") {
+      const unsigned pair_row = ts_node_start_point(mem).row;
       pending_decorator = std::numeric_limits<unsigned>::max();
       collect_value(js_field(mem, "value"), src,
-                    js_qualify(qual, js_text(src, js_field(mem, "key"))),
-                    funcs);
+                    js_qualify(qual, js_text(src, js_field(mem, "key"))), funcs,
+                    pair_row);
     } else {
       pending_decorator = std::numeric_limits<unsigned>::max();
     }
