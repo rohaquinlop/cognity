@@ -145,9 +145,14 @@ static string compute_ancestor_qual(TSNode n, const string& src) {
 
 std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
                                                       const string& src) {
+  return build_functions_with_ignored(root, src, /*include_ignored=*/false);
+}
+
+std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
+  TSNode root, const string& src, bool include_ignored) {
   std::vector<GSGNode> funcs;
   IgnoreScanner scanner(root, src);
-  scanner_ = &scanner;
+  scanner_ = include_ignored ? nullptr : &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
   scanner_ = nullptr;
   return funcs;

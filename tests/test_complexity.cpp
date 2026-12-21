@@ -2451,6 +2451,31 @@ int main() {
       "  int n(int x) { if (x) return 1; return 0; }\n"
       "};\n";
     expect_names(cpp_src, Language::Cpp, {"S::n"}, "cpp markers");
+    auto expect_ignored_recursion = [&](const std::string& code, Language lang,
+                                        const char* label) {
+      auto fns = analyze_source(code, lang);
+      if (fns.size() != 1 || fns[0].name != "b" || fns[0].complexity != 1) {
+        std::cerr << "Ignored recursion mismatch for " << label << "\n";
+        ok = false;
+      }
+    };
+    expect_ignored_recursion(
+      "# cognity: ignore\ndef a(x):\n    return b(x)\n"
+      "def b(x):\n    return a(x)\n",
+      Language::Python, "python");
+    expect_ignored_recursion(
+      "// cognity: ignore\nfunction a(x) { return b(x); }\n"
+      "function b(x) { return a(x); }\n",
+      Language::JavaScript, "javascript");
+    expect_ignored_recursion(
+      "// cognity: ignore\nfunction a(x: number): number { return b(x); }\n"
+      "function b(x: number): number { return a(x); }\n",
+      Language::TypeScript, "typescript");
+    const std::string c_ignored_recursion =
+      "// cognity: ignore\nint a(int n) { return b(n); }\n"
+      "int b(int n) { return a(n); }\n";
+    expect_ignored_recursion(c_ignored_recursion, Language::C, "c");
+    expect_ignored_recursion(c_ignored_recursion, Language::Cpp, "cpp");
   }
 
   {
