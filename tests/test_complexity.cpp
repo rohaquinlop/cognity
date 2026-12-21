@@ -2449,6 +2449,17 @@ int main() {
       std::cerr << "Non-simple f-string splat scored wrong\n";
       ok = false;
     }
+    auto non_simple_tstring_splat_fns = analyze_source(
+      R"py(def f(xss):
+    if xss:
+        return t"{[*"p" + xs for xs in xss]}"
+)py",
+      Language::Python);
+    if (non_simple_tstring_splat_fns.size() != 1 ||
+        non_simple_tstring_splat_fns[0].complexity != 1) {
+      std::cerr << "Non-simple t-string splat scored wrong\n";
+      ok = false;
+    }
     auto slice_comment_fns = analyze_source(
       "def f(d):\n    s = f\"\"\"{(\n"
       "        d[1:2]  # }\n        + len(t'x')\n"

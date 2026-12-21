@@ -306,7 +306,8 @@ void blank_fstring_splats(std::string& s) {
       for (size_t k = start; k < i; ++k)
         prefix.push_back(static_cast<char>(
           s[k] >= 'A' && s[k] <= 'Z' ? s[k] - 'A' + 'a' : s[k]));
-    const bool is_f = prefix == "f" || prefix == "fr" || prefix == "rf";
+    const bool is_f = prefix == "f" || prefix == "fr" || prefix == "rf" ||
+                      prefix == "t" || prefix == "tr" || prefix == "rt";
     if (!is_f) {
       skip_string(s, i);
       continue;
