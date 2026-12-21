@@ -23,33 +23,162 @@ bool is_ident_char(unsigned char c) {
          (c >= '0' && c <= '9') || c == '_' || c >= 0x80;
 }
 
+bool find_fstring_field_end(const std::string& s, size_t start,
+                            size_t& close_pos);
+
 void skip_string(const std::string& s, size_t& i) {
+  const size_t bom = skip_bom(s);
+  size_t start = i;
+  while (start > bom && i - start < 3) {
+    const char p = s[start - 1];
+    if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' || p == 'U' ||
+        p == 'f' || p == 'F' || p == 't' || p == 'T')
+      --start;
+    else
+      break;
+  }
+  const bool boundary =
+    start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+  bool is_f = false;
+  if (boundary)
+    for (size_t k = start; k < i; ++k)
+      is_f = is_f || s[k] == 'f' || s[k] == 'F' || s[k] == 't' || s[k] == 'T';
   const char quote = s[i];
   const bool triple =
     i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
   i += triple ? 3 : 1;
   while (i < s.size()) {
     if (s[i] == '\\') {
-      if (i + 2 < s.size() && s[i + 1] == '\r' && s[i + 2] == '\n')
-        i += 3;
-      else
-        i += i + 1 < s.size() ? 2 : 1;
+      if (i + 1 < s.size()) {
+        const char next = s[i + 1];
+        if (next == quote || next == '\\' || next == '\n' || next == '\r') {
+          if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
+            i += 3;
+          else
+            i += 2;
+          continue;
+        }
+      }
+      ++i;
       continue;
     }
-    if (triple) {
-      if (i + 2 < s.size() && s[i] == quote && s[i + 1] == quote &&
-          s[i + 2] == quote) {
-        i += 3;
+    if (is_f && s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
+      size_t close = 0;
+      if (!find_fstring_field_end(s, i + 1, close)) {
+        i = s.size();
         return;
       }
-    } else if (s[i] == quote) {
+      i = close + 1;
+      continue;
+    }
+    if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
+      i += 2;
+      continue;
+    }
+    if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
+      i += 2;
+      continue;
+    }
+    if (!triple && s[i] == quote) {
       ++i;
       return;
-    } else if (s[i] == '\n') {
+    }
+    if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
+        s[i + 2] == quote) {
+      i += 3;
       return;
     }
+    if (!triple && s[i] == '\n') return;
     ++i;
   }
+}
+
+bool find_fstring_field_end(const std::string& s, size_t start,
+                            size_t& close_pos) {
+  struct Field {
+    bool in_format{false};
+    int paren{0};
+    int bracket{0};
+    int brace{0};
+  };
+  std::vector<Field> stack(1);
+  size_t j = start;
+  while (j < s.size()) {
+    Field& f = stack.back();
+    const char c = s[j];
+    if (!f.in_format && c == '#') {
+      while (j < s.size() && s[j] != '\n') ++j;
+      continue;
+    }
+    if (!f.in_format && (c == '\'' || c == '"')) {
+      skip_string(s, j);
+      continue;
+    }
+    if (!f.in_format) {
+      if (c == '(') {
+        ++f.paren;
+        ++j;
+        continue;
+      }
+      if (c == ')') {
+        if (f.paren > 0) --f.paren;
+        ++j;
+        continue;
+      }
+      if (c == '[') {
+        ++f.bracket;
+        ++j;
+        continue;
+      }
+      if (c == ']') {
+        if (f.bracket > 0) --f.bracket;
+        ++j;
+        continue;
+      }
+      if (c == '{') {
+        ++f.brace;
+        ++j;
+        continue;
+      }
+      if (c == '}') {
+        if (f.brace > 0) {
+          --f.brace;
+          ++j;
+          continue;
+        }
+        if (stack.size() == 1) {
+          close_pos = j;
+          return true;
+        }
+        stack.pop_back();
+        ++j;
+        continue;
+      }
+      if (c == ':' && f.paren == 0 && f.bracket == 0 && f.brace == 0) {
+        f.in_format = true;
+        ++j;
+        continue;
+      }
+      ++j;
+      continue;
+    }
+    if (c == '{') {
+      stack.push_back(Field{});
+      ++j;
+      continue;
+    }
+    if (c == '}') {
+      if (stack.size() == 1) {
+        close_pos = j;
+        return true;
+      }
+      stack.pop_back();
+      ++j;
+      continue;
+    }
+    ++j;
+  }
+  return false;
 }
 
 // PEP 798 unpacking in comprehension bodies is not in the pinned grammar.
@@ -141,6 +270,98 @@ void blank_comprehension_splats(std::string& s) {
     }
     if (!stack.empty()) stack.back().awaiting_body = false;
     ++i;
+  }
+}
+
+void blank_fstring_splats(std::string& s) {
+  const size_t bom = skip_bom(s);
+  for (size_t i = bom; i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (is_ident_char(static_cast<unsigned char>(c))) {
+      while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
+        ++i;
+      continue;
+    }
+    if (c != '\'' && c != '"') {
+      ++i;
+      continue;
+    }
+    size_t start = i;
+    while (start > bom) {
+      const char p = s[start - 1];
+      if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
+          p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
+        --start;
+      else
+        break;
+    }
+    const bool boundary =
+      start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+    std::string prefix;
+    if (boundary)
+      for (size_t k = start; k < i; ++k)
+        prefix.push_back(static_cast<char>(
+          s[k] >= 'A' && s[k] <= 'Z' ? s[k] - 'A' + 'a' : s[k]));
+    const bool is_f = prefix == "f" || prefix == "fr" || prefix == "rf";
+    if (!is_f) {
+      skip_string(s, i);
+      continue;
+    }
+    const char quote = c;
+    const bool triple =
+      i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
+    i += triple ? 3 : 1;
+    while (i < s.size()) {
+      if (s[i] == '\\') {
+        if (i + 1 < s.size()) {
+          const char next = s[i + 1];
+          if (next == quote || next == '\\' || next == '\n' || next == '\r') {
+            if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
+              i += 3;
+            else
+              i += 2;
+            continue;
+          }
+        }
+        ++i;
+        continue;
+      }
+      if (s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
+        size_t close = 0;
+        if (!find_fstring_field_end(s, i + 1, close)) {
+          i = s.size();
+          break;
+        }
+        std::string expr = s.substr(i + 1, close - (i + 1));
+        blank_fstring_splats(expr);
+        blank_comprehension_splats(expr);
+        s.replace(i + 1, close - (i + 1), expr);
+        i = close + 1;
+        continue;
+      }
+      if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
+        i += 2;
+        continue;
+      }
+      if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
+        i += 2;
+        continue;
+      }
+      if (!triple && s[i] == quote) {
+        ++i;
+        break;
+      }
+      if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
+          s[i + 2] == quote) {
+        i += 3;
+        break;
+      }
+      ++i;
+    }
   }
 }
 
@@ -477,6 +698,7 @@ void rewrite_lazy_imports(std::string& s) {
 }
 
 std::string normalize_python_source(std::string source) {
+  blank_fstring_splats(source);
   blank_comprehension_splats(source);
   rewrite_type_param_defaults(source);
   rewrite_lazy_imports(source);

@@ -2256,6 +2256,10 @@ int main() {
            "PEP 696 lambda comma default");
     parses("def f[T: A = B]():\n    pass\n", Language::Python,
            "PEP 696 bound and default");
+    parses("def f[T: A = lambda x, y=1: x]():\n    pass\n", Language::Python,
+           "PEP 696 bound and lambda default");
+    rejects("def f[T: A = *int]():\n    pass\n", Language::Python,
+            "bound starred type parameter default");
     rejects("def f[T = *int]():\n    pass\n", Language::Python,
             "starred default on type parameter");
     rejects("def f[**P = *int]():\n    pass\n", Language::Python,
@@ -2432,6 +2436,17 @@ int main() {
     if (nested_format_splat_fns.size() != 1 ||
         nested_format_splat_fns[0].complexity != 1) {
       std::cerr << "Nested format spec splat comprehension scored wrong\n";
+      ok = false;
+    }
+    auto non_simple_fstring_splat_fns = analyze_source(
+      R"py(def f(xss):
+    if xss:
+        return f"{[*"p" + xs for xs in xss]}"
+)py",
+      Language::Python);
+    if (non_simple_fstring_splat_fns.size() != 1 ||
+        non_simple_fstring_splat_fns[0].complexity != 1) {
+      std::cerr << "Non-simple f-string splat scored wrong\n";
       ok = false;
     }
     auto slice_comment_fns = analyze_source(
