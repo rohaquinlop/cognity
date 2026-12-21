@@ -1,13 +1,14 @@
 #include "../include/file_operations.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <initializer_list>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -29,7 +30,10 @@ void skip_string(const std::string& s, size_t& i) {
   i += triple ? 3 : 1;
   while (i < s.size()) {
     if (s[i] == '\\') {
-      i += i + 1 < s.size() ? 2 : 1;
+      if (i + 2 < s.size() && s[i + 1] == '\r' && s[i + 2] == '\n')
+        i += 3;
+      else
+        i += i + 1 < s.size() ? 2 : 1;
       continue;
     }
     if (triple) {
@@ -45,6 +49,250 @@ void skip_string(const std::string& s, size_t& i) {
       return;
     }
     ++i;
+  }
+}
+
+// PEP 798 unpacking in comprehension bodies is not in the pinned grammar.
+// Blank only the leading splat of a valid comprehension body in place.
+void blank_comprehension_splats(std::string& s) {
+  struct Frame {
+    char opener{'('};
+    bool has_colon{false};
+    bool awaiting_body{true};
+    bool has_star{false};
+    size_t star_pos{0};
+    size_t star_len{0};
+    bool saw_for{false};
+  };
+  std::vector<Frame> stack;
+  for (size_t i = skip_bom(s); i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      if (!stack.empty()) stack.back().awaiting_body = false;
+      skip_string(s, i);
+      continue;
+    }
+    if (c == '\\') {
+      size_t next = i + 1;
+      if (next < s.size() && s[next] == '\r') ++next;
+      if (next < s.size() && s[next] == '\n') {
+        i = next + 1;
+        continue;
+      }
+    }
+    if (is_ident_char(static_cast<unsigned char>(c))) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
+        ++i;
+      if (!stack.empty()) {
+        stack.back().awaiting_body = false;
+        if (std::string_view(s).substr(start, i - start) == "for")
+          stack.back().saw_for = true;
+      }
+      continue;
+    }
+    if (c == '[' || c == '{' || c == '(') {
+      if (!stack.empty()) stack.back().awaiting_body = false;
+      stack.push_back(Frame{.opener = c});
+      ++i;
+      continue;
+    }
+    if (c == ':' && !stack.empty()) {
+      if (stack.back().opener == '{') stack.back().has_colon = true;
+      stack.back().awaiting_body = false;
+      ++i;
+      continue;
+    }
+    if (c == ']' || c == '}' || c == ')') {
+      if (!stack.empty()) {
+        Frame frame = stack.back();
+        stack.pop_back();
+        const bool valid_splat =
+          frame.opener == '{' ? !frame.has_colon : frame.star_len == 1;
+        if (frame.has_star && frame.saw_for && valid_splat)
+          for (size_t k = 0; k < frame.star_len; ++k)
+            s[frame.star_pos + k] = ' ';
+      }
+      ++i;
+      continue;
+    }
+    if (c == '*' && !stack.empty() && stack.back().awaiting_body) {
+      Frame& frame = stack.back();
+      const size_t len = (i + 1 < s.size() && s[i + 1] == '*') ? 2 : 1;
+      if (i + len < s.size() && s[i + len] == '*') {
+        frame.awaiting_body = false;
+        i += len;
+        continue;
+      }
+      frame.has_star = true;
+      frame.star_pos = i;
+      frame.star_len = len;
+      frame.awaiting_body = false;
+      i += len;
+      continue;
+    }
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f') {
+      ++i;
+      continue;
+    }
+    if (!stack.empty()) stack.back().awaiting_body = false;
+    ++i;
+  }
+}
+
+// PEP 696 type parameter defaults are not in the pinned grammar. Rewrite the
+// separator as a bound in place, preserving offsets and lines.
+void rewrite_type_param_defaults(std::string& s) {
+  auto skip_continuation = [&](size_t p) {
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r')) ++p;
+    while (p < s.size() && s[p] == '\\') {
+      size_t q = p + 1;
+      if (q < s.size() && s[q] == '\r') ++q;
+      if (q >= s.size() || s[q] != '\n') break;
+      p = q + 1;
+      while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+    }
+    return p;
+  };
+  bool statement_start = true;
+  int bracket_depth = 0;
+  for (size_t i = skip_bom(s); i < s.size();) {
+    const char c = s[i];
+    if (c == '#') {
+      while (i < s.size() && s[i] != '\n') ++i;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      statement_start = false;
+      skip_string(s, i);
+      continue;
+    }
+    if (c == '\n') {
+      if (bracket_depth == 0) statement_start = true;
+      ++i;
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') {
+      ++bracket_depth;
+      statement_start = false;
+      ++i;
+      continue;
+    }
+    if (c == ')' || c == ']' || c == '}') {
+      if (bracket_depth > 0) --bracket_depth;
+      statement_start = false;
+      ++i;
+      continue;
+    }
+    if ((c == ';' || c == ':') && bracket_depth == 0) {
+      statement_start = true;
+      ++i;
+      continue;
+    }
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\f') {
+      ++i;
+      continue;
+    }
+    if (!is_ident_char(static_cast<unsigned char>(c))) {
+      statement_start = false;
+      ++i;
+      continue;
+    }
+    const size_t start = i;
+    while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
+    if (!statement_start) continue;
+    statement_start = false;
+    const std::string_view word(s.data() + start, i - start);
+    if (word == "async") {
+      size_t q = skip_continuation(i);
+      if (q >= s.size() || !is_ident_char(static_cast<unsigned char>(s[q])))
+        continue;
+      const size_t kw_start = q;
+      while (q < s.size() && is_ident_char(static_cast<unsigned char>(s[q])))
+        ++q;
+      if (std::string_view(s).substr(kw_start, q - kw_start) != "def") continue;
+      i = q;
+    } else if (word != "def" && word != "class" && word != "type") {
+      continue;
+    }
+    size_t p = skip_continuation(i);
+    if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
+      continue;
+    while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p]))) ++p;
+    p = skip_continuation(p);
+    if (p >= s.size() || s[p] != '[') continue;
+    int depth = 0;
+    size_t close = std::string::npos;
+    for (size_t j = p; j < s.size();) {
+      if (s[j] == '#') {
+        while (j < s.size() && s[j] != '\n') ++j;
+        continue;
+      }
+      if (s[j] == '\'' || s[j] == '"') {
+        skip_string(s, j);
+        continue;
+      }
+      if (s[j] == '[') {
+        ++depth;
+      } else if (s[j] == ']') {
+        --depth;
+        if (depth == 0) {
+          close = j;
+          break;
+        }
+      }
+      ++j;
+    }
+    if (close == std::string::npos) continue;
+    int inner = 0;
+    bool in_default = false;
+    for (size_t k = p + 1; k < close;) {
+      if (s[k] == '#') {
+        while (k < close && s[k] != '\n') ++k;
+        continue;
+      }
+      if (s[k] == '\'' || s[k] == '"') {
+        skip_string(s, k);
+        continue;
+      }
+      const char ch = s[k];
+      if (ch == '(' || ch == '[' || ch == '{') {
+        ++inner;
+        ++k;
+        continue;
+      }
+      if (ch == ')' || ch == ']' || ch == '}') {
+        if (inner > 0) --inner;
+        ++k;
+        continue;
+      }
+      if (inner > 0) {
+        ++k;
+        continue;
+      }
+      if (ch == ',') {
+        in_default = false;
+        ++k;
+        continue;
+      }
+      if (ch == '=' && !in_default) {
+        const bool operator_part =
+          (k > p + 1 &&
+           (s[k - 1] == '=' || s[k - 1] == '<' || s[k - 1] == '>' ||
+            s[k - 1] == '!' || s[k - 1] == ':')) ||
+          (k + 1 < close && s[k + 1] == '=');
+        if (!operator_part) {
+          s[k] = ':';
+          in_default = true;
+        }
+      }
+      ++k;
+    }
+    i = close + 1;
   }
 }
 
@@ -143,6 +391,8 @@ void rewrite_lazy_imports(std::string& s) {
 }
 
 std::string normalize_python_source(std::string source) {
+  blank_comprehension_splats(source);
+  rewrite_type_param_defaults(source);
   rewrite_lazy_imports(source);
   return source;
 }
@@ -189,57 +439,347 @@ bool valid_utf8(std::string_view bytes) {
 enum class Codec : std::uint8_t { Utf8, Latin1, AsciiCompatible };
 
 std::string normalize_codec_name(const std::string& raw) {
-  std::string name;
-  name.reserve(raw.size());
-  for (unsigned char c : raw) {
-    if (c >= 'A' && c <= 'Z')
-      name.push_back(static_cast<char>(c - 'A' + 'a'));
-    else if (c == '-' || c == ' ')
-      name.push_back('_');
-    else
-      name.push_back(static_cast<char>(c));
+  std::string out;
+  bool punct = false;
+  for (char ch : raw) {
+    char c = ch;
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    const bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    if (alnum || c == '.') {
+      if (punct && !out.empty()) out.push_back('_');
+      out.push_back(c);
+      punct = false;
+    } else {
+      punct = true;
+    }
   }
-  return name;
-}
-
-bool equals_any(const std::string& name,
-                std::initializer_list<std::string_view> names) {
-  for (std::string_view candidate : names)
-    if (name == candidate) return true;
-  return false;
-}
-
-bool starts_with_any(const std::string& name,
-                     std::initializer_list<std::string_view> prefixes) {
-  for (std::string_view prefix : prefixes)
-    if (name.starts_with(prefix)) return true;
-  return false;
-}
-
-bool is_utf8_codec(const std::string& name) {
-  return equals_any(name, {"utf_8", "utf8", "u8", "utf", "cp65001"}) ||
-         name.starts_with("utf_8_");
-}
-
-bool is_latin1_codec(const std::string& name) {
-  return equals_any(name, {"latin", "latin1", "latin_1", "l1", "iso_8859_1",
-                           "iso8859", "iso8859_1", "8859", "cp819", "ibm819",
-                           "iso_latin_1", "iso_ir_100", "csisolatin1"}) ||
-         starts_with_any(name, {"latin_1_", "iso_8859_1_", "iso_latin_1_"});
-}
-
-bool is_ascii_compatible_codec(const std::string& name) {
-  return equals_any(name, {"ascii", "us_ascii", "us"}) ||
-         starts_with_any(name, {"cp125", "windows_125", "iso8859_", "iso_8859_",
-                                "latin", "koi8_"});
+  return out;
 }
 
 Codec codec_named(const std::string& raw) {
   const std::string name = normalize_codec_name(raw);
-  if (is_utf8_codec(name)) return Codec::Utf8;
-  if (is_latin1_codec(name)) return Codec::Latin1;
-  if (is_ascii_compatible_codec(name)) return Codec::AsciiCompatible;
-  throw std::runtime_error("declares unsupported encoding: " + raw);
+  std::string dotted = name;
+  for (char& c : dotted)
+    if (c == '.') c = '_';
+  // Match CPython tokenize._get_normal_name on the raw cookie name before
+  // alias normalization collapses punctuation.
+  std::string normal = raw.substr(0, 12);
+  for (char& c : normal) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c == '_') c = '-';
+  }
+  if (normal == "utf-8" || normal.starts_with("utf-8-")) return Codec::Utf8;
+  if (normal == "latin-1" || normal == "iso-8859-1" ||
+      normal == "iso-latin-1" || normal.starts_with("latin-1-") ||
+      normal.starts_with("iso-8859-1-") || normal.starts_with("iso-latin-1-"))
+    return Codec::Latin1;
+
+  auto in_any = [](std::string_view value, const auto& aliases,
+                   const auto& canonical) {
+    for (std::string_view n : canonical)
+      if (value == n) return true;
+    for (std::string_view n : aliases)
+      if (value == n) return true;
+    return false;
+  };
+  auto in_any_dotted = [&](const auto& aliases, const auto& canonical) {
+    return in_any(name, aliases, canonical) || (dotted != name && [&] {
+             for (std::string_view n : aliases)
+               if (dotted == n) return true;
+             return false;
+           }());
+  };
+
+  constexpr std::array<std::string_view, 2> kUtf8Canonical = {
+    "utf_8",
+    "utf_8_sig",
+  };
+  constexpr std::array<std::string_view, 6> kUtf8Aliases = {
+    "cp65001", "u8", "utf", "utf8", "utf8_ucs2", "utf8_ucs4",
+  };
+  if (in_any_dotted(kUtf8Aliases, kUtf8Canonical)) return Codec::Utf8;
+
+  constexpr std::array<std::string_view, 1> kLatin1Canonical = {
+    "latin_1",
+  };
+  constexpr std::array<std::string_view, 12> kLatin1Aliases = {
+    "8859",       "cp819",     "csisolatin1", "ibm819",
+    "iso8859",    "iso8859_1", "iso_8859_1",  "iso_8859_1_1987",
+    "iso_ir_100", "l1",        "latin",       "latin1",
+  };
+  if (in_any_dotted(kLatin1Aliases, kLatin1Canonical)) return Codec::Latin1;
+
+  constexpr std::array<std::string_view, 78> kAsciiCanonical = {
+    "ascii",          "big5",       "big5hkscs",    "cp1006",
+    "cp1125",         "cp1250",     "cp1251",       "cp1252",
+    "cp1253",         "cp1254",     "cp1255",       "cp1256",
+    "cp1257",         "cp1258",     "cp437",        "cp720",
+    "cp737",          "cp775",      "cp850",        "cp852",
+    "cp855",          "cp856",      "cp857",        "cp858",
+    "cp860",          "cp861",      "cp862",        "cp863",
+    "cp865",          "cp866",      "cp869",        "cp874",
+    "cp932",          "cp949",      "cp950",        "euc_jis_2004",
+    "euc_jisx0213",   "euc_jp",     "euc_kr",       "gb18030",
+    "gb2312",         "gbk",        "hp_roman8",    "iso8859_10",
+    "iso8859_11",     "iso8859_13", "iso8859_14",   "iso8859_15",
+    "iso8859_16",     "iso8859_2",  "iso8859_3",    "iso8859_4",
+    "iso8859_5",      "iso8859_6",  "iso8859_7",    "iso8859_8",
+    "iso8859_9",      "johab",      "koi8_r",       "koi8_t",
+    "koi8_u",         "kz1048",     "mac_arabic",   "mac_croatian",
+    "mac_cyrillic",   "mac_farsi",  "mac_greek",    "mac_iceland",
+    "mac_latin2",     "mac_roman",  "mac_romanian", "mac_turkish",
+    "palmos",         "ptcp154",    "shift_jis",    "shift_jis_2004",
+    "shift_jisx0213", "tis_620",
+  };
+  constexpr std::array<std::string_view, 242> kAsciiAliases = {
+    "1125",
+    "1250",
+    "1251",
+    "1252",
+    "1253",
+    "1254",
+    "1255",
+    "1256",
+    "1257",
+    "1258",
+    "437",
+    "646",
+    "775",
+    "850",
+    "852",
+    "855",
+    "857",
+    "858",
+    "860",
+    "861",
+    "862",
+    "863",
+    "865",
+    "866",
+    "869",
+    "874",
+    "932",
+    "936",
+    "949",
+    "950",
+    "ansi_x3.4_1968",
+    "ansi_x3.4_1986",
+    "ansi_x3_4_1968",
+    "arabic",
+    "asmo_708",
+    "big5_hkscs",
+    "big5_tw",
+    "chinese",
+    "cp1051",
+    "cp1361",
+    "cp154",
+    "cp367",
+    "cp866u",
+    "cp936",
+    "cp_gr",
+    "cp_is",
+    "csascii",
+    "csbig5",
+    "cseuckr",
+    "cshproman8",
+    "csibm855",
+    "csibm857",
+    "csibm858",
+    "csibm860",
+    "csibm861",
+    "csibm863",
+    "csibm865",
+    "csibm866",
+    "csibm869",
+    "csiso58gb231280",
+    "csisolatin2",
+    "csisolatin3",
+    "csisolatin4",
+    "csisolatin5",
+    "csisolatin6",
+    "csisolatinarabic",
+    "csisolatincyrillic",
+    "csisolatingreek",
+    "csisolatinhebrew",
+    "cskoi8r",
+    "cspc775baltic",
+    "cspc850multilingual",
+    "cspc862latinhebrew",
+    "cspc8codepage437",
+    "cspcp852",
+    "csptcp154",
+    "csshiftjis",
+    "cyrillic",
+    "cyrillic_asian",
+    "ecma_114",
+    "ecma_118",
+    "elot_928",
+    "euc_cn",
+    "euc_jis2004",
+    "euccn",
+    "eucgb2312_cn",
+    "eucjis2004",
+    "eucjisx0213",
+    "eucjp",
+    "euckr",
+    "gb18030_2000",
+    "gb2312_1980",
+    "gb2312_80",
+    "greek",
+    "greek8",
+    "hebrew",
+    "hkscs",
+    "ibm1051",
+    "ibm1125",
+    "ibm367",
+    "ibm437",
+    "ibm775",
+    "ibm850",
+    "ibm852",
+    "ibm855",
+    "ibm857",
+    "ibm858",
+    "ibm860",
+    "ibm861",
+    "ibm862",
+    "ibm863",
+    "ibm865",
+    "ibm866",
+    "ibm869",
+    "iso646_us",
+    "iso_646.irv_1991",
+    "iso_8859_10",
+    "iso_8859_10_1992",
+    "iso_8859_11",
+    "iso_8859_11_2001",
+    "iso_8859_13",
+    "iso_8859_14",
+    "iso_8859_14_1998",
+    "iso_8859_15",
+    "iso_8859_16",
+    "iso_8859_16_2001",
+    "iso_8859_2",
+    "iso_8859_2_1987",
+    "iso_8859_3",
+    "iso_8859_3_1988",
+    "iso_8859_4",
+    "iso_8859_4_1988",
+    "iso_8859_5",
+    "iso_8859_5_1988",
+    "iso_8859_6",
+    "iso_8859_6_1987",
+    "iso_8859_7",
+    "iso_8859_7_1987",
+    "iso_8859_8",
+    "iso_8859_8_1988",
+    "iso_8859_8_e",
+    "iso_8859_8_i",
+    "iso_8859_9",
+    "iso_8859_9_1989",
+    "iso_celtic",
+    "iso_ir_101",
+    "iso_ir_109",
+    "iso_ir_110",
+    "iso_ir_126",
+    "iso_ir_127",
+    "iso_ir_138",
+    "iso_ir_144",
+    "iso_ir_148",
+    "iso_ir_157",
+    "iso_ir_166",
+    "iso_ir_199",
+    "iso_ir_226",
+    "iso_ir_58",
+    "iso_ir_6",
+    "jisx0213",
+    "korean",
+    "ks_c_5601",
+    "ks_c_5601_1987",
+    "ks_x_1001",
+    "ksc5601",
+    "ksx1001",
+    "kz_1048",
+    "l10",
+    "l2",
+    "l3",
+    "l4",
+    "l5",
+    "l6",
+    "l7",
+    "l8",
+    "l9",
+    "latin10",
+    "latin2",
+    "latin3",
+    "latin4",
+    "latin5",
+    "latin6",
+    "latin7",
+    "latin8",
+    "latin9",
+    "mac_centeuro",
+    "maccentraleurope",
+    "maccyrillic",
+    "macgreek",
+    "maciceland",
+    "macintosh",
+    "maclatin2",
+    "macroman",
+    "macturkish",
+    "ms1361",
+    "ms874",
+    "ms932",
+    "ms936",
+    "ms949",
+    "ms950",
+    "ms_kanji",
+    "mskanji",
+    "pt154",
+    "r8",
+    "rk1048",
+    "roman8",
+    "ruscii",
+    "s_jis",
+    "s_jis_2004",
+    "s_jisx0213",
+    "shiftjis",
+    "shiftjis2004",
+    "shiftjisx0213",
+    "sjis",
+    "sjis_2004",
+    "sjisx0213",
+    "strk1048_2002",
+    "thai",
+    "tis620",
+    "tis_620_0",
+    "tis_620_2529_0",
+    "tis_620_2529_1",
+    "u_jis",
+    "uhc",
+    "ujis",
+    "us",
+    "us_ascii",
+    "windows_1250",
+    "windows_1251",
+    "windows_1252",
+    "windows_1253",
+    "windows_1254",
+    "windows_1255",
+    "windows_1256",
+    "windows_1257",
+    "windows_1258",
+    "windows_31j",
+    "windows_874",
+    "x_mac_japanese",
+    "x_mac_korean",
+    "x_mac_simp_chinese",
+    "x_mac_trad_chinese",
+  };
+  if (in_any_dotted(kAsciiAliases, kAsciiCanonical))
+    return Codec::AsciiCompatible;
+
+  throw std::runtime_error("declares the '" + raw +
+                           "' encoding, which cognity cannot decode");
 }
 
 bool find_cookie(std::string_view line, std::string& out) {
