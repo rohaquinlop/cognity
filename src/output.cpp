@@ -187,18 +187,7 @@ void print_json(std::vector<Row> rows, SortType sort,
                rows.end());
   }
   sort_rows(rows, sort);
-  std::cout << "[";
-  for (size_t i = 0; i < rows.size(); ++i) {
-    const auto& r = rows[i];
-    std::cout << (i ? ",\n" : "\n");
-    std::cout << "  {\"file\": \"" << r.file << "\", "
-              << "\"function\": \"" << r.fn.name << "@" << r.fn.row + 1
-              << "\", "
-              << "\"complexity\": " << r.fn.complexity << ", "
-              << "\"line\": " << r.fn.row + 1 << " }";
-  }
-  if (!rows.empty()) std::cout << "\n";
-  std::cout << "]" << '\n';
+  std::cout << serialize_json(rows);
 }
 
 void print_csv(std::vector<Row> rows, SortType sort, int max_complexity_allowed,
@@ -212,11 +201,7 @@ void print_csv(std::vector<Row> rows, SortType sort, int max_complexity_allowed,
                rows.end());
   }
   sort_rows(rows, sort);
-  std::cout << "file,function,complexity,line" << '\n';
-  for (const auto& r : rows) {
-    std::cout << r.file << "," << r.fn.name << "@" << r.fn.row + 1 << ","
-              << r.fn.complexity << "," << r.fn.row + 1 << '\n';
-  }
+  std::cout << serialize_csv(rows);
 }
 
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,

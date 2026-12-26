@@ -159,11 +159,13 @@ void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
     return;
   }
   if (t == "function_definition") {
-    const unsigned override_row = ts_node_is_null(decorated)
-                                    ? std::numeric_limits<unsigned>::max()
-                                    : ts_node_start_point(decorated).row;
+    const bool is_decorated = !ts_node_is_null(decorated);
+    const unsigned override_row = is_decorated
+                                    ? ts_node_start_point(decorated).row
+                                    : std::numeric_limits<unsigned>::max();
     if (scanner.is_ignored(node, override_row)) return;
     GSGNode f = build_function(node, source);
+    if (is_decorated) f.loc = loc(decorated);
     if (!qual.empty()) f.name = qual + "::" + f.name;
     out.emplace_back(std::move(f));
     return;

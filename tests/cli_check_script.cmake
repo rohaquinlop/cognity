@@ -19,7 +19,7 @@ execute_process(
 if(NOT rc_plain EQUAL 0)
   message(FATAL_ERROR "Expected exit 0 without --check-script, got ${rc_plain}\n${err_plain}")
 endif()
-if(NOT out_plain MATCHES "\"function\": \"f@4\"")
+if(NOT out_plain MATCHES "\"function_name\": \"f\"")
   message(FATAL_ERROR "Missing function row without --check-script: ${out_plain}")
 endif()
 if(out_plain MATCHES "<module>")
@@ -35,7 +35,7 @@ execute_process(
 if(NOT rc_flag EQUAL 0)
   message(FATAL_ERROR "Expected exit 0 with --check-script, got ${rc_flag}\n${err_flag}")
 endif()
-if(NOT out_flag MATCHES "\"function\": \"<module>@1\"")
+if(NOT out_flag MATCHES "\"function_name\": \"<module>\"")
   message(FATAL_ERROR "Missing <module> row with --check-script: ${out_flag}")
 endif()
 if(NOT out_flag MATCHES "\"complexity\": 2")
@@ -55,7 +55,7 @@ execute_process(
 if(NOT rc_cfg EQUAL 0)
   message(FATAL_ERROR "Expected exit 0 with check_script config, got ${rc_cfg}\n${err_cfg}")
 endif()
-if(NOT out_cfg MATCHES "\"function\": \"<module>@1\"")
+if(NOT out_cfg MATCHES "\"function_name\": \"<module>\"")
   message(FATAL_ERROR "Missing <module> row from config: ${out_cfg}")
 endif()
 
@@ -72,6 +72,28 @@ execute_process(
 if(NOT rc_override EQUAL 0)
   message(FATAL_ERROR "Expected exit 0 with CLI override, got ${rc_override}\n${err_override}")
 endif()
-if(NOT out_override MATCHES "\"function\": \"<module>@1\"")
+if(NOT out_override MATCHES "\"function_name\": \"<module>\"")
   message(FATAL_ERROR "CLI --check-script did not override config: ${out_override}")
+endif()
+
+file(WRITE "${work_dir}/decorated.py"
+  "@deco\ndef f(x):\n    if x:\n        return 1\n    return 0\n"
+)
+execute_process(
+  COMMAND "${COGNITY}" "${work_dir}/decorated.py" -json
+  RESULT_VARIABLE rc_decorated
+  OUTPUT_VARIABLE out_decorated
+  ERROR_VARIABLE err_decorated
+)
+if(NOT rc_decorated EQUAL 0)
+  message(FATAL_ERROR "Expected exit 0 for decorated function, got ${rc_decorated}\n${err_decorated}")
+endif()
+if(NOT out_decorated MATCHES "\"function_name\": \"f\"")
+  message(FATAL_ERROR "Missing decorated function row: ${out_decorated}")
+endif()
+if(NOT out_decorated MATCHES "\"line_start\": 1,")
+  message(FATAL_ERROR "Decorated function line_start mismatch: ${out_decorated}")
+endif()
+if(NOT out_decorated MATCHES "\"line_end\": 5,")
+  message(FATAL_ERROR "Decorated function line_end mismatch: ${out_decorated}")
 endif()

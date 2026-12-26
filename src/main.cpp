@@ -1,5 +1,8 @@
+#include <algorithm>
+#include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../include/cli_arguments.h"
@@ -10,6 +13,72 @@
 #include "../include/languages.h"
 #include "../include/output.h"
 #include "../include/sourcing.h"
+
+static unsigned int count_source_lines(const std::string& code) {
+  unsigned int lines = 0;
+  size_t i = 0;
+  while (i < code.size()) {
+    ++lines;
+    while (i < code.size() && code[i] != '\n' && code[i] != '\r') ++i;
+    if (i < code.size()) {
+      if (code[i] == '\r' && i + 1 < code.size() && code[i + 1] == '\n') {
+        i += 2;
+      } else {
+        ++i;
+      }
+    }
+  }
+  return lines;
+}
+
+static unsigned int line_for_end_byte(const std::string& code,
+                                      uint32_t end_byte) {
+  size_t limit = std::min<size_t>(end_byte, code.size());
+  unsigned int line = 1;
+  for (size_t i = 0; i < limit; ++i) {
+    if (code[i] == '\r') {
+      ++line;
+      if (i + 1 < limit && code[i + 1] == '\n') ++i;
+    } else if (code[i] == '\n') {
+      ++line;
+    }
+  }
+  return line;
+}
+
+static std::vector<unsigned int> compute_function_line_ends(
+  const std::string& source_code, TSParser* parser, Language lang,
+  std::string_view path, const std::vector<FunctionComplexity>& functions) {
+  std::vector<unsigned int> ends(functions.size(), 0);
+  for (size_t i = 0; i < functions.size(); ++i) ends[i] = functions[i].row + 1;
+  const LanguageInfo* info = language_info(lang);
+  if (info == nullptr) return ends;
+  std::string decoded;
+  try {
+    decoded = decode_source(source_code, lang);
+  } catch (...) {
+    return ends;
+  }
+  ts_parser_set_language(parser, info->grammar(path));
+  TSTree* tree = ts_parser_parse_string(parser, nullptr, decoded.data(),
+                                        static_cast<uint32_t>(decoded.size()));
+  if (tree == nullptr) return ends;
+  TSNode root_node = ts_tree_root_node(tree);
+  auto builder = info->make_builder();
+  auto nodes = builder->build_functions(root_node, decoded);
+  size_t matched = std::min(nodes.size(), functions.size());
+  for (size_t i = 0; i < matched; ++i) {
+    uint32_t end = nodes[i].loc.end_byte;
+    if (end > 0) ends[i] = line_for_end_byte(decoded, end);
+  }
+  ts_tree_delete(tree);
+  for (size_t i = matched; i < functions.size(); ++i) {
+    if (functions[i].name == "<module>") {
+      ends[i] = count_source_lines(decoded);
+    }
+  }
+  return ends;
+}
 
 int main(int argc, char** argv) {
   LoadedConfig file_cfg = load_cognity_toml("cognity.toml");
@@ -56,6 +125,7 @@ int main(int argc, char** argv) {
 
   std::vector<report::Row> all_rows;
   bool had_failure = false;
+  const bool need_line_ends = !cli_args.quiet && cli_args.output_json;
 
   for (std::string& path : files) {
     Language lang = language_from_path(path);
@@ -78,10 +148,26 @@ int main(int argc, char** argv) {
       had_failure = true;
       continue;
     }
+    std::map<std::pair<unsigned int, std::string>, unsigned int>
+      line_ends_by_key;
+    if (need_line_ends && !functions_complexity.empty()) {
+      auto line_ends = compute_function_line_ends(source_code, parser, lang,
+                                                  path, functions_complexity);
+      for (size_t i = 0; i < functions_complexity.size(); ++i) {
+        line_ends_by_key[{functions_complexity[i].row,
+                          functions_complexity[i].name}] = line_ends[i];
+      }
+    }
     report::sort_functions(functions_complexity, cli_args.sort);
 
     for (const auto& fn : functions_complexity) {
-      all_rows.push_back(report::Row{path, fn});
+      unsigned int line_end = 0;
+      if (need_line_ends) {
+        auto it = line_ends_by_key.find({fn.row, fn.name});
+        if (it != line_ends_by_key.end()) line_end = it->second;
+      }
+      all_rows.push_back(
+        report::Row{.file = path, .fn = fn, .line_end = line_end});
     }
   }
 

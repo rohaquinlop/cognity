@@ -17,6 +17,7 @@
 #include "../include/cognitive_complexity.h"
 #include "../include/gitignore.h"
 #include "../include/languages.h"
+#include "../include/output.h"
 #include "../include/recursion.h"
 #include "../include/sourcing.h"
 
@@ -102,6 +103,117 @@ static std::vector<std::string> sorted_paths(
   std::vector<std::string> sorted = paths;
   std::ranges::sort(sorted);
   return sorted;
+}
+
+static bool test_output() {
+  bool ok = true;
+
+  const std::string raw = "a\"b\\c\n\r\t\b\f\x01";
+  if (report::json_escape(raw) != R"(a\"b\\c\n\r\t\b\f\u0001)") {
+    std::cerr << "JSON escaping mismatch\n";
+    ok = false;
+  }
+
+  for (const std::string& cell : {"=1+1", "+cmd", "-2", "@SUM", "\tx", "\rx"}) {
+    std::string expected = "'";
+    expected += cell;
+    if (report::csv_neutralize(cell) != expected) {
+      std::cerr << "CSV neutralization mismatch\n";
+      ok = false;
+    }
+  }
+  if (report::csv_neutralize("src/app.py") != "src/app.py") {
+    std::cerr << "CSV neutralization changed a plain cell\n";
+    ok = false;
+  }
+  if (report::csv_escape_field("a,b") != "\"a,b\"" ||
+      report::csv_escape_field("a\"b") != R"("a""b")" ||
+      report::csv_escape_field("a\nb") != "\"a\nb\"" ||
+      report::csv_escape_field("=a,b") != "\"'=a,b\"" ||
+      report::csv_escape_field("\tx") != "'\tx" ||
+      report::csv_escape_field("\rx") != "\"'\rx\"") {
+    std::cerr << "CSV quoting mismatch\n";
+    ok = false;
+  }
+
+  const FunctionComplexity fn{
+    .name = "f\"x",
+    .complexity = 3,
+    .row = 1,
+    .start_col = 0,
+    .end_col = 0,
+    .lines = {{.row = 2, .start_col = 0, .end_col = 0, .complexity = 1},
+              {.row = 0, .start_col = 0, .end_col = 0, .complexity = 2},
+              {.row = 2, .start_col = 0, .end_col = 0, .complexity = 2},
+              {.row = 1, .start_col = 0, .end_col = 0, .complexity = 0}}};
+  const report::Row row{
+    .file = "dir/weird \"name\",.py", .fn = fn, .line_end = 5};
+  const std::string json_text = report::serialize_json({row});
+  try {
+    auto doc = nlohmann::json::parse(json_text);
+    if (!doc.is_array() || doc.size() != 1) {
+      std::cerr << "JSON output is not one entry\n";
+      ok = false;
+    } else {
+      const auto& entry = doc[0];
+      if (entry.size() != 8 || !entry.contains("path") ||
+          !entry.contains("file_name") || !entry.contains("function_name") ||
+          !entry.contains("complexity") || !entry.contains("line_start") ||
+          !entry.contains("line_end") || !entry.contains("line_complexities") ||
+          !entry.contains("refactor_plans") || entry.contains("file") ||
+          entry.contains("function") || entry.contains("line")) {
+        std::cerr << "JSON schema mismatch\n";
+        ok = false;
+      }
+      if (entry["path"] != "dir/weird \"name\",.py" ||
+          entry["file_name"] != "weird \"name\",.py" ||
+          entry["function_name"] != "f\"x" || entry["complexity"] != 3 ||
+          entry["line_start"] != 2 || entry["line_end"] != 5 ||
+          !entry["refactor_plans"].is_array() ||
+          !entry["refactor_plans"].empty()) {
+        std::cerr << "JSON value mismatch\n";
+        ok = false;
+      }
+      const auto& lines = entry["line_complexities"];
+      if (!lines.is_array() || lines.size() != 2 || lines[0]["line"] != 1 ||
+          lines[0]["complexity"] != 2 || lines[1]["line"] != 3 ||
+          lines[1]["complexity"] != 3) {
+        std::cerr << "JSON line_complexities mismatch\n";
+        ok = false;
+      }
+    }
+  } catch (const nlohmann::json::exception&) {
+    std::cerr << "JSON output did not parse\n";
+    ok = false;
+  }
+
+  const report::Row csv_row1{.file = "=cmd.py",
+                             .fn = FunctionComplexity{.name = "a,b",
+                                                      .complexity = 2,
+                                                      .row = 0,
+                                                      .start_col = 0,
+                                                      .end_col = 0,
+                                                      .lines = {}},
+                             .line_end = 1};
+  const report::Row csv_row2{.file = "dir/q\"x.py",
+                             .fn = FunctionComplexity{.name = "-neg\n",
+                                                      .complexity = 1,
+                                                      .row = 0,
+                                                      .start_col = 0,
+                                                      .end_col = 0,
+                                                      .lines = {}},
+                             .line_end = 1};
+  const std::string csv_text = report::serialize_csv({csv_row1, csv_row2});
+  const std::string expected_csv =
+    "Path,File Name,Function Name,Cognitive Complexity\n"
+    "'=cmd.py,'=cmd.py,\"a,b\",2\n"
+    "\"dir/q\"\"x.py\",\"q\"\"x.py\",\"'-neg\n\",1\n";
+  if (csv_text != expected_csv) {
+    std::cerr << "CSV output mismatch\n";
+    ok = false;
+  }
+
+  return ok;
 }
 
 static bool test_sourcing() {
@@ -2515,6 +2627,15 @@ int main() {
     }
     expect_module("@deco(x if a else b)\ndef f():\n    pass\n",
                   Language::Python, 1, false, "py decorator header");
+    const auto decorator_fns = analyze_source(
+      "@deco\ndef f(x):\n    if x:\n        return 1\n    return 0\n",
+      Language::Python);
+    if (decorator_fns.size() != 1 || decorator_fns[0].name != "f" ||
+        decorator_fns[0].complexity != 1 || decorator_fns[0].row != 0 ||
+        row_cost(decorator_fns, 2) != 1) {
+      std::cerr << "Python decorated function row mismatch\n";
+      ok = false;
+    }
     expect_module("class C(x if a else b):\n    pass\n", Language::Python, 1,
                   false, "py class base");
     const std::string py_class =
@@ -3539,6 +3660,7 @@ int main() {
       ok = false;
     }
   }
+  if (!test_output()) ok = false;
   if (!test_sourcing()) ok = false;
 
   for (const auto& cc : coverage_cases())
