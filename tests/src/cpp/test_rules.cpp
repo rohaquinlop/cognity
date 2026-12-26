@@ -228,3 +228,65 @@ void r_seh_leave(int a) {
     a = 0;
   }
 }
+
+#if defined(COGNITY_PREPROC_FUNCTION)
+int r_preproc_if_function(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+
+#ifdef COGNITY_PREPROC_FUNCTION
+int r_preproc_ifdef_function(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+
+#if COGNITY_OUTER
+#ifdef COGNITY_INNER
+int r_preproc_nested_function(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+#endif
+
+#if COGNITY_BRANCH_A
+int r_preproc_branch_a(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#elif COGNITY_BRANCH_B && COGNITY_BRANCH_C
+int r_preproc_branch_b(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#else
+int r_preproc_branch_else(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+
+#if COGNITY_IF_ELSE
+int r_preproc_if_with_else(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#else
+#endif

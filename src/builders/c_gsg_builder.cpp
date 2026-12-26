@@ -40,11 +40,15 @@ static bool is_identifier_text(string_view text) {
 }
 
 static string defined_guard_name(TSNode condition, const string& src) {
-  string compact = compact_text(node_text(src, condition));
-  if (!compact.starts_with("!defined")) return {};
-  string name = compact.substr(8);
-  if (name.size() >= 2 && name.front() == '(' && name.back() == ')')
-    name = name.substr(1, name.size() - 2);
+  if (t(condition) != "unary_expression") return {};
+  TSNode op = ts_node_child_by_field_name(condition, "operator", 8);
+  if (ts_node_is_null(op) || node_text(src, op) != "!") return {};
+  TSNode arg = ts_node_child_by_field_name(condition, "argument", 8);
+  if (ts_node_is_null(arg) || t(arg) != "preproc_defined") return {};
+  if (ts_node_named_child_count(arg) != 1) return {};
+  TSNode id = ts_node_named_child(arg, 0);
+  if (t(id) != "identifier") return {};
+  string name(node_text(src, id));
   if (!is_identifier_text(name)) return {};
   return name;
 }
@@ -150,15 +154,18 @@ std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
 std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
   TSNode root, const string& src, bool include_ignored) {
   std::vector<GSGNode> funcs;
+  module_guard_ = find_module_guard(root, src);
   if (include_ignored) {
     scanner_ = nullptr;
     collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+    module_guard_ = TSNode{};
     return funcs;
   }
   IgnoreScanner scanner(root, src);
   scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
   scanner_ = nullptr;
+  module_guard_ = TSNode{};
   return funcs;
 }
 
@@ -411,72 +418,150 @@ void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,
                                                  const string& qual,
                                                  std::vector<GSGNode>& out) {
   int m = ts_node_named_child_count(n);
-  for (int i = 0; i < m; ++i) {
-    TSNode ch = ts_node_named_child(n, i);
-    string ty = t(ch);
-    if (ty == "function_definition") {
-      if (scanner_ != nullptr && scanner_->is_ignored(ch, UINT32_MAX)) continue;
-      string aq = compute_ancestor_qual(ch, src);
-      string merged;
-      if (qual.empty())
-        merged = aq;
-      else if (aq.empty())
-        merged = qual;
-      else if (aq == qual)
-        merged = qual;
-      else if (aq.rfind(qual + "::", 0) == 0)
-        merged = aq;
-      else if (qual.rfind(aq + "::", 0) == 0)
-        merged = qual;
-      else
-        merged = qual + "::" + aq;
-      out.emplace_back(build_function(ch, src, merged));
-    } else if (ty == "template_declaration") {
-      int tn = ts_node_named_child_count(ch);
-      for (int ti = 0; ti < tn; ++ti) {
-        TSNode inner = ts_node_named_child(ch, ti);
-        string ity = t(inner);
-        if (ity == "function_definition") {
-          if (scanner_ == nullptr ||
-              !scanner_->is_ignored(inner, ts_node_start_point(ch).row))
-            out.emplace_back(build_function(inner, src, qual));
-        } else if (ity == "field_declaration_list") {
-          string q = qual;
-          if (ti - 1 >= 0) {
-            TSNode prev = ts_node_named_child(ch, ti - 1);
-            if (!ts_node_is_null(prev) && t(prev) == "identifier") {
-              string cn = string(slice(src, prev));
-              q = q.empty() ? cn : (qual + "::" + cn);
-            }
+  for (int i = 0; i < m; ++i)
+    collect_function_child(ts_node_named_child(n, i), src, qual, out);
+}
+
+void CLikeGSGBuilder::collect_function_child(TSNode ch, const string& src,
+                                             const string& qual,
+                                             std::vector<GSGNode>& out) {
+  string ty = t(ch);
+  if (ty == "function_definition") {
+    if (scanner_ != nullptr && scanner_->is_ignored(ch, UINT32_MAX)) return;
+    string aq = compute_ancestor_qual(ch, src);
+    string merged;
+    if (qual.empty() || aq.starts_with(qual + "::"))
+      merged = aq;
+    else if (aq.empty() || aq == qual || qual.starts_with(aq + "::"))
+      merged = qual;
+    else
+      merged = qual + "::" + aq;
+    out.emplace_back(build_function(ch, src, merged));
+    return;
+  }
+  if (ty == "preproc_if" || ty == "preproc_ifdef") {
+    if (!ts_node_is_null(module_guard_) && ts_node_eq(ch, module_guard_)) {
+      TSNode cond = ts_node_child_by_field_name(ch, "condition", 9);
+      TSNode name = ts_node_child_by_field_name(ch, "name", 4);
+      TSNode alt = ts_node_child_by_field_name(ch, "alternative", 11);
+      uint32_t m = ts_node_named_child_count(ch);
+      for (uint32_t i = 0; i < m; ++i) {
+        TSNode child = ts_node_named_child(ch, i);
+        if (ts_node_eq(child, cond) || ts_node_eq(child, name) ||
+            ts_node_eq(child, alt))
+          continue;
+        collect_function_child(child, src, qual, out);
+      }
+      return;
+    }
+    collect_preproc_functions(ch, src, qual, out);
+    return;
+  }
+  if (ty == "template_declaration") {
+    uint32_t tn = ts_node_named_child_count(ch);
+    for (uint32_t ti = 0; ti < tn; ++ti) {
+      TSNode inner = ts_node_named_child(ch, ti);
+      string ity = t(inner);
+      if (ity == "function_definition") {
+        if (scanner_ == nullptr ||
+            !scanner_->is_ignored(inner, ts_node_start_point(ch).row))
+          out.emplace_back(build_function(inner, src, qual));
+      } else if (ity == "field_declaration_list") {
+        string q = qual;
+        if (ti > 0) {
+          TSNode prev = ts_node_named_child(ch, ti - 1);
+          if (!ts_node_is_null(prev) && t(prev) == "identifier") {
+            string cn = string(slice(src, prev));
+            if (!q.empty()) q += "::";
+            q += cn;
           }
-          collect_functions_in_scope(inner, src, q, out);
-        } else if (ity == "declaration" || ity == "class_specifier" ||
-                   ity == "struct_specifier" || ity == "namespace_definition" ||
-                   ity == "template_declaration") {
-          collect_functions_in_scope(inner, src, qual, out);
         }
+        collect_functions_in_scope(inner, src, q, out);
+      } else if (ity == "declaration" || ity == "class_specifier" ||
+                 ity == "struct_specifier" || ity == "namespace_definition" ||
+                 ity == "template_declaration" || ity == "preproc_if" ||
+                 ity == "preproc_ifdef") {
+        collect_function_child(inner, src, qual, out);
       }
-    } else if (ty == "class_specifier" || ty == "struct_specifier" ||
-               ty == "union_specifier") {
-      TSNode nm = ts_node_child_by_field_name(ch, "name", 4);
-      string q = qual;
-      if (!ts_node_is_null(nm)) {
-        string cn = string(slice(src, nm));
-        q = q.empty() ? cn : (qual + "::" + cn);
+    }
+    return;
+  }
+  if (ty == "class_specifier" || ty == "struct_specifier" ||
+      ty == "union_specifier") {
+    TSNode nm = ts_node_child_by_field_name(ch, "name", 4);
+    string q = qual;
+    if (!ts_node_is_null(nm)) {
+      string cn = string(slice(src, nm));
+      if (!q.empty()) q += "::";
+      q += cn;
+    }
+    TSNode body = ts_node_child_by_field_name(ch, "body", 4);
+    if (!ts_node_is_null(body)) collect_functions_in_scope(body, src, q, out);
+    return;
+  }
+  if (ty == "namespace_definition") {
+    TSNode nm = ts_node_child_by_field_name(ch, "name", 4);
+    string q = qual;
+    if (!ts_node_is_null(nm)) {
+      string nn = string(slice(src, nm));
+      if (!q.empty()) q += "::";
+      q += nn;
+    }
+    TSNode body = ts_node_child_by_field_name(ch, "body", 4);
+    if (!ts_node_is_null(body)) collect_functions_in_scope(body, src, q, out);
+    return;
+  }
+  collect_functions_in_scope(ch, src, qual, out);
+}
+
+void CLikeGSGBuilder::collect_preproc_functions(TSNode n, const string& src,
+                                                const string& qual,
+                                                std::vector<GSGNode>& out) {
+  struct Branch {
+    TSNode node;
+    GSGNodeKind kind;
+  };
+  std::vector<Branch> branches;
+  TSNode cur = n;
+  GSGNodeKind kind = GSGNodeKind::If;
+  while (!ts_node_is_null(cur)) {
+    branches.push_back(Branch{.node = cur, .kind = kind});
+    TSNode alt = ts_node_child_by_field_name(cur, "alternative", 11);
+    if (ts_node_is_null(alt)) break;
+    cur = alt;
+    kind = t(cur) == "preproc_else" ? GSGNodeKind::Else : GSGNodeKind::ElseIf;
+  }
+  for (size_t k = 0; k < branches.size(); ++k) {
+    TSNode branch = branches[k].node;
+    TSNode cond = ts_node_child_by_field_name(branch, "condition", 9);
+    TSNode name = ts_node_child_by_field_name(branch, "name", 4);
+    TSNode alt = ts_node_child_by_field_name(branch, "alternative", 11);
+    std::vector<GSGNode> fns;
+    uint32_t m = ts_node_named_child_count(branch);
+    for (uint32_t i = 0; i < m; ++i) {
+      TSNode ch = ts_node_named_child(branch, i);
+      if (ts_node_eq(ch, cond) || ts_node_eq(ch, name) || ts_node_eq(ch, alt))
+        continue;
+      collect_function_child(ch, src, qual, fns);
+    }
+    for (auto& fn : fns) {
+      std::vector<GSGNode> chain;
+      chain.reserve(branches.size());
+      for (size_t j = 0; j < branches.size(); ++j) {
+        GSGNode g;
+        g.kind = branches[j].kind;
+        g.loc = loc(branches[j].node);
+        TSNode branch_cond =
+          ts_node_child_by_field_name(branches[j].node, "condition", 9);
+        push_header(g, branch_cond, src);
+        if (j == k) {
+          for (auto& child : fn.children)
+            g.children.emplace_back(std::move(child));
+        }
+        chain.emplace_back(std::move(g));
       }
-      TSNode body = ts_node_child_by_field_name(ch, "body", 4);
-      if (!ts_node_is_null(body)) collect_functions_in_scope(body, src, q, out);
-    } else if (ty == "namespace_definition") {
-      TSNode nm = ts_node_child_by_field_name(ch, "name", 4);
-      string q = qual;
-      if (!ts_node_is_null(nm)) {
-        string nn = string(slice(src, nm));
-        q = q.empty() ? nn : (qual + "::" + nn);
-      }
-      TSNode body = ts_node_child_by_field_name(ch, "body", 4);
-      if (!ts_node_is_null(body)) collect_functions_in_scope(body, src, q, out);
-    } else {
-      collect_functions_in_scope(ch, src, qual, out);
+      fn.children = std::move(chain);
+      out.emplace_back(std::move(fn));
     }
   }
 }

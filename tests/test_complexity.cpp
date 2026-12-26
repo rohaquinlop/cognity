@@ -1327,7 +1327,7 @@ int f(int n) { return n; }
 int f(double x) { return f(1); }
 #endif
 )src",
-     Language::C, 1},
+     Language::C, 5},
     {R"src(int f(int f) { return f(1); }
 )src",
      Language::C, 0},
@@ -1512,7 +1512,21 @@ static std::vector<RuleCase> rule_cases() {
        {"r_seh_except", 3},
        {"r_seh_finally", 2},
        {"r_seh_leave", 2},
+       {"r_preproc_if_function", 3},
+       {"r_preproc_ifdef_function", 3},
+       {"r_preproc_nested_function", 6},
+       {"r_preproc_branch_a", 6},
+       {"r_preproc_branch_b", 6},
+       {"r_preproc_branch_else", 6},
+       {"r_preproc_if_with_else", 4},
      })},
+    {.path = "tests/src/c/test_preproc_guard_rules.c",
+     .lang = Language::C,
+     .functions =
+       {
+         {"r_guarded_function", 1},
+         {"r_guarded_inner_function", 3},
+       }},
     {.path = "tests/src/cpp/test_rules.cpp",
      .lang = Language::Cpp,
      .functions = with({
@@ -1531,7 +1545,21 @@ static std::vector<RuleCase> rule_cases() {
        {"r_seh_except", 3},
        {"r_seh_finally", 2},
        {"r_seh_leave", 2},
+       {"r_preproc_if_function", 3},
+       {"r_preproc_ifdef_function", 3},
+       {"r_preproc_nested_function", 6},
+       {"r_preproc_branch_a", 6},
+       {"r_preproc_branch_b", 6},
+       {"r_preproc_branch_else", 6},
+       {"r_preproc_if_with_else", 4},
      })},
+    {.path = "tests/src/cpp/test_preproc_guard_rules.cpp",
+     .lang = Language::Cpp,
+     .functions =
+       {
+         {"r_guarded_function", 1},
+         {"r_guarded_inner_function", 3},
+       }},
   };
 }
 
@@ -1579,8 +1607,8 @@ static std::vector<ModuleCase> module_cases() {
      .lang = Language::Cpp,
      .plain_module = 6,
      .script_module = 8,
-     .plain_total = 7,
-     .script_total = 9,
+     .plain_total = 9,
+     .script_total = 11,
      .script_lines = {{1, 1}, {2, 2}, {11, 1}, {13, 2}, {14, 2}}},
     {.path = "tests/src/c/test_include_guard.c",
      .lang = Language::C,
