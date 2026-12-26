@@ -196,3 +196,35 @@ struct P {
     return 0;
   }
 };
+
+void r_seh_except(int a) {
+  __try {
+    a = 1;
+  } __except (1) {
+    if (a) {
+      a = 2;
+    }
+  }
+}
+
+void r_seh_finally(int a) {
+  __try {
+    if (a) {
+      a = 1;
+    }
+  } __finally {
+    if (a) {
+      a = 2;
+    }
+  }
+}
+
+void r_seh_leave(int a) {
+  __try {
+    if (a) {
+      __leave;
+    }
+  } __finally {
+    a = 0;
+  }
+}

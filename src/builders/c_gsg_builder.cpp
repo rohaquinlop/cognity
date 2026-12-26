@@ -588,11 +588,11 @@ CLikeGSGBuilder::CLikeGSGBuilder(bool cpp)
           .switch_types = {"switch_statement"},
           .switch_header_field = "condition",
           .case_types = {"case_statement", "default_statement"},
-          .try_types = {"try_statement"},
-          .catch_types = {"catch_clause"},
-          .finally_types = {},
+          .try_types = {"try_statement", "seh_try_statement"},
+          .catch_types = {"catch_clause", "seh_except_clause"},
+          .finally_types = {"seh_finally_clause"},
           .ternary_types = {"conditional_expression"},
-          .jumps = {{"goto_statement", ""}}}),
+          .jumps = {{"goto_statement", ""}, {"seh_leave_statement", ""}}}),
       cpp_(cpp) {}
 
 bool CLikeGSGBuilder::collect_function_like(TSNode n, const string& src,
