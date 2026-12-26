@@ -55,21 +55,29 @@ int main(int argc, char** argv) {
   }
 
   std::vector<report::Row> all_rows;
+  bool had_failure = false;
 
   for (std::string& path : files) {
     Language lang = language_from_path(path);
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr) continue;
     ts_parser_set_language(parser, info->grammar(path));
+    std::vector<FunctionComplexity> functions_complexity;
     try {
       source_code = load_file_content(path);
     } catch (const std::runtime_error& e) {
       cli_helpers::print_error(e.what());
-      return 1;
+      had_failure = true;
+      continue;
     }
-
-    std::vector<FunctionComplexity> functions_complexity =
-      functions_complexity_file(source_code, parser, lang);
+    try {
+      functions_complexity =
+        functions_complexity_file(source_code, parser, lang);
+    } catch (const std::runtime_error& e) {
+      cli_helpers::print_error("Failed to process " + path + ": " + e.what());
+      had_failure = true;
+      continue;
+    }
     report::sort_functions(functions_complexity, cli_args.sort);
 
     for (const auto& fn : functions_complexity) {
@@ -86,24 +94,26 @@ int main(int argc, char** argv) {
     return a.fn.row < b.fn.row;
   };
 
+  const int exit_code = had_failure ? 1 : (any_exceeds ? 2 : 0);
+
   // Quiet mode suppresses all normal output (table/JSON/CSV). Exit code only.
   if (cli_args.quiet) {
     ts_parser_delete(parser);
-    return any_exceeds ? 2 : 0;
+    return exit_code;
   }
 
   if (cli_args.output_json) {
     report::print_json(all_rows, cli_args.sort, cli_args.max_complexity_allowed,
                        cli_args.ignore_complexity, cli_args.detail);
     ts_parser_delete(parser);
-    return any_exceeds ? 2 : 0;
+    return exit_code;
   }
 
   if (cli_args.output_csv) {
     report::print_csv(all_rows, cli_args.sort, cli_args.max_complexity_allowed,
                       cli_args.ignore_complexity, cli_args.detail);
     ts_parser_delete(parser);
-    return any_exceeds ? 2 : 0;
+    return exit_code;
   }
 
   report::print_table(all_rows, cli_args.sort, cli_args.max_function_width,
@@ -113,5 +123,5 @@ int main(int argc, char** argv) {
 
   ts_parser_delete(parser);
 
-  return any_exceeds ? 2 : 0;
+  return exit_code;
 }

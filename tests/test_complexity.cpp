@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -1991,6 +1992,599 @@ int main() {
     auto found = recursive_defs_from_graph({0, 1}, self);
     if (found.size() != 1 || found[0].call.row != 4) {
       std::cerr << "Recursion: self call not reported on its first call row\n";
+      ok = false;
+    }
+  }
+
+  {
+    auto rejects = [&](const std::string& code, Language lang,
+                       const char* label) {
+      try {
+        (void)analyze_source(code, lang);
+        std::cerr << "Parse/encoding case was accepted: " << label << "\n";
+        ok = false;
+      } catch (const std::runtime_error&) {
+        return;
+      }
+    };
+    rejects("def f(:\n    pass\n", Language::Python, "python syntax error");
+    rejects("function f( {\n", Language::JavaScript, "javascript syntax error");
+    rejects("const x = ;\n", Language::TypeScript, "typescript syntax error");
+    rejects("int f( {\n", Language::C, "c syntax error");
+    rejects("int f( {\n", Language::Cpp, "cpp syntax error");
+    rejects("int f() { return 1 }\n", Language::C, "c missing node");
+    std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
+    latin.push_back(static_cast<char>(0xE9));
+    latin += "():\n    if a:\n        return 1\n";
+    auto latin_fns = analyze_source(latin, Language::Python);
+    if (latin_fns.size() != 1 || latin_fns[0].name != "caf\xC3\xA9" ||
+        latin_fns[0].complexity != 1) {
+      std::cerr << "Python latin-1 cookie decoding failed\n";
+      ok = false;
+    }
+
+    const std::string bom =
+      "\xEF\xBB\xBF"
+      "def bom():\n    if a:\n        return 1\n";
+    auto bom_fns = analyze_source(bom, Language::Python);
+    if (bom_fns.size() != 1 || bom_fns[0].name != "bom" ||
+        bom_fns[0].complexity != 1) {
+      std::cerr << "Python UTF-8 BOM decoding failed\n";
+      ok = false;
+    }
+
+    std::string invalid_utf8 = "def f():\n    x = \"";
+    invalid_utf8.push_back(static_cast<char>(0xFF));
+    invalid_utf8 += "\"\n";
+    rejects(invalid_utf8, Language::Python, "python invalid UTF-8");
+    rejects(invalid_utf8, Language::JavaScript, "javascript invalid UTF-8");
+    rejects("# coding: utf-7\nx = 1\n", Language::Python, "utf-7 cookie");
+    rejects("# coding: cp125-bogus\nx = 1\n", Language::Python,
+            "unknown cp125 family codec");
+    rejects("# coding: latin_bogus\nx = 1\n", Language::Python,
+            "unknown latin family codec");
+    rejects("# coding: cp125999\nx = 1\n", Language::Python,
+            "out of range cp125 codec");
+    rejects("# coding: windows_12599\nx = 1\n", Language::Python,
+            "out of range windows_125 codec");
+    rejects("# coding: iso8859_99\nx = 1\n", Language::Python,
+            "out of range iso8859 codec");
+    rejects("# coding: latin999\nx = 1\n", Language::Python,
+            "out of range latin codec");
+    rejects("# coding: cp1252_1987\nx = 1\n", Language::Python,
+            "bogus cp125 year suffix");
+    rejects("# coding: latin_2_1987\nx = 1\n", Language::Python,
+            "bogus latin year suffix");
+    rejects("# coding: iso_8859_2_9999\nx = 1\n", Language::Python,
+            "bogus iso year suffix");
+    rejects("# coding: utf.8\nx = 1\n", Language::Python,
+            "dotted utf canonical name");
+    rejects("# coding: latin.1\nx = 1\n", Language::Python,
+            "dotted latin canonical name");
+    rejects("# coding: utf.8.sig\nx = 1\n", Language::Python,
+            "dotted utf sig canonical name");
+    rejects("# coding: shift.jis\nx = 1\n", Language::Python,
+            "dotted shift_jis canonical name");
+    rejects("# coding: iso--latin--1\nx = 1\n", Language::Python,
+            "double punctuation latin cookie");
+    rejects("# coding: utf--8-foo\nx = 1\n", Language::Python,
+            "double punctuation utf cookie");
+    rejects("# coding: latin--1-bogus\nx = 1\n", Language::Python,
+            "double punctuation latin prefix cookie");
+    std::string cp1252_bad = "# coding: cp1252\nx = '";
+    cp1252_bad.push_back(static_cast<char>(0x93));
+    cp1252_bad += "'\n";
+    rejects(cp1252_bad, Language::Python, "cp1252 non-ASCII byte");
+    rejects(
+      "\xEF\xBB\xBF"
+      "# coding: latin-1\nx = 1\n",
+      Language::Python, "BOM with latin-1 cookie");
+    try {
+      auto ascii_fns = analyze_source(
+        "# coding: cp1252\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (ascii_fns.size() != 1 || ascii_fns[0].complexity != 1) {
+        std::cerr << "ASCII-compatible cookie failed for ASCII source\n";
+        ok = false;
+      }
+      std::string second_line_src =
+        "#!/usr/bin/env python\n# coding: latin-1\ndef caf";
+      second_line_src.push_back(static_cast<char>(0xE9));
+      second_line_src += "():\n    if a:\n        return 1\n";
+      auto second_line_fns = analyze_source(second_line_src, Language::Python);
+      if (second_line_fns.size() != 1 ||
+          second_line_fns[0].name != "caf\xC3\xA9" ||
+          second_line_fns[0].complexity != 1) {
+        std::cerr << "Second-line coding cookie failed\n";
+        ok = false;
+      }
+      const std::vector<std::string> latin_aliases = {"iso8859", "csisolatin1",
+                                                      "ibm819", "iso_ir_100"};
+      for (const auto& alias : latin_aliases) {
+        std::string src = "# coding: " + alias + "\ndef caf";
+        src.push_back(static_cast<char>(0xE9));
+        src += "():\n    if a:\n        return 1\n";
+        auto latin_alias_fns = analyze_source(src, Language::Python);
+        if (latin_alias_fns.size() != 1 ||
+            latin_alias_fns[0].name != "caf\xC3\xA9" ||
+            latin_alias_fns[0].complexity != 1) {
+          std::cerr << "Valid latin alias was rejected: " << alias << "\n";
+          ok = false;
+        }
+      }
+      auto iso_alias_fns = analyze_source(
+        "# coding: iso_8859_2_1987\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (iso_alias_fns.size() != 1 || iso_alias_fns[0].complexity != 1) {
+        std::cerr << "Valid iso alias was rejected\n";
+        ok = false;
+      }
+      auto utf8_unix_fns = analyze_source(
+        "# coding: utf-8-unix\ndef f():\n    if a:\n        return 1\n",
+        Language::Python);
+      if (utf8_unix_fns.size() != 1 || utf8_unix_fns[0].complexity != 1) {
+        std::cerr << "utf-8-unix coding cookie was rejected\n";
+        ok = false;
+      }
+      std::string iso_latin_src = "# coding: iso-latin-1\ndef caf";
+      iso_latin_src.push_back(static_cast<char>(0xE9));
+      iso_latin_src += "():\n    if a:\n        return 1\n";
+      auto iso_latin_fns = analyze_source(iso_latin_src, Language::Python);
+      if (iso_latin_fns.size() != 1 || iso_latin_fns[0].name != "caf\xC3\xA9" ||
+          iso_latin_fns[0].complexity != 1) {
+        std::cerr << "iso-latin-1 coding cookie was rejected\n";
+        ok = false;
+      }
+      const std::vector<std::string> codec_aliases = {
+        "utf8_ucs2",  "utf--8",           "iso.8859.1",    "cp437",
+        "ibm437",     "cspc8codepage437", "cp850",         "ibm850",
+        "cp866",      "shift_jis_2004",   "shiftjis2004",  "sjis_2004",
+        "s_jis_2004", "shift_jisx0213",   "shiftjisx0213", "sjisx0213",
+        "s_jisx0213"};
+      for (const auto& alias : codec_aliases) {
+        std::string src = "# coding: " + alias + "\n";
+        if (alias == "iso.8859.1") {
+          src += "def caf";
+          src.push_back(static_cast<char>(0xE9));
+          src += "():\n    if a:\n        return 1\n";
+        } else {
+          src += "def f():\n    if a:\n        return 1\n";
+        }
+        auto alias_fns = analyze_source(src, Language::Python);
+        if (alias_fns.size() != 1 || alias_fns[0].complexity != 1) {
+          std::cerr << "Valid codec alias was rejected: " << alias << "\n";
+          ok = false;
+        }
+      }
+      auto nonascii_cookie_fns = analyze_source(
+        "# caf\xC3\xA9 coding: latin-1\ndef caf\xC3\xA9():\n"
+        "    if a:\n        return 1\n",
+        Language::Python);
+      if (nonascii_cookie_fns.size() != 1 ||
+          nonascii_cookie_fns[0].name != "caf\xC3\xA9" ||
+          nonascii_cookie_fns[0].complexity != 1) {
+        std::cerr << "Non-ASCII cookie line was honored\n";
+        ok = false;
+      }
+    } catch (const std::runtime_error&) {
+      std::cerr << "Valid encoding case was rejected\n";
+      ok = false;
+    }
+
+    auto parses = [&](const std::string& code, Language lang,
+                      const char* label) {
+      try {
+        (void)analyze_source(code, lang);
+      } catch (const std::runtime_error&) {
+        std::cerr << "Valid syntax was rejected: " << label << "\n";
+        ok = false;
+      }
+    };
+    parses(
+      "def f(x):\n    try:\n        pass\n    except* ValueError:\n"
+      "        pass\n",
+      Language::Python, "except*");
+    auto except_star_score_fns = analyze_source(
+      "def f(x):\n    try:\n        pass\n    except* ValueError:\n"
+      "        pass\n",
+      Language::Python);
+    if (except_star_score_fns.size() != 1 ||
+        except_star_score_fns[0].complexity != 1) {
+      std::cerr << "except* source scored wrong\n";
+      ok = false;
+    }
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except* ValueError, TypeError:\n        pass\n",
+      Language::Python, "PEP 758 except* list");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except ValueError, TypeError, OSError:\n        pass\n",
+      Language::Python, "PEP 758 except list");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except *ValueError:\n        pass\n",
+      Language::Python, "spaced except star");
+    parses(
+      "def f(x):\n    try:\n        pass\n"
+      "    except *ValueError, TypeError:\n        pass\n",
+      Language::Python, "spaced except star list");
+    const auto p758_unparenthesized =
+      total(analyze_source("def f():\n    try:\n        pass\n"
+                           "    except A and B, C and D:\n        pass\n",
+                           Language::Python));
+    const auto p758_parenthesized =
+      total(analyze_source("def f():\n    try:\n        pass\n"
+                           "    except (A and B, C and D):\n        pass\n",
+                           Language::Python));
+    if (p758_unparenthesized != p758_parenthesized ||
+        p758_unparenthesized != 3) {
+      std::cerr << "PEP 758 list score parity failed\n";
+      ok = false;
+    }
+    auto type_default_fns = analyze_source(
+      "def f[T = int]():\n    if T:\n        return 1\n", Language::Python);
+    if (type_default_fns.size() != 1 || type_default_fns[0].complexity != 1) {
+      std::cerr << "PEP 696 type parameter default scored wrong\n";
+      ok = false;
+    }
+    parses("class C[T = int]:\n    pass\n", Language::Python,
+           "PEP 696 class type parameter default");
+    parses("def f[T = \"\\\\\"]():\n    pass\n", Language::Python,
+           "PEP 696 escaped backslash default");
+    parses("def f[T = int,  # [\n]():\n    pass\n", Language::Python,
+           "PEP 696 comment bracket in type params");
+    parses("def f \\\n[T = int]():\n    pass\n", Language::Python,
+           "PEP 696 continuation type default");
+    parses("async def f[T = int]():\n    pass\n", Language::Python,
+           "PEP 696 async def type default");
+    parses("def f[T: A == B]():\n    pass\n", Language::Python,
+           "PEP 696 comparison in bound");
+    parses("def f[T: A != B]():\n    pass\n", Language::Python,
+           "PEP 696 not-equal comparison in bound");
+    parses("def f[T: A <= B]():\n    pass\n", Language::Python,
+           "PEP 696 less-equal comparison in bound");
+    parses("def f[T: A >= B]():\n    pass\n", Language::Python,
+           "PEP 696 greater-equal comparison in bound");
+    parses("def f[*Ts = *tuple[int, ...]]():\n    pass\n", Language::Python,
+           "PEP 696 starred type parameter default");
+    parses("def f[**P = [int, str]]():\n    pass\n", Language::Python,
+           "PEP 696 param spec default");
+    parses("def f[T = lambda x=1, y=(a and b): x]():\n    pass\n",
+           Language::Python, "PEP 696 lambda default");
+    parses("def f[T = lambda x, y=1: x]():\n    pass\n", Language::Python,
+           "PEP 696 lambda comma default");
+    parses("def f[T: A = B]():\n    pass\n", Language::Python,
+           "PEP 696 bound and default");
+    parses("def f[T: A = lambda x, y=1: x]():\n    pass\n", Language::Python,
+           "PEP 696 bound and lambda default");
+    rejects("def f[T: A = *int]():\n    pass\n", Language::Python,
+            "bound starred type parameter default");
+    rejects("def f[T = *int]():\n    pass\n", Language::Python,
+            "starred default on type parameter");
+    rejects("def f[**P = *int]():\n    pass\n", Language::Python,
+            "starred default on param spec");
+    rejects("def f[T = x := int]():\n    pass\n", Language::Python,
+            "walrus type parameter default");
+    rejects("def f[T = (yield x)]():\n    pass\n", Language::Python,
+            "yield type parameter default");
+    rejects("def f[*Ts = **int]():\n    pass\n", Language::Python,
+            "double star type parameter default");
+    auto type_param_bool_fns =
+      analyze_source("def f[T = a and b]():\n    pass\n", Language::Python);
+    auto type_param_bound_fns =
+      analyze_source("def f[T: a and b]():\n    pass\n", Language::Python);
+    if (type_param_bool_fns.size() != 1 ||
+        type_param_bool_fns[0].complexity != 0 ||
+        type_param_bound_fns.size() != 1 ||
+        type_param_bound_fns[0].complexity != 0) {
+      std::cerr << "Type parameter expression scored wrong\n";
+      ok = false;
+    }
+    auto attribute_type_fns = analyze_source(
+      "def f(item, types):\n"
+      "    if item.type in [t for t in types if t != \"none\"]:\n"
+      "        return 1\n",
+      Language::Python);
+    if (attribute_type_fns.size() != 1 ||
+        attribute_type_fns[0].complexity != 1) {
+      std::cerr << "Attribute type expression was corrupted\n";
+      ok = false;
+    }
+    auto soft_type_fns = analyze_source(
+      "def f(a, b):\n    x = type is [a == b]\n"
+      "    if x:\n        return 1\n",
+      Language::Python);
+    if (soft_type_fns.size() != 1 || soft_type_fns[0].complexity != 1) {
+      std::cerr << "Soft type expression was corrupted\n";
+      ok = false;
+    }
+    const std::string c_bom =
+      "\xEF\xBB\xBF"
+      "int f(int x) { if (x) return 1; return 0; }\n";
+    if (total(analyze_source(c_bom, Language::C)) != 1 ||
+        total(analyze_source(c_bom, Language::Cpp)) != 1) {
+      std::cerr << "BOM-prefixed C/C++ source was rejected\n";
+      ok = false;
+    }
+    auto lazy_fns = analyze_source(
+      "lazy import json\nlazy from os import path\n"
+      "def f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (lazy_fns.size() != 1 || lazy_fns[0].name != "f" ||
+        lazy_fns[0].complexity != 1 || lazy_fns[0].row != 2 ||
+        row_cost(lazy_fns, 3) != 1) {
+      std::cerr << "Lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto bom_lazy_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (bom_lazy_fns.size() != 1 || bom_lazy_fns[0].name != "f" ||
+        bom_lazy_fns[0].complexity != 1 || bom_lazy_fns[0].row != 1) {
+      std::cerr << "BOM lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto inline_lazy_fns = analyze_source(
+      "if x: lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (inline_lazy_fns.size() != 1 || inline_lazy_fns[0].complexity != 1) {
+      std::cerr << "Inline lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto tstring_fns = analyze_source(
+      "def f(x):\n    s = t\"{x if a else b}\"\n"
+      "    if x:\n        return 1\n",
+      Language::Python);
+    if (tstring_fns.size() != 1 || tstring_fns[0].complexity != 2) {
+      std::cerr << "Template string source scored wrong\n";
+      ok = false;
+    }
+    auto nested_tstring_fns = analyze_source(
+      "def f(x):\n    s = f\"{t'x'}\"\n"
+      "    if x:\n        return 1\n",
+      Language::Python);
+    if (nested_tstring_fns.size() != 1 ||
+        nested_tstring_fns[0].complexity != 1) {
+      std::cerr << "Nested template string source scored wrong\n";
+      ok = false;
+    }
+    auto bom_tstring_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "t\"x\"\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (bom_tstring_fns.size() != 1 || bom_tstring_fns[0].complexity != 1) {
+      std::cerr << "BOM template string source scored wrong\n";
+      ok = false;
+    }
+    auto bom_nested_tstring_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "f\"{t'x'}\"\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (bom_nested_tstring_fns.size() != 1 ||
+        bom_nested_tstring_fns[0].complexity != 1) {
+      std::cerr << "BOM nested template string source scored wrong\n";
+      ok = false;
+    }
+    auto bom_fstring_unpack_fns = analyze_source(
+      "\xEF\xBB\xBF"
+      "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
+      Language::Python);
+    if (bom_fstring_unpack_fns.size() != 1 ||
+        bom_fstring_unpack_fns[0].complexity != 1) {
+      std::cerr << "BOM f-string comprehension source scored wrong\n";
+      ok = false;
+    }
+    auto backslash_lazy_fns = analyze_source(
+      "lazy \\\nimport os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (backslash_lazy_fns.size() != 1 ||
+        backslash_lazy_fns[0].complexity != 1 ||
+        backslash_lazy_fns[0].row != 2) {
+      std::cerr << "Backslash lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto tight_backslash_lazy_fns = analyze_source(
+      "lazy\\\nimport os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (tight_backslash_lazy_fns.size() != 1 ||
+        tight_backslash_lazy_fns[0].complexity != 1 ||
+        tight_backslash_lazy_fns[0].row != 2) {
+      std::cerr << "Tight backslash lazy import scored wrong\n";
+      ok = false;
+    }
+    auto continuation_splat_fns = analyze_source(
+      "def f(xss):\n    if xss:\n        return [\\\n"
+      "*xs for xs in xss]\n",
+      Language::Python);
+    if (continuation_splat_fns.size() != 1 ||
+        continuation_splat_fns[0].complexity != 1) {
+      std::cerr << "Backslash continuation splat scored wrong\n";
+      ok = false;
+    }
+    auto repeated_lazy_fns = analyze_source(
+      "lazy \\\n\\\nimport os\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (repeated_lazy_fns.size() != 1 || repeated_lazy_fns[0].complexity != 1 ||
+        repeated_lazy_fns[0].row != 3) {
+      std::cerr << "Repeated continuation lazy import scored wrong\n";
+      ok = false;
+    }
+    auto crlf_lazy_fns = analyze_source(
+      "s = \"a\\\r\n[lazy import os]\"\r\nlazy import os\r\n"
+      "def f(x):\r\n    if x:\r\n        return 1\r\n",
+      Language::Python);
+    if (crlf_lazy_fns.size() != 1 || crlf_lazy_fns[0].complexity != 1 ||
+        crlf_lazy_fns[0].row != 3 || row_cost(crlf_lazy_fns, 4) != 1) {
+      std::cerr << "CRLF lazy import source scored wrong\n";
+      ok = false;
+    }
+    auto format_spec_splat_fns = analyze_source(
+      "def f(xss):\n    if xss:\n"
+      "        return f\"{[*xs for xs in xss]:#x}\"\n",
+      Language::Python);
+    if (format_spec_splat_fns.size() != 1 ||
+        format_spec_splat_fns[0].complexity != 1) {
+      std::cerr << "Format spec splat comprehension scored wrong\n";
+      ok = false;
+    }
+    auto nested_format_splat_fns = analyze_source(
+      "def f(xss, width):\n    if xss:\n"
+      "        return f\"{[*xs for xs in xss]:{width}}\"\n",
+      Language::Python);
+    if (nested_format_splat_fns.size() != 1 ||
+        nested_format_splat_fns[0].complexity != 1) {
+      std::cerr << "Nested format spec splat comprehension scored wrong\n";
+      ok = false;
+    }
+    auto non_simple_fstring_splat_fns = analyze_source(
+      R"py(def f(xss):
+    if xss:
+        return f"{[*"p" + xs for xs in xss]}"
+)py",
+      Language::Python);
+    if (non_simple_fstring_splat_fns.size() != 1 ||
+        non_simple_fstring_splat_fns[0].complexity != 1) {
+      std::cerr << "Non-simple f-string splat scored wrong\n";
+      ok = false;
+    }
+    auto non_simple_tstring_splat_fns = analyze_source(
+      R"py(def f(xss):
+    if xss:
+        return t"{[*"p" + xs for xs in xss]}"
+)py",
+      Language::Python);
+    if (non_simple_tstring_splat_fns.size() != 1 ||
+        non_simple_tstring_splat_fns[0].complexity != 1) {
+      std::cerr << "Non-simple t-string splat scored wrong\n";
+      ok = false;
+    }
+    auto slice_comment_fns = analyze_source(
+      "def f(d):\n    s = f\"\"\"{(\n"
+      "        d[1:2]  # }\n        + len(t'x')\n"
+      "    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (slice_comment_fns.size() != 1 || slice_comment_fns[0].complexity != 1) {
+      std::cerr << "Slice comment f-string scored wrong\n";
+      ok = false;
+    }
+    auto lambda_comment_fns = analyze_source(
+      "def f(d):\n    s = f\"\"\"{(\n"
+      "        (lambda x: x)(1)  # }\n        + d[1:2]\n"
+      "    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (lambda_comment_fns.size() != 1 ||
+        lambda_comment_fns[0].complexity != 1) {
+      std::cerr << "Lambda comment f-string scored wrong\n";
+      ok = false;
+    }
+    auto walrus_comment_fns = analyze_source(
+      "def f(d):\n    s = f\"\"\"{(\n"
+      "        (x := 1)  # }\n        + d[1:2]\n"
+      "    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (walrus_comment_fns.size() != 1 ||
+        walrus_comment_fns[0].complexity != 1) {
+      std::cerr << "Walrus comment f-string scored wrong\n";
+      ok = false;
+    }
+    auto backslash_brace_splat_fns = analyze_source(
+      "def f(xss):\n    if xss:\n"
+      "        return f\"\\{[*xs for xs in xss]}\"\n",
+      Language::Python);
+    if (backslash_brace_splat_fns.size() != 1 ||
+        backslash_brace_splat_fns[0].complexity != 1) {
+      std::cerr << "Backslash-brace splat f-string scored wrong\n";
+      ok = false;
+    }
+    auto backslash_brace_tstring_fns = analyze_source(
+      "def f():\n    s = f\"\\{t'x'}\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (backslash_brace_tstring_fns.size() != 1 ||
+        backslash_brace_tstring_fns[0].complexity != 1) {
+      std::cerr << "Backslash-brace template f-string scored wrong\n";
+      ok = false;
+    }
+    auto quote_reuse_fns = analyze_source(
+      "def f(d):\n    s = f\"{d[\"except\"]}\"\n"
+      "    x = a and b, c and d\n    if s:\n        return x\n",
+      Language::Python);
+    if (quote_reuse_fns.size() != 1 || quote_reuse_fns[0].complexity != 3) {
+      std::cerr << "f-string quote reuse source scored wrong\n";
+      ok = false;
+    }
+    auto call_gen_splat_fns = analyze_source(
+      "def f(y):\n    return g(*x for x in y)\n", Language::Python);
+    if (call_gen_splat_fns.size() != 1 ||
+        call_gen_splat_fns[0].complexity != 0) {
+      std::cerr << "Call generator splat source scored wrong\n";
+      ok = false;
+    }
+    auto commented_fstring_fns = analyze_source(
+      "def f(xss):\n    s = f\"\"\"{(\n        # }\n"
+      "        [*xs for xs in xss]\n    )}\"\"\"\n"
+      "    if xss:\n        return 1\n",
+      Language::Python);
+    if (commented_fstring_fns.size() != 1 ||
+        commented_fstring_fns[0].complexity != 1) {
+      std::cerr << "Commented f-string comprehension scored wrong\n";
+      ok = false;
+    }
+    auto commented_tstring_fns = analyze_source(
+      "def f():\n    s = f\"\"\"{(\n        # }\n"
+      "        t'x'\n    )}\"\"\"\n    if s:\n        return 1\n",
+      Language::Python);
+    if (commented_tstring_fns.size() != 1 ||
+        commented_tstring_fns[0].complexity != 1) {
+      std::cerr << "Commented nested template string scored wrong\n";
+      ok = false;
+    }
+    auto lazy_name = analyze_source(
+      "def f(xs):\n    lazy = 1\n    if lazy:\n        return xs\n",
+      Language::Python);
+    if (lazy_name.size() != 1 || lazy_name[0].complexity != 1) {
+      std::cerr << "Lazy identifier source scored wrong\n";
+      ok = false;
+    }
+    const std::vector<std::pair<std::string, std::string>> unpacked = {
+      {"[*xs for xs in xss]", "[xs for xs in xss]"},
+      {"[*\"p\" + xs for xs in xss if xs and xss]",
+       "[\"p\" + xs for xs in xss if xs and xss]"},
+      {"{*xs for xs in xss}", "{xs for xs in xss}"},
+      {"{**xs for xs in xss}", "{xs for xs in xss}"},
+      {"(*xs for xs in xss)", "(xs for xs in xss)"},
+      {"(*(\"p\", xs) for xs in xss)", "((\"p\", xs) for xs in xss)"},
+    };
+    for (const auto& [u, plain] : unpacked) {
+      auto wrap = [](const std::string& expr) {
+        return "def f(xss):\n    if xss:\n        return " + expr + "\n";
+      };
+      try {
+        auto a = total(analyze_source(wrap(u), Language::Python));
+        auto b = total(analyze_source(wrap(plain), Language::Python));
+        if (a != b) {
+          std::cerr << "Unpacking comprehension mismatch for " << u << "\n";
+          ok = false;
+        }
+      } catch (const std::runtime_error&) {
+        std::cerr << "Unpacking comprehension rejected: " << u << "\n";
+        ok = false;
+      }
+    }
+    try {
+      auto wrapped = total(analyze_source(
+        "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
+        Language::Python));
+      auto plain = total(analyze_source(
+        "def f(xss):\n    if xss:\n        return f\"{[xs for xs in xss]}\"\n",
+        Language::Python));
+      if (wrapped != plain) {
+        std::cerr << "Unpacking comprehension in f-string mismatch\n";
+        ok = false;
+      }
+    } catch (const std::runtime_error&) {
+      std::cerr << "Unpacking comprehension in f-string rejected\n";
       ok = false;
     }
   }
