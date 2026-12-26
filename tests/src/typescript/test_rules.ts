@@ -413,3 +413,108 @@ if (globalThis) {
     }
   }
 }
+
+function r_assignment_outer(): unknown {
+  var foo: number;
+  r_ns.myFun = function (x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  };
+}
+
+function r_non_declarative_outer(x: number): unknown {
+  var foo: number;
+  if (x) {
+    return 0;
+  }
+  r_ns.myFun = function (y: number): unknown {
+    if (y) {
+      return 1;
+    }
+  };
+}
+
+function r_declarative_inner(): unknown {
+  var foo: number;
+  function inner(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+}
+
+function r_return_outer(): unknown {
+  var foo: number;
+  function inner(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+  return inner;
+}
+
+const r_declarative_arrow = (): unknown => {
+  var foo: number;
+  function inner(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+};
+
+const r_declarative_expr = function (): unknown {
+  var foo: number;
+  function inner(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+};
+
+class RDeclMethod {
+  m(): unknown {
+    var foo: number;
+    function inner(x: number): unknown {
+      if (x) {
+        return 1;
+      }
+    }
+  }
+}
+
+function r_declarative_ts_decls(): unknown {
+  var foo: number;
+  interface I {
+    a: number;
+  }
+  type T = number;
+  function inner(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+}
+
+function r_declarative_class(): unknown {
+  class C {
+    m(x: number): unknown {
+      if (x) {
+        return 1;
+      }
+    }
+  }
+}
+
+function r_declarative_siblings(): unknown {
+  function one(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+  function two(y: number): unknown {
+    if (y) {
+      return 2;
+    }
+  }
+}

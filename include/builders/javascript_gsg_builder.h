@@ -35,6 +35,7 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
                          const std::string& qual, std::vector<GSGNode>& funcs);
   GSGNode build_function(TSNode n, const std::string& src);
   GSGNode build_function_expr(TSNode n, const std::string& src);
+  [[nodiscard]] bool is_declarative_function(TSNode n) const;
   void collect_defaults(TSNode params, const std::string& src, GSGNode& into);
   void collect_decorators(TSNode n, const std::string& src, GSGNode& into);
   void collect_function_header(TSNode n, const std::string& src,
@@ -49,6 +50,7 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
   const IgnoreScanner* scanner_{nullptr};
   bool module_mode_{false};
   bool module_check_script_{false};
+  bool flatten_nested_functions_{false};
 };
 
 #endif

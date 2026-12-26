@@ -38,6 +38,27 @@ static bool js_is_function_expr(TSNode n) {
          ty == "generator_function";
 }
 
+static bool js_is_class(TSNode n) {
+  if (ts_node_is_null(n)) return false;
+  string ty = t(n);
+  return ty == "class_declaration" || ty == "abstract_class_declaration" ||
+         ty == "class";
+}
+
+static bool js_is_function_declaration(const string& ty) {
+  return ty == "function_declaration" || ty == "generator_function_declaration";
+}
+
+static bool js_is_declaration_statement(const string& ty) {
+  return ty == "variable_declaration" || ty == "lexical_declaration" ||
+         ty == "function_declaration" ||
+         ty == "generator_function_declaration" || ty == "class_declaration" ||
+         ty == "abstract_class_declaration" || ty == "interface_declaration" ||
+         ty == "type_alias_declaration" || ty == "enum_declaration" ||
+         ty == "ambient_declaration" || ty == "function_signature" ||
+         ty == "import_alias" || ty == "internal_module" || ty == "module";
+}
+
 static bool js_is_named_function_value(TSNode n) {
   TSNode cur = n;
   while (true) {
@@ -58,12 +79,30 @@ GSGNode JavaScriptGSGBuilder::build_function_expr(TSNode n, const string& src) {
   GSGNode fn;
   fn.kind = GSGNodeKind::Function;
   fn.loc = loc(n);
+  const bool saved = flatten_nested_functions_;
+  flatten_nested_functions_ = false;
   TSNode body = ts_node_child_by_field_name(n, "body", 4);
   if (!ts_node_is_null(body) && t(body) == "statement_block")
     build_block_children(body, src, fn.children);
   else
     push_expr(fn.children, n, body, src);
+  flatten_nested_functions_ = saved;
   return fn;
+}
+
+bool JavaScriptGSGBuilder::is_declarative_function(TSNode n) const {
+  if (ts_node_is_null(n) || !js_is_function_declaration(t(n))) return false;
+  TSNode body = ts_node_child_by_field_name(n, "body", 4);
+  if (ts_node_is_null(body) || t(body) != "statement_block") return false;
+  uint32_t m = ts_node_named_child_count(body);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode s = ts_node_named_child(body, i);
+    string ty = t(s);
+    if (ty == "comment" || ty == "empty_statement") continue;
+    if (js_is_declaration_statement(ty)) continue;
+    return false;
+  }
+  return true;
 }
 
 void JavaScriptGSGBuilder::collect_defaults(TSNode params, const string& src,
@@ -138,13 +177,6 @@ GSGNode JavaScriptGSGBuilder::build_module(TSNode root, const string& src,
   return module;
 }
 
-static bool js_is_class(TSNode n) {
-  if (ts_node_is_null(n)) return false;
-  string ty = t(n);
-  return ty == "class_declaration" || ty == "abstract_class_declaration" ||
-         ty == "class";
-}
-
 GSGNode JavaScriptGSGBuilder::build_class_node(TSNode n, const string& src,
                                                bool module_mode,
                                                bool check_script) {
@@ -185,8 +217,15 @@ GSGNode JavaScriptGSGBuilder::build_class_node(TSNode n, const string& src,
       emit_function_header(cls.children, std::move(mh), mem);
       if (!module_mode) {
         TSNode mbody = ts_node_child_by_field_name(mem, "body", 4);
-        if (!ts_node_is_null(mbody))
-          cls.children.emplace_back(build_function(mem, src));
+        if (!ts_node_is_null(mbody)) {
+          GSGNode fn = build_function(mem, src);
+          if (flatten_nested_functions_) {
+            for (auto& ch : fn.children)
+              cls.children.emplace_back(std::move(ch));
+          } else {
+            cls.children.emplace_back(std::move(fn));
+          }
+        }
       }
       continue;
     }
@@ -504,8 +543,11 @@ GSGNode JavaScriptGSGBuilder::build_function(TSNode n, const string& src) {
   g.kind = GSGNodeKind::Function;
   g.name = string(name_of(n, src));
   g.loc = loc(n);
+  const bool saved = flatten_nested_functions_;
+  flatten_nested_functions_ = is_declarative_function(n);
   build_block_children(ts_node_child_by_field_name(n, "body", 4), src,
                        g.children);
+  flatten_nested_functions_ = saved;
   return g;
 }
 
@@ -540,8 +582,14 @@ bool JavaScriptGSGBuilder::collect_function_like(TSNode n, const string& src,
     collect_function_header(n, src, {}, header);
     if (header.addl_cost || !header.children.empty())
       into.children.emplace_back(std::move(header));
-    if (!module_mode_ || !js_is_named_function_value(n))
-      into.children.emplace_back(build_function_expr(n, src));
+    if (!module_mode_ || !js_is_named_function_value(n)) {
+      GSGNode fn = build_function_expr(n, src);
+      if (flatten_nested_functions_) {
+        for (auto& ch : fn.children) into.children.emplace_back(std::move(ch));
+      } else {
+        into.children.emplace_back(std::move(fn));
+      }
+    }
     return true;
   }
   if (js_is_class(n)) {
@@ -555,7 +603,14 @@ bool JavaScriptGSGBuilder::collect_function_like(TSNode n, const string& src,
     collect_function_header(n, src, {}, header);
     if (header.addl_cost || !header.children.empty())
       into.children.emplace_back(std::move(header));
-    if (!module_mode_) into.children.emplace_back(build_function(n, src));
+    if (!module_mode_) {
+      GSGNode fn = build_function(n, src);
+      if (flatten_nested_functions_) {
+        for (auto& ch : fn.children) into.children.emplace_back(std::move(ch));
+      } else {
+        into.children.emplace_back(std::move(fn));
+      }
+    }
     return true;
   }
   return false;
@@ -589,7 +644,14 @@ bool JavaScriptGSGBuilder::build_known_statement(TSNode s, const string& src,
     header.kind = GSGNodeKind::Header;
     collect_function_header(s, src, {}, header);
     emit_function_header(out, std::move(header), s);
-    if (!module_mode_) out.emplace_back(build_function(s, src));
+    if (!module_mode_) {
+      GSGNode fn = build_function(s, src);
+      if (flatten_nested_functions_) {
+        for (auto& ch : fn.children) out.emplace_back(std::move(ch));
+      } else {
+        out.emplace_back(std::move(fn));
+      }
+    }
   } else if (ty == "return_statement") {
     TSNode arg = ts_node_child_by_field_name(s, "argument", 8);
     if (ts_node_is_null(arg) && ts_node_named_child_count(s) > 0)
