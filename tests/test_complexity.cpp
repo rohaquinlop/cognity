@@ -2388,6 +2388,18 @@ int main() {
                   "cpp nested class preproc off");
     expect_module(cpp_nested_class_preproc, Language::Cpp, 1, true,
                   "cpp nested class preproc on");
+    expect_module(
+      "#ifdef OUTER\nint f(int x) { if (x) return 1; return 0; }\n"
+      "#ifdef INNER\nint g = a && b;\n#endif\n#endif\n",
+      Language::C, 2, false, "c mixed preprocessor function and module code");
+    expect_module(
+      "#ifdef OUTER\n"
+      "int f(int x) { // cognity: ignore\n"
+      "  if (x) return 1;\n"
+      "  return 0;\n"
+      "}\n"
+      "#ifdef INNER\nint g = a && b;\n#endif\n#endif\n",
+      Language::C, 4, false, "c ignored function preprocessor ownership");
     expect_module("int f(int x = a ? b : c) { if (x) return 1; }\n",
                   Language::Cpp, 1, false, "cpp default argument");
     const std::string cpp_class =
