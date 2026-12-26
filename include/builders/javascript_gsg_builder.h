@@ -8,6 +8,8 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
   JavaScriptGSGBuilder();
   std::vector<GSGNode> build_functions(TSNode root,
                                        const std::string& source) override;
+  GSGNode build_module(TSNode root, const std::string& source,
+                       bool check_script) override;
 
   std::vector<RecursiveDef> recursive_defs(TSNode root,
                                            const std::string& src) override;
@@ -32,6 +34,18 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
   GSGNode build_function(TSNode n, const std::string& src);
   GSGNode build_function_expr(TSNode n, const std::string& src);
   void collect_defaults(TSNode params, const std::string& src, GSGNode& into);
+  void collect_decorators(TSNode n, const std::string& src, GSGNode& into);
+  void collect_function_header(TSNode n, const std::string& src,
+                               const std::vector<TSNode>& decorators,
+                               GSGNode& into);
+  GSGNode build_class_node(TSNode n, const std::string& src, bool module_mode,
+                           bool check_script);
+  void emit_function_header(std::vector<GSGNode>& out, GSGNode header,
+                            TSNode loc_node);
+  bool handle_module_export(TSNode n, const std::string& src,
+                            std::vector<GSGNode>& out);
+  bool module_mode_{false};
+  bool module_check_script_{false};
 };
 
 #endif

@@ -22,6 +22,7 @@ enum class Language {
 // General Syntax Graph node kinds
 enum class GSGNodeKind {
   Root,
+  Module,
   Class,
   Function,
   Block,
@@ -74,6 +75,10 @@ struct IBuilder {
   // Build function-level GSG nodes found in the file/module root
   virtual std::vector<GSGNode> build_functions(TSNode root,
                                                const std::string& source) = 0;
+  // Build the module-scope GSG. Function bodies are omitted; class bodies are
+  // included only when check_script is true.
+  virtual GSGNode build_module(TSNode root, const std::string& source,
+                               bool check_script) = 0;
   virtual std::vector<RecursiveDef> recursive_defs(TSNode /*root*/,
                                                    const std::string& /*src*/) {
     return {};

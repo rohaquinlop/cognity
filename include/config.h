@@ -17,6 +17,7 @@ struct ConfigPresence {
   bool output_json = false;
   bool max_fn_width = false;
   bool languages = false;
+  bool check_script = false;
 };
 
 struct LoadedConfig {

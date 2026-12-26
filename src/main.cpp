@@ -71,8 +71,8 @@ int main(int argc, char** argv) {
       continue;
     }
     try {
-      functions_complexity =
-        functions_complexity_file(source_code, parser, lang);
+      functions_complexity = functions_complexity_file(
+        source_code, parser, lang, cli_args.check_script);
     } catch (const std::runtime_error& e) {
       cli_helpers::print_error("Failed to process " + path + ": " + e.what());
       had_failure = true;

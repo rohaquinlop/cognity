@@ -49,13 +49,15 @@ static bool is_help(std::string& s) { return s == "--help" || s == "-h"; }
 
 static bool is_version(std::string& s) { return s == "--version"; }
 
+static bool is_check_script(std::string& s) { return s == "--check-script"; }
+
 static bool is_exclude(std::string& s) { return s == "--exclude" || s == "-x"; }
 
 bool is_argument(std::string& s) {
   return is_max_complexity(s) or is_quiet(s) or is_ignore_complexity(s) or
          is_detail(s) or is_sort(s) or is_output_csv(s) or is_output_json(s) ||
          is_lang(s) || is_exclude(s) || is_max_fn_width(s) || is_help(s) ||
-         is_version(s);
+         is_version(s) || is_check_script(s);
 }
 
 static void parse_languages_list(const std::string& value,
@@ -104,6 +106,7 @@ CLI_ARGUMENTS load_from_vs_arguments(std::vector<std::string>& arguments) {
   int max_function_width = 0;
   bool show_help = false;
   bool show_version = false;
+  bool check_script = false;
 
   for (i = 0; i < arguments.size() && reading_paths; i++) {
     if (!is_argument(arguments[i]))
@@ -147,6 +150,8 @@ CLI_ARGUMENTS load_from_vs_arguments(std::vector<std::string>& arguments) {
       ignore_complexity = true;
     else if (is_help(arguments[i]))
       show_help = true;
+    else if (is_check_script(arguments[i]))
+      check_script = true;
     else if (is_lang(arguments[i])) {
       if (++i >= arguments.size())
         throw std::invalid_argument("Expected language list after --lang/-l");
@@ -232,7 +237,8 @@ CLI_ARGUMENTS load_from_vs_arguments(std::vector<std::string>& arguments) {
                        max_function_width,
                        show_help,
                        show_version,
-                       langs_filter};
+                       langs_filter,
+                       check_script};
 }
 
 CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
@@ -252,6 +258,7 @@ CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
   int max_function_width = 0;
   bool show_help = false;
   bool show_version = false;
+  bool check_script = false;
 
   for (i = 0; i < arguments.size() && reading_paths; i++) {
     if (!is_argument(arguments[i]))
@@ -291,6 +298,9 @@ CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
     } else if (is_version(arguments[i])) {
       show_version = true;
       res.has_version = true;
+    } else if (is_check_script(arguments[i])) {
+      check_script = true;
+      res.has_check_script = true;
     } else if (is_lang(arguments[i])) {
       if (++i >= arguments.size())
         throw std::invalid_argument("Expected language list after --lang/-l");
@@ -382,6 +392,7 @@ CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
                            max_function_width,
                            show_help,
                            show_version,
-                           langs_filter};
+                           langs_filter,
+                           check_script};
   return res;
 }

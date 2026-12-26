@@ -37,8 +37,17 @@ struct CodeComplexity {
   std::vector<FunctionComplexity> functions;
 };
 
-std::vector<FunctionComplexity> functions_complexity_file(const std::string&,
-                                                          TSParser*, Language);
+struct FileAnalysis {
+  std::vector<FunctionComplexity> functions;
+  unsigned int module_complexity{0};
+  unsigned int complexity{0};
+};
+
+FileAnalysis analyze_file_complexity(const std::string&, TSParser*, Language,
+                                     bool check_script = false);
+
+std::vector<FunctionComplexity> functions_complexity_file(
+  const std::string&, TSParser*, Language, bool check_script = false);
 
 std::pair<unsigned int, std::vector<LineComplexity>>
 compute_cognitive_complexity_gsg(const GSGNode&, int);
