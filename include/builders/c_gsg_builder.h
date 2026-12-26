@@ -38,7 +38,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   void collect_preproc_functions(TSNode n, const std::string& src,
                                  const std::string& qual,
                                  std::vector<GSGNode>& out);
-  bool has_scored_function(TSNode n) const;
+  [[nodiscard]] bool has_scored_function(TSNode n) const;
   std::vector<GSGNode> build_functions_with_ignored(TSNode root,
                                                     const std::string& src,
                                                     bool include_ignored);
