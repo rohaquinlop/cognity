@@ -2253,6 +2253,20 @@ static bool text_has(const std::string& text, const std::string& needle) {
   return text.find(needle) != std::string::npos;
 }
 
+static std::string toml_basic_string(const std::string& value) {
+  std::string out = "\"";
+  for (char c : value) {
+    if (c == '\\')
+      out += "\\\\";
+    else if (c == '"')
+      out += "\\\"";
+    else
+      out += c;
+  }
+  out += '"';
+  return out;
+}
+
 static CLI_PARSE_RESULT cli_with_paths(std::vector<std::string> paths) {
   CLI_PARSE_RESULT parsed;
   parsed.args.paths = std::move(paths);
@@ -2504,6 +2518,76 @@ static bool run_config_tests() {
   }
 
   {
+    ConfigTempDir dir("duplicates");
+    write_config_file(dir.path / "cognity.toml",
+                      "max-complexity-allowed = 11\n");
+
+    struct DuplicateCase {
+      std::string file_name;
+      std::string source;
+      std::string detail;
+      std::string position;
+    };
+    const std::vector<DuplicateCase> duplicate_cases = {
+      {.file_name = "complexipy.toml",
+       .source = "max-complexity-allowed = 1\nmax-complexity-allowed = 2\n",
+       .detail = "duplicate key",
+       .position = "at line 2, column 1"},
+      {.file_name = "complexipy.toml",
+       .source = "diff = { branch = \"main\", branch = \"dev\" }\n",
+       .detail = "duplicate inline table key",
+       .position = "at line 1, column "},
+      {.file_name = "pyproject.toml",
+       .source = "[tool.complexipy]\nmax-complexity-allowed = 1\n"
+                 "[tool.complexipy]\nmax-complexity-allowed = 2\n",
+       .detail = "duplicate table",
+       .position = "at line 3, column 1"},
+    };
+    remove_config_file(dir.path / "complexipy.toml");
+    remove_config_file(dir.path / "pyproject.toml");
+    for (const auto& item : duplicate_cases) {
+      remove_config_file(dir.path / "complexipy.toml");
+      remove_config_file(dir.path / "pyproject.toml");
+      write_config_file(dir.path / item.file_name, item.source);
+      auto result = load_config(dir.path.string());
+      check(
+        result.config.loaded && result.config.args.max_complexity_allowed == 11,
+        item.detail + " should fall through to cognity.toml");
+      check(result.warnings.size() == 1,
+            item.detail + " should produce one warning");
+      if (!result.warnings.empty()) {
+        check(text_has(result.warnings[0], "Failed to parse"),
+              item.detail + " should report parse failure");
+        check(text_has(result.warnings[0], item.detail),
+              item.detail + " should report the expected error");
+        check(text_has(result.warnings[0], item.position),
+              item.detail + " should include the expected position");
+      }
+    }
+
+    remove_config_file(dir.path / "complexipy.toml");
+    remove_config_file(dir.path / "pyproject.toml");
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool]\ncomplexipy = { max-complexity-allowed = 7 }\n");
+    write_config_file(dir.path / "cognity.toml",
+                      "max-complexity-allowed = 99\n");
+    auto result = load_config(dir.path.string());
+    check(result.error.empty() && result.config.loaded &&
+            result.config.args.max_complexity_allowed == 7,
+          "[tool] complexipy inline table should apply as top-level config");
+
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool]\ncomplexipy = \"invalid\"\n");
+    result = load_config(dir.path.string());
+    check(result.warnings.size() == 1 &&
+            text_has(result.warnings[0], "tool.complexipy"),
+          "scalar [tool] complexipy should be rejected");
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 99,
+      "invalid [tool] complexipy should fall through to cognity.toml");
+  }
+
+  {
     ConfigTempDir dir("paths");
     ConfigTempDir outside("paths_outside");
     write_config_file(dir.path / "complexipy.toml",
@@ -2516,15 +2600,17 @@ static bool run_config_tests() {
             text_has(result.error, "'paths'"),
           "outside path error should name the key");
 
-    write_config_file(dir.path / "complexipy.toml",
-                      "paths = [\"" +
-                        (dir.path.parent_path() / "elsewhere").string() +
-                        "\"]\n");
+    write_config_file(
+      dir.path / "complexipy.toml",
+      "paths = [" +
+        toml_basic_string((dir.path.parent_path() / "elsewhere").string()) +
+        "]\n");
     result = resolve_config(dir.path.string(), {}, cli);
     check(!result.ok, "absolute path outside the project should be rejected");
 
-    write_config_file(dir.path / "complexipy.toml",
-                      "paths = [\"" + dir.path.string() + "\"]\n");
+    write_config_file(
+      dir.path / "complexipy.toml",
+      "paths = [" + toml_basic_string(dir.path.string()) + "]\n");
     result = resolve_config(dir.path.string(), {}, cli);
     check(result.ok, "absolute path inside the project should be allowed");
 

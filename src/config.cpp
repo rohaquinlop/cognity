@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -172,6 +173,7 @@ class TomlParser {
         if (!expect_line_end()) return false;
         continue;
       }
+      SourceLocation key_loc{.line = line_, .column = column_};
       std::vector<std::string> key;
       if (!parse_key_path(key)) return false;
       skip_horizontal_ws();
@@ -181,6 +183,8 @@ class TomlParser {
       if (!parse_value(value)) return false;
       std::vector<std::string> full = current_table_;
       full.insert(full.end(), key.begin(), key.end());
+      if (!record_key_assignment(full, key_loc, !current_table_is_array_))
+        return false;
       doc.entries.push_back(
         TomlEntry{.path = std::move(full), .value = std::move(value)});
       if (!expect_line_end()) return false;
@@ -189,6 +193,9 @@ class TomlParser {
 
   [[nodiscard]] size_t error_line() const { return error_line_; }
   [[nodiscard]] size_t error_column() const { return error_column_; }
+  [[nodiscard]] const std::string& error_detail() const {
+    return error_detail_;
+  }
 
  private:
   std::string_view text_;
@@ -197,7 +204,13 @@ class TomlParser {
   size_t column_ = 1;
   size_t error_line_ = 1;
   size_t error_column_ = 1;
+  std::string error_detail_;
   std::vector<std::string> current_table_;
+  bool current_table_is_array_ = false;
+  std::set<std::vector<std::string>> key_paths_;
+  std::set<std::vector<std::string>> explicit_tables_;
+  std::set<std::vector<std::string>> implicit_tables_;
+  std::set<std::vector<std::string>> dotted_tables_;
 
   [[nodiscard]] bool eof() const { return pos_ >= text_.size(); }
 
@@ -239,13 +252,104 @@ class TomlParser {
   bool syntax_fail() {
     error_line_ = line_;
     error_column_ = column_;
+    error_detail_.clear();
     return false;
   }
 
   bool syntax_fail(SourceLocation loc) {
     error_line_ = loc.line;
     error_column_ = loc.column;
+    error_detail_.clear();
     return false;
+  }
+
+  bool fail_with(SourceLocation loc, std::string detail) {
+    error_line_ = loc.line;
+    error_column_ = loc.column;
+    error_detail_ = std::move(detail);
+    return false;
+  }
+
+  static bool is_proper_prefix(const std::vector<std::string>& prefix,
+                               const std::vector<std::string>& path) {
+    return prefix.size() < path.size() &&
+           std::equal(prefix.begin(), prefix.end(), path.begin());
+  }
+
+  static std::string display_key_path(const std::vector<std::string>& path) {
+    std::string out;
+    for (size_t i = 0; i < path.size(); ++i) {
+      if (i > 0) out.push_back('.');
+      out += path[i];
+    }
+    return out;
+  }
+
+  static std::vector<std::string> prefix_path(
+    const std::vector<std::string>& path, size_t len) {
+    std::vector<std::string> out;
+    out.reserve(len);
+    for (size_t i = 0; i < len; ++i) out.push_back(path[i]);
+    return out;
+  }
+
+  bool record_key_assignment(const std::vector<std::string>& full,
+                             SourceLocation loc, bool track) {
+    if (!track) return true;
+    const std::string display = display_key_path(full);
+    if (key_paths_.contains(full) || explicit_tables_.contains(full) ||
+        implicit_tables_.contains(full) || dotted_tables_.contains(full)) {
+      return fail_with(loc, "duplicate key \"" + display + "\"");
+    }
+    for (const auto& existing : key_paths_) {
+      if (is_proper_prefix(full, existing) || is_proper_prefix(existing, full))
+        return fail_with(loc, "duplicate key \"" + display + "\"");
+    }
+    for (const auto& existing : explicit_tables_) {
+      if (is_proper_prefix(full, existing))
+        return fail_with(loc, "duplicate key \"" + display + "\"");
+    }
+    for (const auto& existing : dotted_tables_) {
+      if (is_proper_prefix(full, existing))
+        return fail_with(loc, "duplicate key \"" + display + "\"");
+    }
+    const size_t prefix_start = current_table_.size() + 1;
+    for (size_t len = prefix_start; len < full.size(); ++len) {
+      std::vector<std::string> prefix = prefix_path(full, len);
+      if (key_paths_.contains(prefix))
+        return fail_with(loc, "duplicate key \"" + display + "\"");
+      if (explicit_tables_.contains(prefix))
+        return fail_with(loc, "duplicate key \"" + display + "\"");
+      if (!implicit_tables_.contains(prefix) &&
+          !dotted_tables_.contains(prefix))
+        dotted_tables_.insert(prefix);
+    }
+    key_paths_.insert(full);
+    return true;
+  }
+
+  bool record_table_header(const std::vector<std::string>& path,
+                           SourceLocation loc, bool array_table) {
+    if (array_table) return true;
+    const std::string display = display_key_path(path);
+    if (explicit_tables_.contains(path) || dotted_tables_.contains(path) ||
+        key_paths_.contains(path))
+      return fail_with(loc, "duplicate table \"" + display + "\"");
+    for (const auto& existing : key_paths_) {
+      if (is_proper_prefix(existing, path))
+        return fail_with(loc, "duplicate table \"" + display + "\"");
+    }
+    for (size_t len = 1; len < path.size(); ++len) {
+      std::vector<std::string> prefix = prefix_path(path, len);
+      if (key_paths_.contains(prefix))
+        return fail_with(loc, "duplicate table \"" + display + "\"");
+      if (!explicit_tables_.contains(prefix) &&
+          !dotted_tables_.contains(prefix) &&
+          !implicit_tables_.contains(prefix))
+        implicit_tables_.insert(prefix);
+    }
+    explicit_tables_.insert(path);
+    return true;
   }
 
   void consume_newline() {
@@ -325,6 +429,7 @@ class TomlParser {
   }
 
   bool parse_table_header(TomlDocument& doc) {
+    SourceLocation header_loc{.line = line_, .column = column_};
     advance();  // [
     bool array_table = false;
     if (peek() == '[') {
@@ -339,6 +444,8 @@ class TomlParser {
     if (array_table) {
       if (!consume(']')) return syntax_fail();
     }
+    if (!record_table_header(path, header_loc, array_table)) return false;
+    current_table_is_array_ = array_table;
     current_table_ = path;
     doc.tables.push_back(std::move(path));
     return true;
@@ -560,6 +667,8 @@ class TomlParser {
   bool parse_inline_table(TomlValue& value) {
     advance();  // {
     value.kind = TomlKind::Table;
+    std::set<std::vector<std::string>> inline_keys;
+    std::set<std::vector<std::string>> inline_tables;
     while (true) {
       skip_horizontal_ws();
       if (peek() == '}') {
@@ -567,13 +676,33 @@ class TomlParser {
         return true;
       }
       if (eof()) return syntax_fail();
+      SourceLocation key_loc{.line = line_, .column = column_};
       std::vector<std::string> keys;
       if (!parse_key_path(keys)) return false;
+      const std::string key_display = display_key_path(keys);
+      if (inline_keys.contains(keys) || inline_tables.contains(keys))
+        return fail_with(key_loc,
+                         "duplicate inline table key \"" + key_display + "\"");
+      for (const auto& existing : inline_keys) {
+        if (is_proper_prefix(keys, existing) ||
+            is_proper_prefix(existing, keys))
+          return fail_with(
+            key_loc, "duplicate inline table key \"" + key_display + "\"");
+      }
+      for (size_t len = 1; len < keys.size(); ++len) {
+        std::vector<std::string> prefix = prefix_path(keys, len);
+        if (inline_keys.contains(prefix))
+          return fail_with(
+            key_loc, "duplicate inline table key \"" + key_display + "\"");
+      }
       skip_horizontal_ws();
       if (!consume('=')) return syntax_fail();
       skip_horizontal_ws();
       TomlValue item;
       if (!parse_value(item)) return false;
+      for (size_t len = 1; len < keys.size(); ++len)
+        inline_tables.insert(prefix_path(keys, len));
+      inline_keys.insert(keys);
       std::string name;
       for (size_t i = 0; i < keys.size(); ++i) {
         if (i > 0) name.push_back('.');
@@ -830,6 +959,7 @@ static bool parse_toml(std::string_view text, TomlDocument& doc,
   if (!parser.parse(doc)) {
     error = "TOML syntax error at line " + std::to_string(parser.error_line()) +
             ", column " + std::to_string(parser.error_column());
+    if (!parser.error_detail().empty()) error += ": " + parser.error_detail();
     return false;
   }
   return true;
@@ -1137,6 +1267,18 @@ static bool apply_config_document(const TomlDocument& doc, ConfigFileKind kind,
     if (kind == ConfigFileKind::PyprojectToml) {
       if (!is_pyproject_path(entry.path)) continue;
       effective.assign(entry.path.begin() + 2, entry.path.end());
+      if (effective.empty()) {
+        if (entry.value.kind != TomlKind::Table) {
+          error = "invalid value for \"tool.complexipy\" at line " +
+                  std::to_string(entry.value.loc.line) + ", column " +
+                  std::to_string(entry.value.loc.column);
+          return false;
+        }
+        for (const auto& [name, item] : entry.value.table_values) {
+          if (!apply_top_level_key(name, item, cfg, error)) return false;
+        }
+        continue;
+      }
     } else {
       effective = entry.path;
     }

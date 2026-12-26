@@ -48,19 +48,34 @@ src/parser.py
 
 ## Configuration
 
-Place a `cognity.toml` in your project to set defaults (CLI flags always win).
+Cognity reads one config file from the invocation directory. It checks these
+files in order and uses the first valid file:
+
+1. `complexipy.toml`
+2. `.complexipy.toml`
+3. `pyproject.toml` under `[tool.complexipy]`
+4. `cognity.toml`
+
+Config files are not merged. A lower-precedence file with settings produces a
+shadow warning. An invalid or skipped file produces a warning and falls through
+to the next candidate. CLI flags always override config values. Config paths
+must stay inside the invocation directory.
 
 ```toml
-# cognity.toml
+# complexipy.toml, .complexipy.toml, or [tool.complexipy] in pyproject.toml
 paths = ["src", "include"]
 exclude = ["node_modules", "dist"]
-max_complexity = 15
+max-complexity-allowed = 15
 detail = "normal" # or "low"
 languages = ["py", "js", "ts", "c", "cpp"]
-output_json = false
-output_csv = false
-check_script = false # include module scope and <module> row
+output-json = false
+output-csv = false
+check-script = false # include module scope and <module> row
 ```
+
+`cognity.toml` accepts the same keys and also snake_case names such as
+`max_complexity`. Keys that Complexipy accepts but Cognity does not use yet are
+validated and ignored until later CLI work.
 
 ## Supported Languages
 
