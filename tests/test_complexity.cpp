@@ -1484,6 +1484,7 @@ static std::vector<RuleCase> rule_cases() {
     {.path = "tests/src/python/test_rules.py",
      .lang = Language::Python,
      .functions = with({
+       {"r_except_star", 4},
        {"r_try_catch_finally", 5},
        {"r_lambda_nesting", 2},
        {"r_nested_function", 2},
