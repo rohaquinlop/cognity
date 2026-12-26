@@ -23,6 +23,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
                              std::vector<GSGNode>& out) override;
 
  private:
+  const IgnoreScanner* scanner_{nullptr};
   bool cpp_;
 
   static std::string function_name_from_declarator(TSNode decl,
@@ -31,6 +32,9 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   void collect_functions_in_scope(TSNode n, const std::string& src,
                                   const std::string& qual,
                                   std::vector<GSGNode>& out);
+  std::vector<GSGNode> build_functions_with_ignored(TSNode root,
+                                                    const std::string& src,
+                                                    bool include_ignored);
   GSGNode build_function(TSNode n, const std::string& src);
   GSGNode build_function(TSNode n, const std::string& src,
                          const std::string& qual);

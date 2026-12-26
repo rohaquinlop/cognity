@@ -24,11 +24,13 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
   static std::string_view name_of(TSNode n, const std::string& src);
 
   void collect_units(TSNode n, const std::string& src, const std::string& qual,
-                     std::vector<GSGNode>& funcs);
+                     std::vector<GSGNode>& funcs,
+                     unsigned decorator_row = UINT32_MAX);
   void collect_children(TSNode n, const std::string& src,
                         const std::string& qual, std::vector<GSGNode>& funcs);
   void collect_value(TSNode v, const std::string& src, const std::string& name,
-                     std::vector<GSGNode>& funcs);
+                     std::vector<GSGNode>& funcs,
+                     unsigned start_row_override = UINT32_MAX);
   void collect_container(TSNode n, const std::string& src,
                          const std::string& qual, std::vector<GSGNode>& funcs);
   GSGNode build_function(TSNode n, const std::string& src);
@@ -44,6 +46,7 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
                             TSNode loc_node);
   bool handle_module_export(TSNode n, const std::string& src,
                             std::vector<GSGNode>& out);
+  const IgnoreScanner* scanner_{nullptr};
   bool module_mode_{false};
   bool module_check_script_{false};
 };

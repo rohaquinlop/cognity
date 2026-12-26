@@ -10,6 +10,27 @@
 
 using TypeList = std::vector<std::string_view>;
 
+class IgnoreScanner {
+ public:
+  IgnoreScanner(TSNode root, const std::string& source);
+
+  [[nodiscard]] bool is_ignored(TSNode def, unsigned start_row_override) const;
+
+ private:
+  struct MarkerComment {
+    uint32_t start_byte{0};
+    uint32_t end_byte{0};
+    unsigned end_row{0};
+    unsigned marker_row{0};
+  };
+
+  [[nodiscard]] bool standalone_before(const MarkerComment& comment,
+                                       unsigned definition_row) const;
+
+  const std::string* source_;
+  std::vector<MarkerComment> comments_;
+};
+
 struct ExprSpec {
   TypeList paren_types;
   TypeList bool_types;

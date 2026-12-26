@@ -272,7 +272,8 @@ void narrow_by_kinds(const std::vector<Def>& defs,
 
 std::vector<RecursiveDef> CLikeGSGBuilder::recursive_defs(TSNode root,
                                                           const string& src) {
-  const auto funcs = build_functions(root, src);
+  const auto funcs = build_functions_with_ignored(root, src,
+                                                  /*include_ignored=*/true);
   std::unordered_map<uint32_t, std::size_t> by_start;
   std::unordered_map<string, std::vector<std::size_t>> by_name;
   std::vector<Def> defs(funcs.size());

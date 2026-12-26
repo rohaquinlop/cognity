@@ -1844,6 +1844,11 @@ int main() {
       {"tests/src/cpp/test_for_range.cpp", Language::Cpp, 14},
       {"tests/src/cpp/test_unbraced_bodies.cpp", Language::Cpp, 7},
       {"tests/src/cpp/test_switch_prelude.cpp", Language::Cpp, 7},
+      {"tests/src/python/test_ignore.py", Language::Python, 1},
+      {"tests/src/javascript/test_ignore.js", Language::JavaScript, 1},
+      {"tests/src/typescript/test_ignore.ts", Language::TypeScript, 1},
+      {"tests/src/c/test_ignore.c", Language::C, 1},
+      {"tests/src/cpp/test_ignore.cpp", Language::Cpp, 1},
   };
 
   bool ok = true;
@@ -2364,6 +2369,184 @@ int main() {
       std::cerr << "C++ class scope mismatch\n";
       ok = false;
     }
+  }
+
+  {
+    auto names = [](const std::string& code, Language lang) {
+      std::vector<std::string> out;
+      for (const auto& fn : analyze_source(code, lang)) out.push_back(fn.name);
+      std::ranges::sort(out);
+      return out;
+    };
+    auto expect_names = [&](const std::string& code, Language lang,
+                            std::vector<std::string> expected,
+                            const char* label) {
+      std::ranges::sort(expected);
+      if (names(code, lang) != expected) {
+        std::cerr << "Ignore markers mismatch for " << label << "\n";
+        ok = false;
+      }
+    };
+    expect_names(
+      "def a(x):  # cognity: ignore\n    if x:\n        return 1\n"
+      "def b(x):  # complexipy: ignore because legacy\n    if x:\n"
+      "        return 1\n"
+      "def c(x):  # noqa: complexipy - reason\n    if x:\n        return 1\n"
+      "# official: ignore\ndef d(x):\n    if x:\n        return 1\n"
+      "def e(x):  # cognity: ignored\n    if x:\n        return 1\n",
+      Language::Python, {"d", "e"}, "python marker variants");
+    expect_names(
+      "def f(\n    a,\n    b,  # cognity: ignore\n):\n    if a:\n"
+      "        return 1\n"
+      "def g(x):\n    # cognity: ignore\n    if x:\n        return 1\n"
+      "s = \"# cognity: ignore\"\n"
+      "@dec(\"cognity: ignore\")\ndef h(x):\n    if x:\n        return 1\n",
+      Language::Python, {"g", "h"}, "python comment context");
+    expect_names(
+      "# cognity: ignore\n@deco\ndef f(\n    a,\n):\n    if a:\n"
+      "        return 1\n"
+      "def g(a):  # cognity: ignore[C001]\n    if a:\n        return 1\n"
+      "def stale():  # cognity: ignore\n    pass\n",
+      Language::Python, {"g"}, "python decorator rule list and stale");
+    auto ignored_header = analyze_source_full(
+      "# cognity: ignore\n@deco(a if b else c)\n"
+      "def f(x=d if e else g):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (!ignored_header.functions.empty() ||
+        ignored_header.module_complexity != 2) {
+      std::cerr << "Ignored function header module score changed\n";
+      ok = false;
+    }
+    const std::string js_src =
+      "// cognity: ignore\nfunction a(x) { if (x) return 1; }\n"
+      "/* cognity: ignore */\nfunction b(x) { if (x) return 1; }\n"
+      "function c(x) { // noqa: complexipy\n  if (x) return 1; }\n"
+      "const s = \"// cognity: ignore\";\n"
+      "function d(x) {\n  // cognity: ignore\n  if (x) return 1; }\n"
+      "exports.e = (x) => {\n  /* complexipy: ignore */\n"
+      "  if (x) return 1;\n};\n";
+    expect_names(js_src, Language::JavaScript, {"d", "exports::e"},
+                 "javascript marker forms");
+    const std::string ts_src =
+      "class C {\n"
+      "  /* cognity: ignore */\n"
+      "  @dec\n"
+      "  m(a: number) { if (a) return 1; }\n"
+      "  @dec(a ? b : c) // noqa: complexipy\n"
+      "  n(a: number) { if (a) return 1; }\n"
+      "  o(a: number) { if (a) return 1; }\n"
+      "}\n";
+    expect_names(ts_src, Language::TypeScript, {"C::o"},
+                 "typescript method decorators");
+    const std::string c_src =
+      "// cognity: ignore\nint a(int x) { if (x) return 1; return 0; }\n"
+      "/* complexipy: ignore */\nint b(\n  int x\n) {\n"
+      "  if (x) return 1;\n  return 0;\n}\n"
+      "int c(int x) { if (x) return 1; return 0; }\n";
+    expect_names(c_src, Language::C, {"c"}, "c markers");
+    const std::string cpp_src =
+      "// cognity: ignore\nint a(int x) { if (x) return 1; return 0; }\n"
+      "struct S {\n  /* noqa: complexipy */\n"
+      "  int m(int x) { if (x) return 1; return 0; }\n"
+      "  int n(int x) { if (x) return 1; return 0; }\n"
+      "};\n";
+    expect_names(cpp_src, Language::Cpp, {"S::n"}, "cpp markers");
+    auto bom_ignored = analyze_source_full(
+      "\xEF\xBB\xBF"
+      "# cognity: ignore\ndef f(x):\n    if x:\n        return 1\n",
+      Language::Python);
+    if (!bom_ignored.functions.empty()) {
+      std::cerr << "Python BOM standalone ignore marker failed\n";
+      ok = false;
+    }
+    auto py_ignored_method = analyze_source_full(
+      "class C:\n"
+      "    @deco(a if b else c)\n"
+      "    def m(self, x=d if e else f):  # cognity: ignore\n"
+      "        if x:\n"
+      "            return 1\n",
+      Language::Python);
+    if (!py_ignored_method.functions.empty() ||
+        py_ignored_method.module_complexity != 2) {
+      std::cerr << "Ignored Python method header module score changed\n";
+      ok = false;
+    }
+    auto js_ignored_header = analyze_source_full(
+      "// cognity: ignore\n"
+      "function a(x = b ? c : d) { if (x) return 1; }\n",
+      Language::JavaScript);
+    if (!js_ignored_header.functions.empty() ||
+        js_ignored_header.module_complexity != 1) {
+      std::cerr << "Ignored JavaScript function header module score changed\n";
+      ok = false;
+    }
+    auto ts_ignored_header = analyze_source_full(
+      "class C {\n"
+      "  // cognity: ignore\n"
+      "  @dec(a ? b : c)\n"
+      "  m(x: number = d ? e : f) { if (x) return 1; }\n"
+      "}\n",
+      Language::TypeScript);
+    if (!ts_ignored_header.functions.empty() ||
+        ts_ignored_header.module_complexity != 2) {
+      std::cerr << "Ignored TypeScript method header module score changed\n";
+      ok = false;
+    }
+    auto cpp_ignored_header = analyze_source_full(
+      "// cognity: ignore\n"
+      "int a(int x = b ? c : d) { if (x) return 1; return 0; }\n",
+      Language::Cpp);
+    if (!cpp_ignored_header.functions.empty() ||
+        cpp_ignored_header.module_complexity != 1) {
+      std::cerr << "Ignored C++ function header module score changed\n";
+      ok = false;
+    }
+    expect_names(
+      "// cognity: ignore\nconst f =\n  (x) => {\n"
+      "    if (x) return 1;\n  };\n"
+      "const g = // cognity: ignore\n  (x) => {\n"
+      "    if (x) return 1;\n  };\n"
+      "// cognity: ignore\nconst\n  m = (x) => {\n"
+      "    if (x) return 1;\n  };\n",
+      Language::JavaScript, {}, "javascript multiline variable markers");
+    expect_names(
+      "class C {\n"
+      "  // cognity: ignore\n"
+      "  h =\n"
+      "    (x: number) => {\n"
+      "      if (x) return 1;\n"
+      "    };\n"
+      "  k = // cognity: ignore\n"
+      "    (x: number) => {\n"
+      "      if (x) return 1;\n"
+      "    };\n"
+      "}\n",
+      Language::TypeScript, {}, "typescript multiline field markers");
+    auto expect_ignored_recursion = [&](const std::string& code, Language lang,
+                                        const char* label) {
+      auto fns = analyze_source(code, lang);
+      if (fns.size() != 1 || fns[0].name != "b" || fns[0].complexity != 1) {
+        std::cerr << "Ignored recursion mismatch for " << label << "\n";
+        ok = false;
+      }
+    };
+    expect_ignored_recursion(
+      "# cognity: ignore\ndef a(x):\n    return b(x)\n"
+      "def b(x):\n    return a(x)\n",
+      Language::Python, "python");
+    expect_ignored_recursion(
+      "// cognity: ignore\nfunction a(x) { return b(x); }\n"
+      "function b(x) { return a(x); }\n",
+      Language::JavaScript, "javascript");
+    expect_ignored_recursion(
+      "// cognity: ignore\nfunction a(x: number): number { return b(x); }\n"
+      "function b(x: number): number { return a(x); }\n",
+      Language::TypeScript, "typescript");
+    const std::string c_ignored_recursion =
+      "// cognity: ignore\nint a(int n) { return b(n); }\n"
+      "int b(int n) { return a(n); }\n";
+    expect_ignored_recursion(c_ignored_recursion, Language::C, "c");
+    expect_ignored_recursion(c_ignored_recursion, Language::Cpp, "cpp");
   }
 
   {

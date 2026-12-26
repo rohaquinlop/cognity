@@ -144,8 +144,21 @@ static string compute_ancestor_qual(TSNode n, const string& src) {
 
 std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
                                                       const string& src) {
+  return build_functions_with_ignored(root, src, /*include_ignored=*/false);
+}
+
+std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
+  TSNode root, const string& src, bool include_ignored) {
   std::vector<GSGNode> funcs;
+  if (include_ignored) {
+    scanner_ = nullptr;
+    collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+    return funcs;
+  }
+  IgnoreScanner scanner(root, src);
+  scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+  scanner_ = nullptr;
   return funcs;
 }
 
@@ -402,6 +415,7 @@ void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,
     TSNode ch = ts_node_named_child(n, i);
     string ty = t(ch);
     if (ty == "function_definition") {
+      if (scanner_ != nullptr && scanner_->is_ignored(ch, UINT32_MAX)) continue;
       string aq = compute_ancestor_qual(ch, src);
       string merged;
       if (qual.empty())
@@ -423,7 +437,9 @@ void CLikeGSGBuilder::collect_functions_in_scope(TSNode n, const string& src,
         TSNode inner = ts_node_named_child(ch, ti);
         string ity = t(inner);
         if (ity == "function_definition") {
-          out.emplace_back(build_function(inner, src, qual));
+          if (scanner_ == nullptr ||
+              !scanner_->is_ignored(inner, ts_node_start_point(ch).row))
+            out.emplace_back(build_function(inner, src, qual));
         } else if (ity == "field_declaration_list") {
           string q = qual;
           if (ti - 1 >= 0) {
