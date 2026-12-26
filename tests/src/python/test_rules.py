@@ -45,6 +45,17 @@ def r_switch(a):
             return 0
 
 
+def r_except_star(a):
+    try:
+        a()
+    except* ValueError:
+        if a:
+            return 1
+    except* TypeError:
+        return 2
+    return 0
+
+
 def r_try_catch_finally(a):
     try:
         if a:
