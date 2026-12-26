@@ -12,10 +12,14 @@ works.
 - `rule_cases()`: the rule fixtures `tests/src/<lang>/test_rules.<ext>`, one
   function per rule, with the expected score per function. A missing,
   unexpected, duplicated, or wrongly scored function fails the test.
-- `coverage_cases()`: the statement coverage gate. For each language it reads
-  `node-types.json`, expands statement supertypes, and requires each type in
-  `mapped` or `no_score`. A type in neither, in both, or absent from the
-  grammar fails.
+- `coverage_cases()`: the grammar coverage gate. For each language it reads
+  `node-types.json`, expands statement supertypes, adds `extra_types`, and
+  expands `extra_prefixes` (for example C/C++ `preproc_`). Every resulting
+  type must be in `mapped` or `no_score`. A type in neither, in both, or
+  absent from the grammar fails.
+- `construct_cases()`: a fixture table for clause and expression rules that
+  the statement gate cannot see. Each entry names a fixture function and its
+  expected complexity.
 
 Fixtures live in `tests/src/<lang>/`. They are analyzer inputs:
 
