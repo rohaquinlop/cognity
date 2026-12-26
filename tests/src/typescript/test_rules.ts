@@ -50,6 +50,13 @@ function r_do_while(a: number): unknown {
   } while (a);
 }
 
+function r_case_bool(x: number, a: number, b: number): unknown {
+  switch (x) {
+    case a && b:
+      return 1;
+  }
+}
+
 function r_switch(a: number): unknown {
   switch (a) {
     case 1:

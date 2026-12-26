@@ -437,6 +437,7 @@ void StmtBuilderBase::build_switch(TSNode n, const string& src,
     cs.loc = loc(cc);
     if (type_in(spec_.case_types, grammar_type(cc))) {
       TSNode value = child_field(cc, "value");
+      push_header(cs, value, src);
       uint32_t cm = ts_node_named_child_count(cc);
       for (uint32_t i = 0; i < cm; ++i) {
         TSNode ch = ts_node_named_child(cc, i);

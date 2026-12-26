@@ -1426,6 +1426,7 @@ static std::vector<RuleCase> rule_cases() {
   };
   const auto js_ts = with({
     {"r_do_while", 1},
+    {"r_case_bool", 2},
     {"r_try_catch_finally", 5},
     {"r_arrow_nesting", 2},
     {"r_nested_function", 2},
@@ -1461,6 +1462,7 @@ static std::vector<RuleCase> rule_cases() {
   });
   auto ts = js_ts;
   ts.insert({
+    {"r_case_bool", 2},
     {"RAbs::m", 1},
     {"RAbsRec::m", 2},
     {"RNs::f", 1},
@@ -1498,6 +1500,7 @@ static std::vector<RuleCase> rule_cases() {
      .lang = Language::C,
      .functions = with({
        {"r_do_while", 1},
+       {"r_case_bool", 2},
        {"r_labeled_while", 1},
        {"r_bool_in_declaration", 1},
        {"r_goto", 2},
@@ -1511,6 +1514,7 @@ static std::vector<RuleCase> rule_cases() {
      .lang = Language::Cpp,
      .functions = with({
        {"r_do_while", 1},
+       {"r_case_bool", 2},
        {"r_try_catch", 4},
        {"r_lambda_nesting", 2},
        {"r_range_for", 3},
