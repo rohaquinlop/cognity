@@ -1167,39 +1167,75 @@ static bool apply_top_level_key(const std::string& raw_key,
     return read_string_or_list(value, ignored, error, raw_key);
   }
 
-  if (key == "snapshot_create" || key == "snapshot_ignore" || key == "failed" ||
-      key == "no_ignore" || key == "report_ignored" || key == "force_exclude") {
+  if (key == "snapshot_create" || key == "snapshot_ignore") {
     bool ignored = false;
     return read_bool(value, ignored, error, raw_key);
+  }
+
+  if (key == "failed" || key == "no_ignore" || key == "report_ignored" ||
+      key == "force_exclude") {
+    bool parsed = false;
+    if (!read_bool(value, parsed, error, raw_key)) return false;
+    if (key == "failed") {
+      cfg.args.failed = parsed;
+      cfg.present.failed = true;
+    } else if (key == "no_ignore") {
+      cfg.args.no_ignore = parsed;
+      cfg.present.no_ignore = true;
+    } else if (key == "report_ignored") {
+      cfg.args.report_ignored = parsed;
+      cfg.present.report_ignored = true;
+    } else {
+      cfg.args.force_exclude = parsed;
+      cfg.present.force_exclude = true;
+    }
+    return true;
   }
 
   if (key == "color") {
     string text;
     if (!read_string(value, text, error, raw_key)) return false;
     string lower = to_lower(text);
-    if (lower != "auto" && lower != "yes" && lower != "no")
+    if (lower == "auto")
+      cfg.args.color = ColorMode::Auto;
+    else if (lower == "yes")
+      cfg.args.color = ColorMode::Yes;
+    else if (lower == "no")
+      cfg.args.color = ColorMode::No;
+    else
       return invalid_value(error, raw_key, value.loc);
+    cfg.present.color = true;
     return true;
   }
 
   if (key == "output_format") {
     std::vector<string> formats;
     if (!read_string_or_list(value, formats, error, raw_key)) return false;
+    std::vector<OutputFormat> parsed_formats;
     bool csv = false;
     bool json = false;
     for (const auto& raw_format : formats) {
       string format = to_lower(raw_format);
-      if (format == "csv")
+      if (format == "csv") {
         csv = true;
-      else if (format == "json")
+        parsed_formats.push_back(OutputFormat::Csv);
+      } else if (format == "json") {
         json = true;
-      else if (format != "gitlab" && format != "sarif")
+        parsed_formats.push_back(OutputFormat::Json);
+      } else if (format == "gitlab") {
+        parsed_formats.push_back(OutputFormat::Gitlab);
+      } else if (format == "sarif") {
+        parsed_formats.push_back(OutputFormat::Sarif);
+      } else {
         return invalid_value(error, raw_key, value.loc);
+      }
     }
+    cfg.args.output_formats = std::move(parsed_formats);
     cfg.args.output_csv = csv;
     cfg.args.output_json = json;
     cfg.present.output_csv = true;
     cfg.present.output_json = true;
+    cfg.present.output_formats = true;
     return true;
   }
 
@@ -1208,6 +1244,11 @@ static bool apply_top_level_key(const std::string& raw_key,
     if (!read_string(value, text, error, raw_key)) return false;
     cfg.output = std::move(text);
     return true;
+  }
+
+  if (key == "plain") {
+    bool ignored = false;
+    return read_bool(value, ignored, error, raw_key);
   }
 
   if (key == "cache_dir") {
@@ -1620,7 +1661,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
         return result;
       }
     }
-    if (loaded.config.output.has_value() &&
+    if (loaded.config.output.has_value() && !parsed.has_output &&
         !is_within(root, fs::path(*loaded.config.output))) {
       result.ok = false;
       result.error =

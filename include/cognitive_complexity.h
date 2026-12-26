@@ -25,6 +25,7 @@ struct FunctionComplexity {
   unsigned int start_col;
   unsigned int end_col;
   std::vector<LineComplexity> lines;
+  unsigned int end_row{0};
 };
 
 struct FileComplexity {
@@ -37,17 +38,35 @@ struct CodeComplexity {
   std::vector<FunctionComplexity> functions;
 };
 
+struct IgnoredLocation {
+  unsigned int line{0};
+  std::string comment;
+};
+
+struct RemovableIgnore {
+  unsigned int line{0};
+  std::string comment;
+  std::string function;
+  unsigned int complexity{0};
+};
+
 struct FileAnalysis {
   std::vector<FunctionComplexity> functions;
   unsigned int module_complexity{0};
   unsigned int complexity{0};
+  std::vector<IgnoredLocation> ignored_locations;
+  std::vector<RemovableIgnore> removable_ignores;
 };
 
 FileAnalysis analyze_file_complexity(const std::string&, TSParser*, Language,
-                                     bool check_script = false);
+                                     bool check_script = false,
+                                     bool no_ignore = false,
+                                     bool collect_ignores = false,
+                                     unsigned int max_complexity_allowed = 15);
 
 std::vector<FunctionComplexity> functions_complexity_file(
-  const std::string&, TSParser*, Language, bool check_script = false);
+  const std::string&, TSParser*, Language, bool check_script = false,
+  bool no_ignore = false);
 
 std::pair<unsigned int, std::vector<LineComplexity>>
 compute_cognitive_complexity_gsg(const GSGNode&, int);

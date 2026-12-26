@@ -13,30 +13,69 @@ inline void print_usage() {
     << "Usage: cognity <paths...> [options]\n"
        "\n"
        "Options:\n"
-       "  -mx, --max-complexity <int>   Max allowed complexity (default 15)\n"
-       "  -q,  --quiet                  Quiet mode (no output; exit code "
+       "  -mx, --max-complexity-allowed <int>\n"
+       "                                Max allowed complexity (default 15)\n"
+       "  -q,  --quiet[=true|false]     Quiet mode (no output; exit code "
        "only)\n"
-       "  -i,  --ignore-complexity      Ignore max complexity threshold\n"
-       "  -d,  --detail <low|normal>    Detail level (default normal)\n"
-       "  -s,  --sort <asc|desc|name>   Sort order (default name)\n"
-       "  -csv, --output-csv            Output CSV\n"
-       "  -json, --output-json          Output JSON\n"
-       "  -l,  --lang <list>            Comma-separated languages filter "
-       "(e.g. py,js)\n"
-       "  -x,  --exclude <list>         Comma-separated files/dirs to "
-       "exclude\n"
-       "  -fw, --max-fn-width <int>     Truncate function names to width "
-       "when printing\n"
+       "  -i,  --ignore-complexity[=true|false]\n"
+       "                                Ignore max complexity threshold\n"
+       "  -f,  --failed[=true|false]    Show only functions over the "
+       "threshold\n"
+       "  -C,  --color <auto|yes|no>    Color output mode (default auto)\n"
+       "       --detail <low|normal>    Detail level (default normal; "
+       "long-only)\n"
+       "  -s,  --sort <asc|desc|file_name>\n"
+       "                                Sort order (default asc)\n"
+       "  -e,  --exclude <list>         Comma-separated files/dirs to exclude\n"
+       "  -x,                           Old alias for --exclude\n"
+       "       --output <path|->        Output path, directory, or - for "
+       "stdout\n"
+       "       --output-format <csv|json|gitlab|sarif>\n"
+       "                                Machine-readable output format(s)\n"
+       "  -t,  --top <int>              Show only the top N functions\n"
+       "       --plain[=true|false]     Plain console output\n"
+       "       --no-ignore[=true|false] Ignore inline ignore comments\n"
+       "       --report-ignored[=true|false]\n"
+       "                                Report inline ignore markers\n"
+       "       --force-exclude[=true|false]\n"
+       "                                Apply excludes to explicit file "
+       "inputs\n"
+       "       --config <path>          Load a specific config file\n"
+       "       --isolated[=true|false]  Do not load any config file\n"
+       "  -csv, --output-csv           Legacy alias: CSV to stdout\n"
+       "  -json, --output-json         Legacy alias: JSON to stdout\n"
+       "  -l,  --lang <list>            Comma-separated languages filter (e.g. "
+       "py,js)\n"
+       "  -fw, --max-fn-width <int>     Truncate function names to width when "
+       "printing\n"
+       "       --check-script[=true|false]\n"
+       "                                Include module scope and <module> row\n"
        "  -h,  --help                   Show this help and exit\n"
-       "       --version                Show version and exit\n"
-       "       --check-script           Include module scope and <module> row\n"
+       "  -V,  --version                Show version and exit\n"
        "\n"
-       "Note: place options after paths; directories are scanned "
-       "recursively.\n"
+       "Reserved options (parsed; behavior lands with #52/#53):\n"
+       "       --select <list>          Refactoring rule selection (#52)\n"
+       "       --ignore <list>          Refactoring rule ignore list (#52)\n"
+       "       --suggest-refactors[=true|false] (#52)\n"
+       "       --fix[=true|false]       Apply safe fixes (#52)\n"
+       "       --dry-run[=true|false]   Show fixes without writing (#52)\n"
+       "       --explain <RULE>         Explain a refactoring rule (#52)\n"
+       "       --snapshot-create[=true|false] (#53)\n"
+       "       --snapshot-ignore[=true|false] (#53)\n"
+       "  -d,  --diff <ref>             Compare against a git ref (#53)\n"
+       "       --diff-only <ref>        Show a git diff without enforcement "
+       "(#53)\n"
+       "       --staged[=true|false]    Compare staged changes (#53)\n"
+       "       --cache-dir <path>       Analysis cache directory (#53)\n"
        "\n"
-       "Also supports a cognity.toml file in the working directory\n"
-       "to provide default values for the same options. CLI options\n"
-       "override the config file.\n";
+       "Note: place options after paths; directories are scanned recursively.\n"
+       "\n"
+       "Config files are searched in this order: complexipy.toml,\n"
+       ".complexipy.toml, pyproject.toml [tool.complexipy], then "
+       "cognity.toml.\n"
+       "CLI options override the config file. Use --config or --isolated to "
+       "pin\n"
+       "the config source.\n";
 }
 
 inline void print_version() {
@@ -69,6 +108,17 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
       cli_args.output_csv = file_cfg.args.output_csv;
     if (file_cfg.present.output_json)
       cli_args.output_json = file_cfg.args.output_json;
+    if (file_cfg.present.output_formats)
+      cli_args.output_formats = file_cfg.args.output_formats;
+    if (file_cfg.present.failed) cli_args.failed = file_cfg.args.failed;
+    if (file_cfg.present.color) cli_args.color = file_cfg.args.color;
+    if (file_cfg.present.no_ignore)
+      cli_args.no_ignore = file_cfg.args.no_ignore;
+    if (file_cfg.present.report_ignored)
+      cli_args.report_ignored = file_cfg.args.report_ignored;
+    if (file_cfg.present.force_exclude)
+      cli_args.force_exclude = file_cfg.args.force_exclude;
+    if (file_cfg.output.has_value()) cli_args.output = *file_cfg.output;
     if (file_cfg.present.max_fn_width)
       cli_args.max_function_width = file_cfg.args.max_function_width;
     if (file_cfg.present.languages)
@@ -79,7 +129,7 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
       cli_args.check_script = file_cfg.args.check_script;
   }
 
-  // Apply CLI overrides where present
+  // Apply CLI overrides where present.
   if (parsed.has_max_complexity)
     cli_args.max_complexity_allowed = parsed.args.max_complexity_allowed;
   if (parsed.has_quiet) cli_args.quiet = parsed.args.quiet;
@@ -89,12 +139,41 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
   if (parsed.has_sort) cli_args.sort = parsed.args.sort;
   if (parsed.has_output_csv) cli_args.output_csv = parsed.args.output_csv;
   if (parsed.has_output_json) cli_args.output_json = parsed.args.output_json;
+  if (parsed.has_output_formats)
+    cli_args.output_formats = parsed.args.output_formats;
+  if (parsed.has_output) cli_args.output = parsed.args.output;
+  if (parsed.has_failed) cli_args.failed = parsed.args.failed;
+  if (parsed.has_color) cli_args.color = parsed.args.color;
+  if (parsed.has_top) cli_args.top = parsed.args.top;
+  if (parsed.has_plain) cli_args.plain = parsed.args.plain;
   if (parsed.has_max_fn_width)
     cli_args.max_function_width = parsed.args.max_function_width;
   if (parsed.has_lang) cli_args.languages = parsed.args.languages;
   if (parsed.has_paths) cli_args.paths = parsed.args.paths;
   if (parsed.has_excludes) cli_args.excludes = parsed.args.excludes;
   if (parsed.has_check_script) cli_args.check_script = parsed.args.check_script;
+  if (parsed.has_no_ignore) cli_args.no_ignore = parsed.args.no_ignore;
+  if (parsed.has_report_ignored)
+    cli_args.report_ignored = parsed.args.report_ignored;
+  if (parsed.has_force_exclude)
+    cli_args.force_exclude = parsed.args.force_exclude;
+  if (parsed.has_config) cli_args.config_path = parsed.args.config_path;
+  if (parsed.has_isolated) cli_args.isolated = parsed.args.isolated;
+  if (parsed.has_select) cli_args.select = parsed.args.select;
+  if (parsed.has_ignore) cli_args.ignore = parsed.args.ignore;
+  if (parsed.has_snapshot_create)
+    cli_args.snapshot_create = parsed.args.snapshot_create;
+  if (parsed.has_snapshot_ignore)
+    cli_args.snapshot_ignore = parsed.args.snapshot_ignore;
+  if (parsed.has_diff) cli_args.diff = parsed.args.diff;
+  if (parsed.has_diff_only) cli_args.diff_only = parsed.args.diff_only;
+  if (parsed.has_staged) cli_args.staged = parsed.args.staged;
+  if (parsed.has_cache_dir) cli_args.cache_dir = parsed.args.cache_dir;
+  if (parsed.has_suggest_refactors)
+    cli_args.suggest_refactors = parsed.args.suggest_refactors;
+  if (parsed.has_fix) cli_args.fix = parsed.args.fix;
+  if (parsed.has_dry_run) cli_args.dry_run = parsed.args.dry_run;
+  if (parsed.has_explain) cli_args.explain = parsed.args.explain;
 
   return cli_args;
 }

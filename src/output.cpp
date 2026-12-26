@@ -17,7 +17,10 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <iomanip>
+#include <ranges>
+#include <utility>
 
 #include "../include/output.h"
 
@@ -86,14 +89,18 @@ const char* code(Style s) {
   return "";
 }
 
-void Painter::init(bool json_mode, bool csv_mode) {
-  if (json_mode || csv_mode) {
+void Painter::init(bool json_mode, bool csv_mode, ColorMode color, bool plain) {
+  if (json_mode || csv_mode || plain || color == ColorMode::No) {
     out_enabled = false;
     err_enabled = false;
     return;
   }
-
   enable_win_vt_if_possible(cfg, true, true);
+  if (color == ColorMode::Yes) {
+    out_enabled = true;
+    err_enabled = true;
+    return;
+  }
   out_enabled = stream_supports_color(std::cout, false, cfg);
   err_enabled = stream_supports_color(std::cerr, true, cfg);
 }
@@ -111,9 +118,18 @@ bool any_exceeds(const std::vector<Row>& rows, int max_complexity_allowed,
   return false;
 }
 
+static std::string lower_ascii(std::string value) {
+  for (char& c : value)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return value;
+}
+
 static inline void sort_rows(std::vector<Row>& rows, SortType sort) {
   auto rows_cmp_name = [](const Row& a, const Row& b) {
     if (a.file != b.file) return a.file < b.file;
+    const std::string a_lower = lower_ascii(a.fn.name);
+    const std::string b_lower = lower_ascii(b.fn.name);
+    if (a_lower != b_lower) return a_lower < b_lower;
     if (a.fn.name != b.fn.name) return a.fn.name < b.fn.name;
     if (a.fn.row != b.fn.row) return a.fn.row < b.fn.row;
     return a.fn.complexity < b.fn.complexity;
@@ -148,6 +164,9 @@ static inline void sort_rows(std::vector<Row>& rows, SortType sort) {
 
 void sort_functions(std::vector<FunctionComplexity>& functions, SortType sort) {
   auto cmp_name = [](const FunctionComplexity& a, const FunctionComplexity& b) {
+    const std::string a_lower = lower_ascii(a.name);
+    const std::string b_lower = lower_ascii(b.name);
+    if (a_lower != b_lower) return a_lower < b_lower;
     if (a.name != b.name) return a.name < b.name;
     if (a.row != b.row) return a.row < b.row;
     return a.complexity < b.complexity;
@@ -175,54 +194,76 @@ void sort_functions(std::vector<FunctionComplexity>& functions, SortType sort) {
   }
 }
 
+static void filter_rows(std::vector<Row>& rows, int max_complexity_allowed,
+                        bool ignore_complexity, DetailType detail,
+                        bool failed) {
+  const auto exceeds = [&](const Row& r) {
+    return std::cmp_less_equal(r.fn.complexity, max_complexity_allowed);
+  };
+  if (failed) {
+    auto tail = std::ranges::remove_if(rows, exceeds);
+    rows.erase(tail.begin(), rows.end());
+    return;
+  }
+  if (detail == LOW && !ignore_complexity) {
+    auto tail = std::ranges::remove_if(rows, exceeds);
+    rows.erase(tail.begin(), rows.end());
+  }
+}
+
+std::string render_json(std::vector<Row> rows, SortType sort,
+                        int max_complexity_allowed, bool ignore_complexity,
+                        DetailType detail, bool failed) {
+  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
+  sort_rows(rows, sort);
+  return serialize_json(rows);
+}
+
+std::string render_csv(std::vector<Row> rows, SortType sort,
+                       int max_complexity_allowed, bool ignore_complexity,
+                       DetailType detail, bool failed) {
+  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
+  sort_rows(rows, sort);
+  return serialize_csv(rows);
+}
+
 void print_json(std::vector<Row> rows, SortType sort,
                 int max_complexity_allowed, bool ignore_complexity,
                 DetailType detail) {
-  if (detail == LOW && !ignore_complexity) {
-    rows.erase(std::remove_if(rows.begin(), rows.end(),
-                              [&](const Row& r) {
-                                return r.fn.complexity <=
-                                       (unsigned)max_complexity_allowed;
-                              }),
-               rows.end());
-  }
-  sort_rows(rows, sort);
-  std::cout << serialize_json(rows);
+  std::cout << render_json(std::move(rows), sort, max_complexity_allowed,
+                           ignore_complexity, detail, false);
 }
 
 void print_csv(std::vector<Row> rows, SortType sort, int max_complexity_allowed,
                bool ignore_complexity, DetailType detail) {
-  if (detail == LOW && !ignore_complexity) {
-    rows.erase(std::remove_if(rows.begin(), rows.end(),
-                              [&](const Row& r) {
-                                return r.fn.complexity <=
-                                       (unsigned)max_complexity_allowed;
-                              }),
-               rows.end());
-  }
-  sort_rows(rows, sort);
-  std::cout << serialize_csv(rows);
+  std::cout << render_csv(std::move(rows), sort, max_complexity_allowed,
+                          ignore_complexity, detail, false);
 }
 
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
                  int max_complexity_allowed, bool ignore_complexity, bool quiet,
-                 DetailType detail) {
+                 DetailType detail, bool failed, bool plain, int top,
+                 ColorMode color) {
   // Quiet mode: suppress all output entirely
   if (quiet) return;
 
+  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
+  if (top > 0) {
+    sort = DESC;
+  }
   sort_rows(rows, sort);
+  if (top > 0 && static_cast<size_t>(top) < rows.size())
+    rows.resize(static_cast<size_t>(top));
+
+  if (plain) {
+    for (const auto& r : rows)
+      std::cout << r.file << ':' << row_line_start(r) << ' ' << r.fn.name << ' '
+                << r.fn.complexity << '\n';
+    return;
+  }
 
   term::Painter painter;
-  painter.init(false, false);
-
-  if ((detail == LOW) && !ignore_complexity) {
-    rows.erase(std::remove_if(rows.begin(), rows.end(),
-                              [&](const Row& r) {
-                                return r.fn.complexity <=
-                                       (unsigned)max_complexity_allowed;
-                              }),
-               rows.end());
-  }
+  painter.init(false, false, color, plain);
 
   const std::string file_header = "File";
   const std::string func_header = "Function";
