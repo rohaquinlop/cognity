@@ -97,3 +97,5 @@ endif()
 if(NOT out_decorated MATCHES "\"line_end\": 5,")
   message(FATAL_ERROR "Decorated function line_end mismatch: ${out_decorated}")
 endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/cli_parity.cmake")

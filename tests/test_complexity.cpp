@@ -2988,6 +2988,466 @@ static bool run_config_tests() {
   return ok;
 }
 
+static CLI_PARSE_RESULT parse_test_args(std::vector<std::string> args) {
+  return parse_arguments_relaxed(args);
+}
+
+static nlohmann::json parse_json_checked(const std::string& text) {
+  try {
+    return nlohmann::json::parse(text);
+  } catch (const nlohmann::json::exception&) {
+    return {};
+  }
+}
+
+static bool expect_parse_throws(const std::vector<std::string>& args,
+                                const char* label) {
+  auto copy = args;
+  try {
+    (void)parse_arguments_relaxed(copy);
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+  std::cerr << "CLI parse should fail for " << label << "\n";
+  return false;
+}
+
+static bool run_cli_tests() {
+  bool ok = true;
+  auto check = [&](bool condition, const std::string& message) {
+    if (condition) return;
+    std::cerr << "CLI test: " << message << "\n";
+    ok = false;
+  };
+
+  {
+    auto parsed = parse_test_args(
+      {"src", "--failed", "--color", "yes", "--sort", "file_name", "--output",
+       "-", "--output-format", "csv,json", "--top", "3", "--plain",
+       "--no-ignore", "--report-ignored", "--force-exclude"});
+    check(parsed.args.paths.size() == 1 && parsed.args.paths[0] == "src",
+          "path should parse before options");
+    check(parsed.has_failed && parsed.args.failed, "failed flag");
+    check(parsed.has_color && parsed.args.color == ColorMode::Yes, "color yes");
+    check(parsed.args.sort == NAME, "file_name sort maps to NAME");
+    check(parsed.has_output && parsed.args.output == "-", "output dash");
+    check(parsed.has_output_formats && parsed.args.output_formats.size() == 2 &&
+            parsed.args.output_formats[0] == OutputFormat::Csv &&
+            parsed.args.output_formats[1] == OutputFormat::Json,
+          "comma output formats");
+    check(parsed.has_top && parsed.args.top == 3, "top value");
+    check(parsed.has_plain && parsed.args.plain, "plain flag");
+    check(parsed.has_no_ignore && parsed.args.no_ignore, "no-ignore flag");
+    check(parsed.has_report_ignored && parsed.args.report_ignored,
+          "report-ignored flag");
+    check(parsed.has_force_exclude && parsed.args.force_exclude,
+          "force-exclude flag");
+  }
+
+  {
+    auto parsed = parse_test_args(
+      {"src", "--quiet=false", "--ignore-complexity=false", "--failed=true",
+       "--staged=false", "--plain=false", "--no-ignore=false",
+       "--report-ignored=false", "--force-exclude=false", "--isolated=false",
+       "--check-script=false", "--snapshot-create=false",
+       "--snapshot-ignore=false", "--suggest-refactors=false", "--fix=false",
+       "--dry-run=false"});
+    check(parsed.has_quiet && !parsed.args.quiet, "quiet=false override");
+    check(parsed.has_ignore_complexity && !parsed.args.ignore_complexity,
+          "ignore-complexity=false override");
+    check(parsed.has_failed && parsed.args.failed, "failed=true");
+    check(parsed.has_staged && !parsed.args.staged, "staged=false");
+    check(parsed.has_plain && !parsed.args.plain, "plain=false");
+    check(parsed.has_no_ignore && !parsed.args.no_ignore, "no-ignore=false");
+    check(parsed.has_report_ignored && !parsed.args.report_ignored,
+          "report-ignored=false");
+    check(parsed.has_force_exclude && !parsed.args.force_exclude,
+          "force-exclude=false");
+    check(parsed.has_isolated && !parsed.args.isolated, "isolated=false");
+    check(parsed.has_check_script && !parsed.args.check_script,
+          "check-script=false");
+    check(parsed.has_snapshot_create && !parsed.args.snapshot_create &&
+            parsed.has_snapshot_ignore && !parsed.args.snapshot_ignore,
+          "snapshot bool false");
+    check(parsed.has_suggest_refactors && !parsed.args.suggest_refactors &&
+            parsed.has_fix && !parsed.args.fix && parsed.has_dry_run &&
+            !parsed.args.dry_run,
+          "refactor bool false");
+  }
+
+  {
+    auto parsed =
+      parse_test_args({"src", "-qf", "-C", "no", "-s", "desc", "-t", "2", "-d",
+                       "main", "--detail", "low", "-e", "a,b", "-x", "c"});
+    check(parsed.args.quiet && parsed.args.failed, "short cluster -qf");
+    check(parsed.args.color == ColorMode::No, "short color value");
+    check(parsed.args.sort == DESC, "short sort value");
+    check(parsed.args.top == 2, "short top value");
+    check(parsed.has_diff && parsed.args.diff == "main", "-d is diff");
+    check(parsed.has_detail && parsed.args.detail == LOW,
+          "--detail remains long-only");
+    check(parsed.args.excludes.size() == 3 && parsed.args.excludes[0] == "a" &&
+            parsed.args.excludes[1] == "b" && parsed.args.excludes[2] == "c",
+          "exclude aliases and comma lists");
+  }
+
+  {
+    auto parsed = parse_test_args({"src",
+                                   "--select",
+                                   "C001,C002",
+                                   "--select",
+                                   "C003",
+                                   "--ignore",
+                                   "C007,C008",
+                                   "--snapshot-create",
+                                   "--snapshot-ignore",
+                                   "--diff",
+                                   "main",
+                                   "--diff-only",
+                                   "dev",
+                                   "--staged",
+                                   "--cache-dir",
+                                   ".cache",
+                                   "--suggest-refactors",
+                                   "--fix",
+                                   "--dry-run",
+                                   "--explain",
+                                   "C001"});
+    check(parsed.has_select && parsed.args.select.size() == 3 &&
+            parsed.args.select[2] == "C003",
+          "select fields parse");
+    check(parsed.has_ignore && parsed.args.ignore.size() == 2 &&
+            parsed.args.ignore[1] == "C008",
+          "ignore fields parse");
+    check(parsed.has_snapshot_create && parsed.args.snapshot_create &&
+            parsed.has_snapshot_ignore && parsed.args.snapshot_ignore,
+          "snapshot fields parse");
+    check(parsed.has_diff && parsed.args.diff == "main" &&
+            parsed.has_diff_only && parsed.args.diff_only == "dev",
+          "diff fields parse");
+    check(parsed.has_staged && parsed.args.staged, "staged field parse");
+    check(parsed.has_cache_dir && parsed.args.cache_dir == ".cache",
+          "cache-dir field parse");
+    check(parsed.has_suggest_refactors && parsed.args.suggest_refactors &&
+            parsed.has_fix && parsed.args.fix && parsed.has_dry_run &&
+            parsed.args.dry_run,
+          "refactor fields parse");
+    check(parsed.has_explain && parsed.args.explain == "C001",
+          "explain field parse");
+  }
+
+  {
+    auto parsed = parse_test_args(
+      {"src", "--max-complexity-allowed", "7", "--output-format", "sarif",
+       "--output-format", "gitlab", "--config", "ci.toml"});
+    check(parsed.has_max_complexity && parsed.args.max_complexity_allowed == 7,
+          "max-complexity-allowed parse");
+    check(parsed.args.output_formats.size() == 2 &&
+            parsed.args.output_formats[0] == OutputFormat::Sarif &&
+            parsed.args.output_formats[1] == OutputFormat::Gitlab,
+          "repeated output formats parse");
+    check(parsed.has_config && parsed.args.config_path == "ci.toml",
+          "config path parse");
+  }
+
+  {
+    auto parsed = parse_test_args({"--quiet", "false"});
+    check(parsed.args.quiet && parsed.args.paths.size() == 1 &&
+            parsed.args.paths[0] == "false",
+          "space-separated bool value stays a path");
+    parsed = parse_test_args({"-mx", "5", "-json", "src"});
+    check(parsed.args.max_complexity_allowed == 5 && parsed.args.output_json,
+          "legacy aliases parse");
+    check(parsed.args.paths.size() == 1 && parsed.args.paths[0] == "src",
+          "paths after options parse");
+    parsed = parse_test_args({"src", "--sort", "name"});
+    check(parsed.args.sort == NAME, "old name sort alias");
+    parsed = parse_test_args({"src"});
+    check(parsed.args.sort == ASC, "default sort is asc");
+    parsed = parse_test_args({"src", "-V"});
+    check(parsed.has_version && parsed.args.show_version, "-V version alias");
+  }
+
+  check(expect_parse_throws({"src", "--color", "maybe"}, "invalid color"),
+        "invalid color should throw");
+  check(expect_parse_throws({"src", "--top", "0"}, "top zero"),
+        "top zero should throw");
+  check(expect_parse_throws({"src", "--output-format", "xml"},
+                            "invalid output format"),
+        "invalid output format should throw");
+  check(expect_parse_throws({"src", "--sort", "sideways"}, "invalid sort"),
+        "invalid sort should throw");
+  check(expect_parse_throws({"src", "--failed=maybe"}, "invalid bool"),
+        "invalid bool should throw");
+  check(expect_parse_throws({"src", "--plain", "--quiet"}, "plain quiet"),
+        "plain and quiet conflict");
+  check(expect_parse_throws({"src", "--config", "a.toml", "--isolated"},
+                            "config isolated"),
+        "config and isolated conflict");
+
+  {
+    ConfigTempDir dir("cli_wiring");
+    write_config_file(
+      dir.path / "complexipy.toml",
+      "failed = false\ncolor = \"yes\"\noutput-format = [\"json\"]\n"
+      "output = \"out/res.json\"\nno-ignore = true\nreport-ignored = true\n"
+      "force-exclude = true\n");
+    auto loaded = load_config(dir.path.string());
+    check(loaded.config.loaded, "config should load");
+    check(loaded.config.args.failed == false && loaded.config.present.failed,
+          "failed config presence");
+    check(
+      loaded.config.args.color == ColorMode::Yes && loaded.config.present.color,
+      "color config value");
+    check(loaded.config.args.output_formats.size() == 1 &&
+            loaded.config.args.output_formats[0] == OutputFormat::Json &&
+            loaded.config.present.output_formats,
+          "output-format config value");
+    check(loaded.config.args.no_ignore && loaded.config.present.no_ignore &&
+            loaded.config.args.report_ignored &&
+            loaded.config.present.report_ignored &&
+            loaded.config.args.force_exclude &&
+            loaded.config.present.force_exclude,
+          "ignore config values");
+    check(loaded.config.output.has_value() &&
+            *loaded.config.output == "out/res.json",
+          "output config value");
+
+    auto cli =
+      parse_test_args({"a.py", "--failed=true", "--color=no", "--output-format",
+                       "csv", "--output", "cli.csv", "--no-ignore=false",
+                       "--report-ignored=false", "--force-exclude=false"});
+    auto resolved = resolve_config(dir.path.string(), {}, cli);
+    check(resolved.ok, "config merge should succeed");
+    check(resolved.args.failed && resolved.args.color == ColorMode::No &&
+            resolved.args.output_formats.size() == 1 &&
+            resolved.args.output_formats[0] == OutputFormat::Csv &&
+            resolved.args.output == "cli.csv" && !resolved.args.no_ignore &&
+            !resolved.args.report_ignored && !resolved.args.force_exclude,
+          "CLI values should override config values");
+
+    cli = parse_test_args({"a.py"});
+    auto inside = resolve_config(dir.path.string(), {}, cli);
+    check(inside.ok, "valid config output inside project should resolve");
+    write_config_file(dir.path / "complexipy.toml",
+                      "output = \"../outside.json\"\n");
+    auto rejected = resolve_config(dir.path.string(), {}, cli);
+    check(!rejected.ok && text_has(rejected.error, "'output'"),
+          "config output outside project rejected");
+    auto override_cli = parse_test_args({"a.py", "--output", "safe.json"});
+    auto allowed = resolve_config(dir.path.string(), {}, override_cli);
+    check(allowed.ok, "CLI output should bypass config output validation");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"a.py\"]\nmax_complexity = 7\n");
+    ConfigLoadOptions options;
+    options.config_path = (dir.path / "complexipy.toml").string();
+    auto named =
+      resolve_config(dir.path.string(), options, parse_test_args({"a.py"}));
+    check(named.ok && named.args.max_complexity_allowed == 7,
+          "named config should resolve");
+    ConfigLoadOptions isolated;
+    isolated.isolated = true;
+    write_config_file(dir.path / "complexipy.toml", "max_complexity = 1\n");
+    auto iso = resolve_config(dir.path.string(), isolated,
+                              parse_test_args({"a.py", "-mx", "9"}));
+    check(iso.ok && iso.args.max_complexity_allowed == 9 && !iso.loaded,
+          "isolated mode should ignore config files");
+  }
+
+  {
+    auto analyze_opts = [](const std::string& code, bool no_ignore,
+                           bool collect, unsigned int max_allowed) {
+      const LanguageInfo* info = language_info(Language::Python);
+      TSParser* parser = ts_parser_new();
+      ts_parser_set_language(parser, info->grammar("a.py"));
+      auto result = analyze_file_complexity(
+        code, parser, Language::Python, false, no_ignore, collect, max_allowed);
+      ts_parser_delete(parser);
+      return result;
+    };
+    const std::string code =
+      "# cognity: ignore\n"
+      "def stale(x):\n"
+      "    return x\n"
+      "\n"
+      "def live(x):  # complexipy: ignore\n"
+      "    if x:\n"
+      "        if x > 1:\n"
+      "            return 1\n"
+      "    return 0\n"
+      "\n"
+      "def normal(x):\n"
+      "    return x\n";
+    auto filtered = analyze_opts(code, false, true, 15);
+    check(
+      filtered.functions.size() == 1 && filtered.functions[0].name == "normal",
+      "markers should hide functions by default");
+    check(filtered.ignored_locations.size() == 2 &&
+            filtered.ignored_locations[0].line == 2 &&
+            filtered.ignored_locations[0].comment == "# cognity: ignore" &&
+            filtered.ignored_locations[1].line == 5 &&
+            filtered.ignored_locations[1].comment == "# complexipy: ignore",
+          "ignored locations should report def lines and normalized markers");
+    check(filtered.removable_ignores.size() == 2 &&
+            filtered.removable_ignores[0].function == "stale" &&
+            filtered.removable_ignores[1].function == "live",
+          "removable ignores should list functions under threshold");
+
+    auto no_ignore = analyze_opts(code, true, true, 0);
+    check(no_ignore.functions.size() == 3,
+          "no-ignore should include suppressed functions");
+    check(no_ignore.ignored_locations.size() == 2,
+          "report markers still present under no-ignore");
+    check(no_ignore.removable_ignores.size() == 1 &&
+            no_ignore.removable_ignores[0].function == "stale",
+          "threshold should filter stale markers");
+    auto body_marker = analyze_opts(
+      "def f(x):\n    # cognity: ignore\n    if x:\n        return 1\n", false,
+      true, 15);
+    check(body_marker.ignored_locations.empty(),
+          "body marker should not be reported as whole-function suppression");
+    auto decorator_marker = analyze_opts(
+      "# cognity: ignore\n@deco\ndef decorated(x):\n    return x\n", false,
+      true, 15);
+    check(decorator_marker.functions.empty() &&
+            decorator_marker.ignored_locations.size() == 1 &&
+            decorator_marker.ignored_locations[0].line == 3,
+          "decorator marker should attach to the def line");
+  }
+
+  {
+    try {
+      check(
+        report::sha256_hex("abc") ==
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "sha256 known vector");
+      std::vector<report::Row> rows;
+      FunctionComplexity fn{.name = "live",
+                            .complexity = 3,
+                            .row = 0,
+                            .start_col = 0,
+                            .end_col = 0,
+                            .lines = {}};
+      rows.push_back(report::Row{.file = "a.py", .fn = fn, .line_end = 5});
+      auto gitlab = parse_json_checked(report::serialize_gitlab(rows, 2));
+      check(gitlab.is_array() && gitlab.size() == 1 &&
+              gitlab[0]["check_name"] == "complexipy/cognitive-complexity" &&
+              gitlab[0]["fingerprint"] ==
+                "750c7575fb236ddb74a21fe52676e54d200230546e8c70a4367abc4a8721dd"
+                "0b" &&
+              gitlab[0]["severity"] == "minor" &&
+              gitlab[0]["location"]["path"] == "a.py" &&
+              gitlab[0]["location"]["lines"]["begin"] == 1,
+            "gitlab shape and fingerprint");
+      check(report::serialize_gitlab(rows, 5) == "[]\n", "gitlab empty report");
+      auto sarif = parse_json_checked(report::serialize_sarif(rows, 2));
+      check(sarif["version"] == "2.1.0" &&
+              sarif["runs"][0]["tool"]["driver"]["name"] == "complexipy" &&
+              sarif["runs"][0]["tool"]["driver"]["rules"][0]["id"] == "CC001" &&
+              sarif["runs"][0]["results"].size() == 1 &&
+              sarif["runs"][0]["results"][0]["ruleId"] == "CC001" &&
+              sarif["runs"][0]["results"][0]["level"] == "warning" &&
+              sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+                   ["region"]["endLine"] == 5 &&
+              sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+                   ["region"]["startLine"] == 1 &&
+              sarif["runs"][0]["results"][0]["locations"][0]["logicalLocations"]
+                   [0]["name"] == "live",
+            "sarif shape");
+      check(
+        sarif["runs"][0]["results"][0]["partialFingerprints"]
+             ["complexipyFindingHash/v1"] ==
+          "750c7575fb236ddb74a21fe52676e54d200230546e8c70a4367abc4a8721dd0b",
+        "sarif fingerprint");
+      auto empty_sarif = parse_json_checked(report::serialize_sarif(rows, 5));
+      check(empty_sarif["runs"][0]["results"].empty(), "sarif empty results");
+      std::vector<report::Row> uri_rows = rows;
+      uri_rows[0].file = "src/my file#1?.py";
+      auto uri_sarif = parse_json_checked(report::serialize_sarif(uri_rows, 2));
+      check(uri_sarif["runs"][0]["results"][0]["locations"][0]
+                     ["physicalLocation"]["artifactLocation"]["uri"] ==
+              "src/my%20file%231%3F.py",
+            "sarif uri percent encoding");
+    } catch (const nlohmann::json::exception&) {
+      check(false, "machine output JSON did not parse");
+    }
+  }
+
+  {
+    ConfigTempDir dir("output_paths");
+    std::vector<report::ResolvedOutput> resolved;
+    std::string error;
+    check(
+      !report::resolve_output_paths({OutputFormat::Csv, OutputFormat::Json},
+                                    "-", dir.path.string(), resolved, error) &&
+        text_has(error, "one report"),
+      "stdout multi-format rejected");
+    resolved.clear();
+    check(!report::resolve_output_paths({OutputFormat::Csv, OutputFormat::Json},
+                                        (dir.path / "out").string(),
+                                        dir.path.string(), resolved, error),
+          "multi-format without separator rejected");
+    resolved.clear();
+    const std::string out_dir = (dir.path / "out").string() + "/";
+    check(report::resolve_output_paths({OutputFormat::Csv, OutputFormat::Json},
+                                       out_dir, dir.path.string(), resolved,
+                                       error) &&
+            resolved.size() == 2 &&
+            std::filesystem::path(resolved[0].path).filename() ==
+              "complexipy-results.csv" &&
+            std::filesystem::path(resolved[1].path).filename() ==
+              "complexipy-results.json",
+          "multi-format directory output");
+    resolved.clear();
+    const auto nested = dir.path / "nested" / "deep" / "r.json";
+    check(report::resolve_output_paths({OutputFormat::Json}, nested.string(),
+                                       dir.path.string(), resolved, error) &&
+            resolved.size() == 1 &&
+            std::filesystem::path(resolved[0].path) == nested,
+          "single file output");
+    resolved.clear();
+    const auto default_json = dir.path / "results";
+    check(report::resolve_output_paths({OutputFormat::Json}, "", ".", resolved,
+                                       error) &&
+            resolved.size() == 1 &&
+            resolved[0].path == "./complexipy-results.json",
+          "default output path");
+    (void)default_json;
+  }
+
+  {
+    ConfigTempDir dir("sourcing_force");
+    write_temp_file(dir.path / "migrations" / "m.py",
+                    "def f(x):\n    return x\n");
+    write_temp_file(dir.path / "src" / ".hidden" / "h.py",
+                    "def h(x):\n    return x\n");
+    write_temp_file(dir.path / "src" / "a.py", "def a(x):\n    return x\n");
+    std::error_code cwd_ec;
+    auto original_cwd = std::filesystem::current_path(cwd_ec);
+    std::filesystem::current_path(dir.path, cwd_ec);
+    check(!cwd_ec, "change working directory for force-exclude test");
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({"migrations/m.py"}, {},
+                                        {"migrations/**"}, files, true);
+    check(files.empty(), "force-exclude should drop explicit excluded file");
+    files.clear();
+    sourcing::collect_source_files_impl({"migrations/m.py"}, {},
+                                        {"migrations/**"}, files, false);
+    check(files.size() == 1, "explicit excluded file stays without force");
+    files.clear();
+    SourcingReport report;
+    sourcing::collect_source_files_impl({"src"}, {}, {}, files, false, &report);
+    check(files.size() == 1, "hidden files stay excluded");
+    check(report.ignored_files.size() == 1 &&
+            text_has(report.ignored_files[0], "h.py"),
+          "report should list hidden skipped files");
+    std::filesystem::current_path(original_cwd, cwd_ec);
+  }
+
+  return ok;
+}
+
 int main() {
   const std::vector<std::tuple<std::string, Language, unsigned int>>
     file_totals = {
@@ -4389,6 +4849,7 @@ int main() {
   }
 
   if (!run_config_tests()) ok = false;
+  if (!run_cli_tests()) ok = false;
 
   const std::vector<std::pair<std::string_view, Language>> tokens = {
     {"py", Language::Python},
