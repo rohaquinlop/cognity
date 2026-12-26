@@ -5,16 +5,19 @@
 #include <iostream>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
 #include "../include/builders/javascript_gsg_builder.h"
 #include "../include/builders/python_gsg_builder.h"
 #include "../include/cognitive_complexity.h"
+#include "../include/config.h"
 #include "../include/gitignore.h"
 #include "../include/languages.h"
 #include "../include/output.h"
@@ -2209,6 +2212,615 @@ static bool check_coverage(const CoverageCase& cc) {
   return ok;
 }
 
+struct ConfigTempDir {
+  std::filesystem::path path;
+
+  explicit ConfigTempDir(const std::string& name) {
+    static int counter = 0;
+    const auto stamp = static_cast<long long>(
+      std::chrono::steady_clock::now().time_since_epoch().count());
+    path = std::filesystem::temp_directory_path() /
+           ("cognity_config_" + name + "_" + std::to_string(stamp) + "_" +
+            std::to_string(counter++));
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    std::filesystem::create_directories(path, ec);
+  }
+
+  ~ConfigTempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+
+  ConfigTempDir(const ConfigTempDir&) = delete;
+  ConfigTempDir& operator=(const ConfigTempDir&) = delete;
+};
+
+static void write_config_file(const std::filesystem::path& path,
+                              const std::string& text) {
+  std::error_code ec;
+  std::filesystem::create_directories(path.parent_path(), ec);
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << text;
+}
+
+static void remove_config_file(const std::filesystem::path& path) {
+  std::error_code ec;
+  std::filesystem::remove(path, ec);
+}
+
+static bool text_has(const std::string& text, const std::string& needle) {
+  return text.find(needle) != std::string::npos;
+}
+
+static std::string toml_basic_string(const std::string& value) {
+  std::string out = "\"";
+  for (char c : value) {
+    if (c == '\\')
+      out += "\\\\";
+    else if (c == '"')
+      out += "\\\"";
+    else
+      out += c;
+  }
+  out += '"';
+  return out;
+}
+
+static CLI_PARSE_RESULT cli_with_paths(std::vector<std::string> paths) {
+  CLI_PARSE_RESULT parsed;
+  parsed.args.paths = std::move(paths);
+  parsed.has_paths = !parsed.args.paths.empty();
+  return parsed;
+}
+
+static bool run_config_tests() {
+  bool ok = true;
+  auto check = [&](bool condition, const std::string& message) {
+    if (condition) return;
+    std::cerr << "Config test: " << message << "\n";
+    ok = false;
+  };
+
+  {
+    ConfigTempDir dir("precedence");
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 3\n");
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 9\n");
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool.complexipy]\nmax-complexity-allowed = 11\n");
+    write_config_file(dir.path / "cognity.toml",
+                      "paths = [\"src\"]\nmax_complexity = 13\n");
+
+    auto candidates = config_candidates(dir.path.string());
+    check(candidates.size() == 4, "expected four config candidates");
+    if (candidates.size() == 4) {
+      check(candidates[0].kind == ConfigFileKind::ComplexipyToml &&
+              candidates[1].kind == ConfigFileKind::DotComplexipyToml &&
+              candidates[2].kind == ConfigFileKind::PyprojectToml &&
+              candidates[3].kind == ConfigFileKind::CognityToml,
+            "candidate order should be Complexipy chain then cognity.toml");
+    }
+
+    auto result = load_config(dir.path.string());
+    check(result.error.empty(), "precedence load should not error");
+    check(result.config.loaded, "complexipy.toml should load");
+    check(result.config.args.max_complexity_allowed == 3,
+          "complexipy.toml should win");
+    check(std::filesystem::path(result.config.source_path).filename() ==
+            "complexipy.toml",
+          "source path should be complexipy.toml");
+    check(result.warnings.size() == 3,
+          "three shadow warnings expected for complexipy.toml");
+    bool shadowed_dot = false;
+    bool shadowed_pyproject = false;
+    bool shadowed_cognity = false;
+    for (const auto& warning : result.warnings) {
+      check(text_has(warning, "takes precedence over") &&
+              text_has(warning, "is not applied"),
+            "shadow warning should name precedence and omission");
+      shadowed_dot |= text_has(warning, ".complexipy.toml");
+      shadowed_pyproject |= text_has(warning, "pyproject.toml");
+      shadowed_cognity |= text_has(warning, "cognity.toml");
+    }
+    check(shadowed_dot && shadowed_pyproject && shadowed_cognity,
+          "shadow warnings should name each lower config file");
+
+    remove_config_file(dir.path / "complexipy.toml");
+    result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 9,
+      ".complexipy.toml should win after complexipy.toml is removed");
+    check(result.warnings.size() == 2,
+          "two shadow warnings expected for .complexipy.toml");
+
+    remove_config_file(dir.path / ".complexipy.toml");
+    result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 11,
+      "pyproject.toml should win after .complexipy.toml is removed");
+    check(result.warnings.size() == 1,
+          "one shadow warning expected for pyproject.toml");
+
+    remove_config_file(dir.path / "pyproject.toml");
+    result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 13,
+      "cognity.toml should be the final fallback");
+    check(result.warnings.empty(), "fallback should have no shadow warnings");
+  }
+
+  {
+    ConfigTempDir dir("pyproject");
+    write_config_file(
+      dir.path / "pyproject.toml",
+      "[project]\n"
+      "name = \"demo\"\n"
+      "version = \"1.0\"\n"
+      "requires-python = \">=3.10\"\n"
+      "dependencies = [\"requests\", \"click\"]\n"
+      "license = { text = \"MIT\" }\n"
+      "authors = [{ name = \"A\", email = \"a@example.com\" }]\n"
+      "\n"
+      "[tool.ruff]\n"
+      "line-length = 88\n"
+      "\n"
+      "[tool.complexipy]\n"
+      "paths = [\"src\", \"tests\"]\n"
+      "exclude = \"tests/**\"\n"
+      "max-complexity-allowed = 7\n"
+      "quiet = true\n"
+      "sort = \"desc\"\n"
+      "check-script = true\n"
+      "output-format = [\"json\"]\n"
+      "select = [\"C001\"]\n"
+      "ignore = \"C007\"\n"
+      "color = \"auto\"\n"
+      "snapshot-create = true\n");
+    write_config_file(dir.path / "cognity.toml", "max_complexity = 99\n");
+
+    auto result = load_config(dir.path.string());
+    check(result.error.empty(), "pyproject section load should not error");
+    check(result.config.loaded, "[tool.complexipy] should load");
+    check(result.config.args.max_complexity_allowed == 7,
+          "[tool.complexipy] max-complexity-allowed should apply");
+    check(result.config.args.paths.size() == 2 &&
+            result.config.args.paths[0] == "src" &&
+            result.config.args.paths[1] == "tests",
+          "[tool.complexipy] paths should load");
+    check(result.config.args.excludes.size() == 1 &&
+            result.config.args.excludes[0] == "tests/**",
+          "[tool.complexipy] exclude string should load");
+    check(result.config.args.quiet, "[tool.complexipy] quiet should load");
+    check(result.config.args.sort == DESC, "sort desc should load");
+    check(result.config.args.check_script, "check-script should load");
+    check(result.config.args.output_json, "output-format json should map");
+    check(result.warnings.size() == 1 &&
+            text_has(result.warnings[0], "cognity.toml"),
+          "cognity.toml should be reported as shadowed by pyproject.toml");
+
+    write_config_file(dir.path / "pyproject.toml",
+                      "[project]\nkind = \"library\"\n"
+                      "[tool.ruff]\nline-length = 88\n");
+    result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 99,
+      "pyproject without [tool.complexipy] should fall back to cognity.toml");
+    check(result.warnings.empty(),
+          "pyproject without [tool.complexipy] should not warn as shadowed");
+
+    remove_config_file(dir.path / "cognity.toml");
+    result = load_config(dir.path.string());
+    check(!result.config.loaded, "no config should load without a section");
+    check(result.warnings.empty(),
+          "pyproject without a section should not warn");
+  }
+
+  {
+    ConfigTempDir dir("toml");
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"src/a#b.py\", 'tests/c#d.py']  # comment\n"
+                      "exclude = \"dir#one\" # trailing comment\n"
+                      "unknown-key = \"has # hash\"\n"
+                      "unknown-table = { nested = { value = \"x#y\" }, "
+                      "nums = [1, 2.5, 1979-05-27] }\n"
+                      "\n"
+                      "[custom]\n"
+                      "nested = \"value # not a comment\"\n"
+                      "max-complexity-allowed = 99\n"
+                      "quiet = \"not a bool in a custom table\"\n");
+    auto result = load_config(dir.path.string());
+    check(result.error.empty(), "quoted hashes and nested tables should parse");
+    check(result.config.loaded, "quoted hash config should load");
+    check(result.config.args.paths.size() == 2 &&
+            result.config.args.paths[0] == "src/a#b.py" &&
+            result.config.args.paths[1] == "tests/c#d.py",
+          "quoted # characters should stay in paths");
+    check(result.config.args.excludes.size() == 1 &&
+            result.config.args.excludes[0] == "dir#one",
+          "quoted # characters should stay in exclude");
+    check(result.config.args.max_complexity_allowed == 15,
+          "nested table key should not set a top-level option");
+    check(!result.config.args.quiet, "nested table value should not set quiet");
+  }
+
+  {
+    ConfigTempDir dir("invalid");
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 11\n");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 5\nquiet = \"yes\"\n");
+    auto result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 11,
+      "invalid value should fall through to .complexipy.toml");
+    check(result.warnings.size() == 1,
+          "invalid value should produce one warning");
+    if (!result.warnings.empty()) {
+      const auto& warning = result.warnings[0];
+      check(text_has(warning, "Invalid config in"),
+            "warning names invalid config");
+      check(text_has(warning, "complexipy.toml"),
+            "invalid warning names the file");
+      check(text_has(warning, "invalid value for \"quiet\""),
+            "invalid warning names the key");
+      check(text_has(warning, "at line 2, column 9"),
+            "invalid warning gives line and column");
+      check(!text_has(warning, "yes"),
+            "invalid warning should not repeat the value");
+    }
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 2\nbroken = AKIAFAKE1234\n");
+    result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 11,
+      "syntax error should fall through to .complexipy.toml");
+    check(result.warnings.size() == 1,
+          "syntax error should produce one warning");
+    if (!result.warnings.empty()) {
+      const auto& warning = result.warnings[0];
+      check(text_has(warning, "Failed to parse"),
+            "syntax warning names parse failure");
+      check(text_has(warning, "TOML syntax error at line 2, column 10"),
+            "syntax warning gives line and column");
+      check(!text_has(warning, "AKIAFAKE1234"),
+            "syntax warning should not repeat file contents");
+    }
+
+    const std::vector<std::pair<std::string, std::string>> invalid_values = {
+      {"max-complexity-allowed = -1\n", "max-complexity-allowed"},
+      {"max-complexity-allowed = \"x\"\n", "max-complexity-allowed"},
+      {"quiet = 1\n", "quiet"},
+      {"sort = \"sideways\"\n", "sort"},
+      {"detail = \"verbose\"\n", "detail"},
+      {"languages = [\"py\", \"rust\"]\n", "languages"},
+      {"output-format = \"xml\"\n", "output-format"},
+      {"max-fn-width = -2\n", "max-fn-width"},
+    };
+    for (const auto& [source, key] : invalid_values) {
+      write_config_file(dir.path / "complexipy.toml", source);
+      result = load_config(dir.path.string());
+      check(
+        result.config.loaded && result.config.args.max_complexity_allowed == 11,
+        "invalid " + key + " should fall through");
+      check(result.warnings.size() == 1,
+            "invalid " + key + " should produce one warning");
+      if (!result.warnings.empty()) {
+        check(text_has(result.warnings[0], "invalid value for \"" + key + "\""),
+              "invalid " + key + " should name the key");
+        check(text_has(result.warnings[0], "at line 1, column "),
+              "invalid " + key + " should give a position");
+      }
+    }
+  }
+
+  {
+    ConfigTempDir dir("duplicates");
+    write_config_file(dir.path / "cognity.toml",
+                      "max-complexity-allowed = 11\n");
+
+    struct DuplicateCase {
+      std::string file_name;
+      std::string source;
+      std::string detail;
+      std::string position;
+    };
+    const std::vector<DuplicateCase> duplicate_cases = {
+      {.file_name = "complexipy.toml",
+       .source = "max-complexity-allowed = 1\nmax-complexity-allowed = 2\n",
+       .detail = "duplicate key",
+       .position = "at line 2, column 1"},
+      {.file_name = "complexipy.toml",
+       .source = "diff = { branch = \"main\", branch = \"dev\" }\n",
+       .detail = "duplicate inline table key",
+       .position = "at line 1, column "},
+      {.file_name = "pyproject.toml",
+       .source = "[tool.complexipy]\nmax-complexity-allowed = 1\n"
+                 "[tool.complexipy]\nmax-complexity-allowed = 2\n",
+       .detail = "duplicate table",
+       .position = "at line 3, column 1"},
+    };
+    remove_config_file(dir.path / "complexipy.toml");
+    remove_config_file(dir.path / "pyproject.toml");
+    for (const auto& item : duplicate_cases) {
+      remove_config_file(dir.path / "complexipy.toml");
+      remove_config_file(dir.path / "pyproject.toml");
+      write_config_file(dir.path / item.file_name, item.source);
+      auto result = load_config(dir.path.string());
+      check(
+        result.config.loaded && result.config.args.max_complexity_allowed == 11,
+        item.detail + " should fall through to cognity.toml");
+      check(result.warnings.size() == 1,
+            item.detail + " should produce one warning");
+      if (!result.warnings.empty()) {
+        check(text_has(result.warnings[0], "Failed to parse"),
+              item.detail + " should report parse failure");
+        check(text_has(result.warnings[0], item.detail),
+              item.detail + " should report the expected error");
+        check(text_has(result.warnings[0], item.position),
+              item.detail + " should include the expected position");
+      }
+    }
+
+    remove_config_file(dir.path / "complexipy.toml");
+    remove_config_file(dir.path / "pyproject.toml");
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool]\ncomplexipy = { max-complexity-allowed = 7 }\n");
+    write_config_file(dir.path / "cognity.toml",
+                      "max-complexity-allowed = 99\n");
+    auto result = load_config(dir.path.string());
+    check(result.error.empty() && result.config.loaded &&
+            result.config.args.max_complexity_allowed == 7,
+          "[tool] complexipy inline table should apply as top-level config");
+
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool]\ncomplexipy = \"invalid\"\n");
+    result = load_config(dir.path.string());
+    check(result.warnings.size() == 1 &&
+            text_has(result.warnings[0], "tool.complexipy"),
+          "scalar [tool] complexipy should be rejected");
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 99,
+      "invalid [tool] complexipy should fall through to cognity.toml");
+  }
+
+  {
+    ConfigTempDir dir("paths");
+    ConfigTempDir outside("paths_outside");
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"../outside\"]\n");
+
+    auto cli = cli_with_paths({});
+    auto result = resolve_config(dir.path.string(), {}, cli);
+    check(!result.ok, "relative path outside the project should be rejected");
+    check(text_has(result.error, "points outside the project directory") &&
+            text_has(result.error, "'paths'"),
+          "outside path error should name the key");
+
+    write_config_file(
+      dir.path / "complexipy.toml",
+      "paths = [" +
+        toml_basic_string((dir.path.parent_path() / "elsewhere").string()) +
+        "]\n");
+    result = resolve_config(dir.path.string(), {}, cli);
+    check(!result.ok, "absolute path outside the project should be rejected");
+
+    write_config_file(
+      dir.path / "complexipy.toml",
+      "paths = [" + toml_basic_string(dir.path.string()) + "]\n");
+    result = resolve_config(dir.path.string(), {}, cli);
+    check(result.ok, "absolute path inside the project should be allowed");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"../outside\"]\nmax-complexity-allowed = 5\n");
+    cli = cli_with_paths({"../elsewhere"});
+    cli.has_max_complexity = true;
+    cli.args.max_complexity_allowed = 25;
+    result = resolve_config(dir.path.string(), {}, cli);
+    check(result.ok, "CLI paths should override config path validation");
+    check(
+      result.args.paths.size() == 1 && result.args.paths[0] == "../elsewhere",
+      "CLI paths should be used when supplied");
+    check(result.args.max_complexity_allowed == 25,
+          "CLI max complexity should override config");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"src\"]\noutput = \"../out.json\"\n");
+    result = resolve_config(dir.path.string(), {}, cli_with_paths({"src"}));
+    check(!result.ok && text_has(result.error, "'output'"),
+          "config output outside the project should be rejected");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"src\"]\ncache-dir = \"../cache\"\n");
+    result = resolve_config(dir.path.string(), {}, cli_with_paths({"src"}));
+    check(!result.ok && text_has(result.error, "'cache-dir'"),
+          "config cache-dir outside the project should be rejected");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"src\"]\ncache-dir = \"\"\n");
+    result = resolve_config(dir.path.string(), {}, cli_with_paths({"src"}));
+    check(!result.ok && text_has(result.error, "empty string"),
+          "empty cache-dir should be rejected");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "paths = [\"src\"]\n[diff]\nbranch = \"--output=x\"\n");
+    result = resolve_config(dir.path.string(), {}, cli_with_paths({"src"}));
+    check(!result.ok && text_has(result.error, "starts with '-'"),
+          "option-like diff branch should be rejected");
+
+    std::error_code ec;
+    std::filesystem::create_directories(dir.path / "real");
+    std::filesystem::create_directory_symlink(dir.path / "real",
+                                              dir.path / "alias", ec);
+    if (!ec) {
+      write_config_file(dir.path / "complexipy.toml", "paths = [\"alias\"]\n");
+      result = resolve_config(dir.path.string(), {}, cli_with_paths({}));
+      check(result.ok, "symlink inside the project should be allowed");
+    }
+    ec.clear();
+    std::filesystem::create_directory_symlink(outside.path, dir.path / "escape",
+                                              ec);
+    if (!ec) {
+      write_config_file(dir.path / "complexipy.toml", "paths = [\"escape\"]\n");
+      result = resolve_config(dir.path.string(), {}, cli_with_paths({}));
+      check(!result.ok,
+            "symlinked directory outside the project should be rejected");
+    }
+  }
+
+  {
+    ConfigTempDir dir("symlink");
+    ConfigTempDir outside("symlink_outside");
+    write_config_file(outside.path / "secret.toml",
+                      "max-complexity-allowed = 99\n");
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 9\n");
+    write_config_file(outside.path / "secret.toml",
+                      "# secret_marker_az\nmax-complexity-allowed = 99\n");
+    std::error_code ec;
+    std::filesystem::create_symlink(outside.path / "secret.toml",
+                                    dir.path / "complexipy.toml", ec);
+    if (!ec) {
+      auto result = load_config(dir.path.string());
+      check(
+        result.config.loaded && result.config.args.max_complexity_allowed == 9,
+        "config symlink outside the project should be skipped");
+      check(result.warnings.size() == 1,
+            "skipped symlink should produce one warning");
+      if (!result.warnings.empty()) {
+        check(text_has(result.warnings[0], "Skipped") &&
+                text_has(result.warnings[0], "resolves outside"),
+              "symlink warning should name the skip reason");
+        check(!text_has(result.warnings[0], "secret_marker_az"),
+              "symlink warning should not repeat file contents");
+      }
+    }
+  }
+
+  {
+    ConfigTempDir dir("size");
+    write_config_file(dir.path / "complexipy.toml",
+                      std::string(kMaxConfigBytes + 1, '#'));
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 8\n");
+    auto result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 8,
+      "oversized config should be skipped and fall through");
+    check(result.warnings.size() == 1,
+          "oversized config should produce one warning");
+    if (!result.warnings.empty()) {
+      check(text_has(result.warnings[0], "Skipped") &&
+              text_has(result.warnings[0], "larger than 4 MiB"),
+            "oversized warning should name the size limit");
+    }
+  }
+
+  {
+    ConfigTempDir dir("named");
+    ConfigTempDir outside("named_outside");
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 3\n");
+    write_config_file(dir.path / "ci.toml", "max-complexity-allowed = 5\n");
+
+    ConfigLoadOptions options;
+    options.config_path = (dir.path / "ci.toml").string();
+    auto result = load_config(dir.path.string(), options);
+    check(result.error.empty() && result.config.loaded &&
+            result.config.args.max_complexity_allowed == 5,
+          "named --config file should be read whole");
+    check(result.warnings.empty(),
+          "named --config should ignore discovery chain");
+
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool.complexipy]\nmax-complexity-allowed = 6\n");
+    options.config_path = (dir.path / "pyproject.toml").string();
+    result = load_config(dir.path.string(), options);
+    check(result.error.empty() && result.config.loaded &&
+            result.config.args.max_complexity_allowed == 6,
+          "named pyproject.toml should read [tool.complexipy]");
+
+    write_config_file(dir.path / "pyproject.toml",
+                      "[project]\nname = \"demo\"\n");
+    result = load_config(dir.path.string(), options);
+    check(!result.error.empty() &&
+            text_has(result.error, "has no [tool.complexipy] section"),
+          "named pyproject without section should be an error");
+    check(!result.config.loaded,
+          "named pyproject without section should not load");
+
+    options.config_path = (dir.path / "missing.toml").string();
+    result = load_config(dir.path.string(), options);
+    check(!result.error.empty() && text_has(result.error, "does not exist"),
+          "missing named config should be an error");
+
+    write_config_file(outside.path / "outside.toml",
+                      "max-complexity-allowed = 7\n");
+    options.config_path = (outside.path / "outside.toml").string();
+    result = load_config(dir.path.string(), options);
+    check(result.error.empty() && result.config.loaded &&
+            result.config.args.max_complexity_allowed == 7,
+          "named config outside the project should be allowed");
+
+    ConfigLoadOptions isolated;
+    isolated.isolated = true;
+    result = load_config(dir.path.string(), isolated);
+    check(
+      result.error.empty() && !result.config.loaded && result.warnings.empty(),
+      "isolated mode should ignore every config file");
+  }
+
+  {
+    ConfigTempDir dir("languages");
+    write_config_file(
+      dir.path / "complexipy.toml",
+      "languages = [\"py\", \"javascript\", \"typescript\", \"c\", \"cpp\"]\n");
+    auto result = load_config(dir.path.string());
+    check(result.config.loaded, "languages config should load");
+    check(result.config.args.languages.size() == 5,
+          "all supported language tokens should load");
+    for (Language lang : {Language::Python, Language::JavaScript,
+                          Language::TypeScript, Language::C, Language::Cpp}) {
+      check(std::ranges::find(result.config.args.languages, lang) !=
+              result.config.args.languages.end(),
+            "language config should include every supported language");
+    }
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "languages = \"py,js,tsx,c,c++\"\n");
+    result = load_config(dir.path.string());
+    check(result.config.loaded && result.config.args.languages.size() == 5,
+          "comma-separated language string should load");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "languages = [\"py\", \"rust\"]\n");
+    result = load_config(dir.path.string());
+    check(!result.config.loaded, "unknown language should make config invalid");
+    check(result.warnings.size() == 1 &&
+            text_has(result.warnings[0], "invalid value for \"languages\""),
+          "unknown language should report the key");
+  }
+
+  {
+    ConfigTempDir dir("directory");
+    std::filesystem::create_directories(dir.path / "complexipy.toml");
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 4\n");
+    auto result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 4,
+      "directory named as config should be skipped");
+    check(result.warnings.size() == 1 &&
+            text_has(result.warnings[0], "is not a regular file"),
+          "directory config warning should name the reason");
+  }
+
+  return ok;
+}
+
 int main() {
   const std::vector<std::tuple<std::string, Language, unsigned int>>
     file_totals = {
@@ -3608,6 +4220,8 @@ int main() {
       ok = false;
     }
   }
+
+  if (!run_config_tests()) ok = false;
 
   const std::vector<std::pair<std::string_view, Language>> tokens = {
     {"py", Language::Python},

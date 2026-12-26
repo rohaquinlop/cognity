@@ -1,9 +1,16 @@
 #ifndef COGNITY_CONFIG_H
 #define COGNITY_CONFIG_H
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "./cli_arguments.h"
+
+constexpr std::size_t kMaxConfigBytes =
+  static_cast<std::size_t>(4 * 1024 * 1024);
 
 struct ConfigPresence {
   bool paths = false;
@@ -21,21 +28,76 @@ struct ConfigPresence {
 };
 
 struct LoadedConfig {
-  bool loaded = false;  // true if cognity.toml was found and parsed
+  bool loaded = false;      // true if a config file was found and validated
+  std::string source_path;  // the config file that was applied
   CLI_ARGUMENTS
   args{};  // values parsed (only meaningful where present.* = true)
   ConfigPresence present{};  // which keys were explicitly provided
+  // Complexipy-compatible path and diff settings, validated before use.
+  std::optional<std::string> output;
+  std::optional<std::string> cache_dir;
+  std::optional<std::string> diff_branch;
+  std::optional<bool> diff_staged;
 };
 
-// Load config from the given file path. The parser supports a small TOML
-// subset:
-// - key = value pairs (int, bool, string)
-// - arrays of strings/ints for paths/languages
-// - comments starting with '#'
-// Supported keys (case-insensitive):
-//   paths, max_complexity | max_complexity_allowed, quiet, ignore_complexity,
-//   detail, sort, output_csv, output_json, max_fn_width | max_function_width,
-//   lang | languages, exclude
+enum class ConfigFileKind : std::uint8_t {
+  ComplexipyToml,
+  DotComplexipyToml,
+  PyprojectToml,
+  CognityToml,
+  Named,
+};
+
+struct ConfigCandidate {
+  std::string path;
+  ConfigFileKind kind;
+};
+
+// Config files searched in the invocation directory, in precedence order:
+// complexipy.toml, .complexipy.toml, pyproject.toml ([tool.complexipy]),
+// then cognity.toml. Only existing paths are returned.
+std::vector<ConfigCandidate> config_candidates(
+  const std::string& invocation_directory);
+
+struct ConfigLoadOptions {
+  bool isolated = false;
+  std::optional<std::string> config_path;
+};
+
+struct ConfigLoadResult {
+  LoadedConfig config;
+  std::vector<std::string> warnings;
+  std::string error;  // set when an explicit --config file fails
+};
+
+// Discover and load the first valid config file for the invocation directory.
+// With isolated=true no config file is read. With config_path set only that
+// file is read: a file named pyproject.toml uses its [tool.complexipy] section,
+// any other file is read whole. Warnings describe skipped files and shadowed
+// lower-precedence files.
+ConfigLoadResult load_config(const std::string& invocation_directory,
+                             const ConfigLoadOptions& options = {});
+
+struct ConfigResolutionResult {
+  bool ok = true;
+  CLI_ARGUMENTS args{};
+  std::vector<std::string> warnings;
+  std::string error;
+  std::string source_path;
+  bool loaded = false;
+};
+
+// Load the config and merge CLI arguments over it. Config values are validated
+// before use. Config paths must stay inside the invocation directory unless
+// the CLI supplied paths. The returned warnings must be shown to the user.
+ConfigResolutionResult resolve_config(const std::string& invocation_directory,
+                                      const ConfigLoadOptions& options,
+                                      const CLI_PARSE_RESULT& parsed);
+
+// Backward-compatible single-file loader. Supports the same TOML syntax and
+// keys as load_config, with pyproject.toml read from [tool.complexipy].
+// Invalid files return an unloaded config. New code should use load_config or
+// resolve_config.
 LoadedConfig load_cognity_toml(const std::string& filepath);
 
 #endif

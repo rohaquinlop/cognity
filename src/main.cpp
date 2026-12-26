@@ -81,8 +81,6 @@ static std::vector<unsigned int> compute_function_line_ends(
 }
 
 int main(int argc, char** argv) {
-  LoadedConfig file_cfg = load_cognity_toml("cognity.toml");
-
   std::vector<std::string> args = args_to_string(argv, argc);
   CLI_PARSE_RESULT parsed;
   try {
@@ -102,8 +100,16 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  // Merge config + CLI (CLI overrides)
-  CLI_ARGUMENTS cli_args = cli_helpers::merge_cli_and_config(file_cfg, parsed);
+  // Resolve config + CLI (CLI overrides) and validate config values.
+  ConfigResolutionResult resolution = resolve_config(".", {}, parsed);
+  for (const auto& warning : resolution.warnings) {
+    std::cerr << "Warning: " << warning << '\n';
+  }
+  if (!resolution.ok) {
+    cli_helpers::print_error(resolution.error);
+    return 1;
+  }
+  CLI_ARGUMENTS cli_args = resolution.args;
 
   if (cli_args.paths.empty()) {
     cli_helpers::print_error(
