@@ -360,3 +360,72 @@ function* r_gen(a) {
     yield 1;
   }
 }
+
+function r_declarative_outer() {
+  var foo;
+  r_ns.myFun = function (x) {
+    if (x) {
+      return 1;
+    }
+  };
+}
+
+function r_non_declarative_outer(x) {
+  var foo;
+  if (x) {
+    return 0;
+  }
+  r_ns.myFun = function (y) {
+    if (y) {
+      return 1;
+    }
+  };
+}
+
+function r_declarative_inner() {
+  var foo;
+  function inner(x) {
+    if (x) {
+      return 1;
+    }
+  }
+}
+
+function r_return_outer() {
+  var foo;
+  function inner(x) {
+    if (x) {
+      return 1;
+    }
+  }
+  return inner;
+}
+
+const r_declarative_arrow = () => {
+  var foo;
+  function inner(x) {
+    if (x) {
+      return 1;
+    }
+  }
+};
+
+const r_declarative_expr = function () {
+  var foo;
+  function inner(x) {
+    if (x) {
+      return 1;
+    }
+  }
+};
+
+class RDeclMethod {
+  m() {
+    var foo;
+    function inner(x) {
+      if (x) {
+        return 1;
+      }
+    }
+  }
+}

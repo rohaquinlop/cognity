@@ -1459,6 +1459,13 @@ static std::vector<RuleCase> rule_cases() {
     {"r_in_module_finally", 1},
     {"r_in_module_label", 1},
     {"r_gen", 1},
+    {"r_declarative_outer", 1},
+    {"r_non_declarative_outer", 3},
+    {"r_declarative_inner", 1},
+    {"r_return_outer", 2},
+    {"r_declarative_arrow", 2},
+    {"r_declarative_expr", 2},
+    {"RDeclMethod::m", 2},
   });
   auto ts = js_ts;
   ts.insert({
@@ -1469,6 +1476,7 @@ static std::vector<RuleCase> rule_cases() {
     {"RNs2::K::m", 1},
     {"RA::RB::g", 1},
     {"RBlockNs::f", 1},
+    {"r_declarative_ts_decls", 1},
   });
   return {
     {.path = "tests/src/python/test_rules.py",
