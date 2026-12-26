@@ -1610,10 +1610,10 @@ static std::vector<ModuleCase> module_cases() {
     {.path = "tests/src/cpp/test_module.cpp",
      .lang = Language::Cpp,
      .plain_module = 6,
-     .script_module = 8,
+     .script_module = 6,
      .plain_total = 9,
-     .script_total = 11,
-     .script_lines = {{1, 1}, {2, 2}, {11, 1}, {13, 2}, {14, 2}}},
+     .script_total = 9,
+     .script_lines = {{2, 1}, {11, 1}, {13, 2}, {14, 2}}},
     {.path = "tests/src/c/test_include_guard.c",
      .lang = Language::C,
      .plain_module = 1,
@@ -2386,7 +2386,7 @@ int main() {
       "};\n";
     expect_module(cpp_nested_class_preproc, Language::Cpp, 1, false,
                   "cpp nested class preproc off");
-    expect_module(cpp_nested_class_preproc, Language::Cpp, 6, true,
+    expect_module(cpp_nested_class_preproc, Language::Cpp, 1, true,
                   "cpp nested class preproc on");
     expect_module("int f(int x = a ? b : c) { if (x) return 1; }\n",
                   Language::Cpp, 1, false, "cpp default argument");

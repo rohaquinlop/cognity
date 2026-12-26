@@ -115,6 +115,15 @@ static bool is_module_statement_type(const string& ty) {
          ty == "seh_leave_statement";
 }
 
+static bool contains_function_definition(TSNode n) {
+  if (ts_node_is_null(n)) return false;
+  if (t(n) == "function_definition") return true;
+  uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i)
+    if (contains_function_definition(ts_node_named_child(n, i))) return true;
+  return false;
+}
+
 static string compute_ancestor_qual(TSNode n, const string& src) {
   std::vector<string> parts;
   TSNode cur = ts_node_parent(n);
@@ -306,9 +315,10 @@ GSGNode CLikeGSGBuilder::build_module_class(TSNode n, const string& src,
                ty == "union_specifier") {
       cls.children.emplace_back(build_module_class(mem, src, check_script));
     } else if (ty == "preproc_if" || ty == "preproc_ifdef") {
-      build_module_preproc(mem, src, cls.children, GSGNodeKind::If,
-                           check_script, /*include_values=*/check_script,
-                           /*score_condition=*/check_script);
+      build_module_preproc(
+        mem, src, cls.children, GSGNodeKind::If, check_script,
+        /*include_values=*/check_script,
+        /*score_condition=*/check_script && !contains_function_definition(mem));
     } else if (ty == "template_declaration" || ty == "namespace_definition" ||
                ty == "linkage_specification") {
       build_module_nodes(mem, src, cls.children, check_script,
@@ -399,8 +409,9 @@ void CLikeGSGBuilder::build_module_nodes(TSNode n, const string& src,
       }
       return;
     }
+    const bool owns_functions = contains_function_definition(n);
     build_module_preproc(n, src, out, GSGNodeKind::If, check_script,
-                         include_values, score_condition);
+                         include_values, score_condition && !owns_functions);
     return;
   }
   if (ty == "lambda_expression") return;
@@ -604,7 +615,15 @@ void CLikeGSGBuilder::collect_constructor_initializers(
   uint32_t m = ts_node_named_child_count(list);
   for (uint32_t i = 0; i < m; ++i) {
     TSNode ch = ts_node_named_child(list, i);
-    if (t(ch) == "field_initializer") push_expr(out, ch, ch, src);
+    if (t(ch) != "field_initializer") continue;
+    TSNode value{};
+    uint32_t cm = ts_node_named_child_count(ch);
+    for (uint32_t j = 0; j < cm; ++j) {
+      TSNode part = ts_node_named_child(ch, j);
+      string pt = t(part);
+      if (pt == "argument_list" || pt == "initializer_list") value = part;
+    }
+    push_expr(out, ts_node_is_null(value) ? ch : value, ch, src);
   }
 }
 
