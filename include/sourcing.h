@@ -189,14 +189,9 @@ class ExcludeMatcher {
     }
   }
 
-  [[nodiscard]] bool matches(const Path& abs, const Path& root_abs,
-                             const Path& anchor_abs) const {
+  [[nodiscard]] bool matches(const Path& abs, const Path& root_abs) const {
     if (patterns_.empty()) return false;
-    if (matches_inside(abs, root_abs)) return true;
-    if (!anchor_abs.empty() && anchor_abs != root_abs &&
-        matches_inside(abs, anchor_abs))
-      return true;
-    return false;
+    return matches_inside(abs, root_abs);
   }
 
  private:
@@ -222,7 +217,7 @@ struct Discovered {
 };
 
 inline void collect_dir(const Path& dir_display, const Path& dir_abs,
-                        const Path& root_abs, const Path& anchor_abs,
+                        const Path& root_abs,
                         const std::vector<Language>& filter,
                         const ExcludeMatcher& excludes,
                         std::vector<Discovered>& out,
@@ -244,17 +239,18 @@ inline void collect_dir(const Path& dir_display, const Path& dir_abs,
     bool is_reg = ent.is_regular_file(type_ec);
     if (type_ec) is_reg = false;
 
+    if (is_hidden_name(p)) continue;
+
     auto ignored = ignore::match_path(stack, child_abs, is_dir);
     if (ignored == ignore::MatchResult::Ignored) continue;
-    if (ignored == ignore::MatchResult::None && is_hidden_name(p)) continue;
+
+    if (excludes.matches(child_abs, root_abs)) continue;
 
     if (is_dir) {
-      collect_dir(p, child_abs, root_abs, anchor_abs, filter, excludes, out,
-                  stack);
+      collect_dir(p, child_abs, root_abs, filter, excludes, out, stack);
       continue;
     }
     if (!is_reg) continue;
-    if (excludes.matches(child_abs, root_abs, anchor_abs)) continue;
 
     std::string fpath = p.string();
     Language lang = language_from_path(fpath);
@@ -275,7 +271,6 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
                                       std::vector<std::string>& out) {
   using namespace detail;
   ExcludeMatcher exclude_matcher(excludes);
-  Path anchor_abs = canonical_path(std::filesystem::current_path());
   std::unordered_set<std::string> seen;
 
   for (const auto& input : inputs) {
@@ -288,8 +283,8 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
         push_dir_rules(dir, stack);
 
       std::vector<Discovered> local;
-      collect_dir(path, root_abs, root_abs, anchor_abs, filter, exclude_matcher,
-                  local, stack);
+      collect_dir(path, root_abs, root_abs, filter, exclude_matcher, local,
+                  stack);
       std::ranges::sort(local, [](const Discovered& a, const Discovered& b) {
         if (a.key != b.key) return a.key < b.key;
         return a.display < b.display;
@@ -298,8 +293,12 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
         if (seen.insert(d.key).second) out.push_back(d.display);
       }
     } else if (std::filesystem::is_regular_file(path, ec)) {
+      std::string fpath = path.string();
+      Language lang = language_from_path(fpath);
+      if (lang == Language::Unknown) continue;
+      if (!language_is_selected(lang, filter)) continue;
       std::string key = canonical_key(path);
-      if (seen.insert(key).second) out.push_back(path.string());
+      if (seen.insert(key).second) out.push_back(fpath);
     }
   }
 }

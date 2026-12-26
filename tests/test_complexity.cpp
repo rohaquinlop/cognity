@@ -138,15 +138,42 @@ static bool test_sourcing() {
   }
 
   {
+    auto root = make_temp_dir("explicit_filter");
+    auto py = root / "a.py";
+    auto js = root / "b.js";
+    auto txt = root / "c.txt";
+    write_temp_file(py, "def a():\n    return 1\n");
+    write_temp_file(js, "function b() { return 1; }\n");
+    write_temp_file(txt, "plain text\n");
+
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({txt.string()}, {}, {}, files);
+    expect_paths(files, {}, "explicit unsupported file skipped");
+    files.clear();
+    sourcing::collect_source_files_impl({py.string(), js.string()},
+                                        {Language::JavaScript}, {}, files);
+    expect_paths(files, {js.string()}, "explicit language filter");
+    files.clear();
+    sourcing::collect_source_files_impl({py.string()}, {Language::JavaScript},
+                                        {}, files);
+    expect_paths(files, {}, "explicit filtered file skipped");
+    std::filesystem::remove_all(root);
+  }
+
+  {
     auto root = make_temp_dir("hidden");
     auto src = root / "src";
     auto a = src / "a.py";
     auto hidden_dir_file = src / ".hidden" / "h.py";
     auto hidden_file = src / ".hiddenfile.py";
+    auto hidden_whitelisted = src / ".hidden.py";
     auto hidden_child = src / ".hidden" / ".inner" / "i.py";
     write_temp_file(a, "def a():\n    return 1\n");
+    write_temp_file(src / ".gitignore", "!.hidden.py\n");
+    write_temp_file(src / ".ignore", "!.hidden/\n");
     write_temp_file(hidden_dir_file, "def h():\n    return 1\n");
     write_temp_file(hidden_file, "def f():\n    return 1\n");
+    write_temp_file(hidden_whitelisted, "def w():\n    return 1\n");
     write_temp_file(hidden_child, "def i():\n    return 1\n");
 
     std::vector<std::string> files;
@@ -165,25 +192,53 @@ static bool test_sourcing() {
   {
     auto root = make_temp_dir("ignored");
     auto src = root / "src";
-    write_temp_file(root / ".git" / "info" / "exclude", "local.py\n");
+    write_temp_file(root / ".git" / "info" / "exclude",
+                    "local.py\nshared.py\n");
     write_temp_file(root / ".gitignore",
-                    "generated/\n*.tmp.py\n!keep.tmp.py\nconflict.py\n");
+                    "generated/\n*.tmp.py\n!keep.tmp.py\nconflict.py\n"
+                    "!shared.py\n");
     write_temp_file(src / ".ignore", "scratch_*.py\n!conflict.py\n");
     auto a = src / "a.py";
     auto generated = src / "generated" / "g.py";
     auto local = src / "local.py";
     auto scratch = src / "scratch_x.py";
     auto conflict = src / "conflict.py";
+    auto shared = src / "shared.py";
     auto tmp = src / "x.tmp.py";
     auto keep_tmp = src / "keep.tmp.py";
     for (const auto& p :
-         {a, generated, local, scratch, conflict, tmp, keep_tmp})
+         {a, generated, local, scratch, conflict, shared, tmp, keep_tmp})
       write_temp_file(p, "def f():\n    return 1\n");
 
     std::vector<std::string> files;
     sourcing::collect_source_files_impl({src.string()}, {}, {}, files);
-    expect_paths(files, {a.string(), conflict.string(), keep_tmp.string()},
-                 "ignore files and precedence");
+    expect_paths(
+      files,
+      {a.string(), conflict.string(), keep_tmp.string(), shared.string()},
+      "ignore files and precedence");
+    std::filesystem::remove_all(root);
+  }
+
+  {
+    auto root = make_temp_dir("parent_child");
+    auto src = root / "src";
+    auto child = src / "child";
+    write_temp_file(root / ".gitignore", "*.py\n!keep.py\n");
+    write_temp_file(child / ".gitignore", "keep.py\n!reenable.py\n");
+    auto root_keep = root / "keep.py";
+    auto src_keep = src / "keep.py";
+    auto child_keep = child / "keep.py";
+    auto child_reenable = child / "reenable.py";
+    auto child_other = child / "other.py";
+    for (const auto& p :
+         {root_keep, src_keep, child_keep, child_reenable, child_other})
+      write_temp_file(p, "def f():\n    return 1\n");
+
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({root.string()}, {}, {}, files);
+    expect_paths(
+      files, {root_keep.string(), src_keep.string(), child_reenable.string()},
+      "parent and child ignore precedence");
     std::filesystem::remove_all(root);
   }
 
@@ -219,6 +274,84 @@ static bool test_sourcing() {
     sourcing::collect_source_files_impl({sub_b.string()}, {}, {"**/b.py"},
                                         files);
     expect_paths(files, {sub_b.string()}, "explicit file ignores exclude");
+    std::filesystem::remove_all(root);
+  }
+
+  {
+    auto root = make_temp_dir("dir_exclude");
+    auto src = root / "src";
+    auto keep = src / "keep.py";
+    auto other = src / "other.py";
+    auto sub_plain = src / "sub" / "plain.py";
+    auto node_modules = src / "sub" / "node_modules" / "pkg.py";
+    auto nested = src / "sub" / "nested" / "deep.py";
+    for (const auto& p : {keep, other, sub_plain, node_modules, nested})
+      write_temp_file(p, "def f():\n    return 1\n");
+
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({src.string()}, {},
+                                        {"sub/node_modules"}, files);
+    expect_paths(
+      files,
+      {keep.string(), other.string(), sub_plain.string(), nested.string()},
+      "directory exclude prunes nested directory");
+    files.clear();
+    sourcing::collect_source_files_impl({src.string()}, {}, {"sub/*"}, files);
+    expect_paths(files, {keep.string(), other.string()},
+                 "glob exclude prunes nested directories");
+    std::filesystem::remove_all(root);
+  }
+
+  {
+    auto root = make_temp_dir("anchor");
+    auto b = root / "sub" / "b.py";
+    write_temp_file(b, "def b():\n    return 1\n");
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto local_root = std::filesystem::current_path() /
+                      ("cognity_anchor_" + std::to_string(stamp));
+    std::filesystem::remove_all(local_root);
+    auto local_b = local_root / "sub" / "b.py";
+    write_temp_file(local_b, "def b():\n    return 1\n");
+    auto cwd_rel =
+      std::filesystem::relative(
+        std::filesystem::weakly_canonical(local_b),
+        std::filesystem::weakly_canonical(std::filesystem::current_path()))
+        .generic_string();
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({local_root.string()}, {}, {cwd_rel},
+                                        files);
+    expect_paths(files, {local_b.string()},
+                 "exclude is relative to input root not cwd");
+    files.clear();
+    sourcing::collect_source_files_impl({local_root.string()}, {}, {"sub/b.py"},
+                                        files);
+    expect_paths(files, {}, "exclude relative to input root");
+    files.clear();
+    sourcing::collect_source_files_impl({root.string()}, {}, {"sub/b.py"},
+                                        files);
+    expect_paths(files, {}, "exclude relative to temp input root");
+    std::filesystem::remove_all(local_root);
+    std::filesystem::remove_all(root);
+  }
+
+  {
+    if (!ignore::glob_match("a/**/b", "a/b") ||
+        !ignore::glob_match("a/**/b", "a/x/b") ||
+        !ignore::glob_match("a/**/b", "a/x/y/b") ||
+        ignore::glob_match("a/**/b", "a/xb") ||
+        ignore::glob_match("a/**/b", "a/b/c")) {
+      std::cerr << "Middle double-star glob mismatch\n";
+      ok = false;
+    }
+    auto root = make_temp_dir("glob_mid");
+    auto direct = root / "a" / "b.py";
+    auto nested = root / "a" / "x" / "y" / "b.py";
+    write_temp_file(direct, "def f():\n    return 1\n");
+    write_temp_file(nested, "def f():\n    return 1\n");
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({root.string()}, {}, {"a/**/b.py"},
+                                        files);
+    expect_paths(files, {}, "middle double-star exclude");
     std::filesystem::remove_all(root);
   }
 
