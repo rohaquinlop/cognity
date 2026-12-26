@@ -21,7 +21,9 @@ Rules:
 - Do not format `tests/src/` files.
 - Add one fixture or rule function for the behavior under test.
 - Add strict expectations to `file_totals` or `rule_cases()`.
-- For statement node types, update `coverage_cases()` in the correct list.
+- For statement, clause, or preprocessor node types, update
+  `coverage_cases()` in the correct list. Add clause and expression fixture
+  expectations to `construct_cases()` when needed.
 - For Python expected values, verify against Complexipy 9.0.0. Check the
   version first.
 - Capture failing behavior before the fix when practical. State the command

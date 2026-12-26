@@ -68,8 +68,9 @@ For a new language:
   cannot express the case, state why and add a companion regression case.
 - Do not change an expected value to fit new output. Change it only when the
   scoring rule changes on purpose. Name the rule in the commit message.
-- The statement coverage gate does not prove scoring correctness. Add a rule
-  fixture for clause, header, and expression rules the gate cannot see.
+- The grammar coverage gate does not prove scoring correctness. Add a rule
+  fixture for clause, header, and expression rules the gate cannot see, and
+  add it to `construct_cases()` when the node is not reachable by the gate.
 - Check nested and non-nested forms when nesting changes. Check siblings and
   false positives when a new node is classified.
 
