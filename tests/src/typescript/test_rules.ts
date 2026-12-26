@@ -414,7 +414,7 @@ if (globalThis) {
   }
 }
 
-function r_declarative_outer(): unknown {
+function r_assignment_outer(): unknown {
   var foo: number;
   r_ns.myFun = function (x: number): unknown {
     if (x) {
@@ -492,6 +492,29 @@ function r_declarative_ts_decls(): unknown {
   function inner(x: number): unknown {
     if (x) {
       return 1;
+    }
+  }
+}
+
+function r_declarative_class(): unknown {
+  class C {
+    m(x: number): unknown {
+      if (x) {
+        return 1;
+      }
+    }
+  }
+}
+
+function r_declarative_siblings(): unknown {
+  function one(x: number): unknown {
+    if (x) {
+      return 1;
+    }
+  }
+  function two(y: number): unknown {
+    if (y) {
+      return 2;
     }
   }
 }

@@ -361,7 +361,7 @@ function* r_gen(a) {
   }
 }
 
-function r_declarative_outer() {
+function r_assignment_outer() {
   var foo;
   r_ns.myFun = function (x) {
     if (x) {
@@ -426,6 +426,29 @@ class RDeclMethod {
       if (x) {
         return 1;
       }
+    }
+  }
+}
+
+function r_declarative_class() {
+  class C {
+    m(x) {
+      if (x) {
+        return 1;
+      }
+    }
+  }
+}
+
+function r_declarative_siblings() {
+  function one(x) {
+    if (x) {
+      return 1;
+    }
+  }
+  function two(y) {
+    if (y) {
+      return 2;
     }
   }
 }

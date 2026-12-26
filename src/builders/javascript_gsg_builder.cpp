@@ -54,7 +54,9 @@ static bool js_is_declaration_statement(const string& ty) {
          ty == "function_declaration" ||
          ty == "generator_function_declaration" || ty == "class_declaration" ||
          ty == "abstract_class_declaration" || ty == "interface_declaration" ||
-         ty == "type_alias_declaration" || ty == "enum_declaration";
+         ty == "type_alias_declaration" || ty == "enum_declaration" ||
+         ty == "ambient_declaration" || ty == "function_signature" ||
+         ty == "import_alias" || ty == "internal_module" || ty == "module";
 }
 
 static bool js_is_named_function_value(TSNode n) {
@@ -98,23 +100,6 @@ bool JavaScriptGSGBuilder::is_declarative_function(TSNode n) const {
     string ty = t(s);
     if (ty == "comment" || ty == "empty_statement") continue;
     if (js_is_declaration_statement(ty)) continue;
-    if (ty == "expression_statement") {
-      TSNode expr{};
-      uint32_t sn = ts_node_named_child_count(s);
-      for (uint32_t j = 0; j < sn; ++j) {
-        TSNode ch = ts_node_named_child(s, j);
-        if (t(ch) == "comment") continue;
-        expr = ch;
-        break;
-      }
-      if (ts_node_is_null(expr) || t(expr) != "assignment_expression")
-        return false;
-      TSNode right =
-        unwrap_parens(ts_node_child_by_field_name(expr, "right", 5));
-      if (ts_node_is_null(right)) return false;
-      if (!js_is_function_expr(right) && !js_is_class(right)) return false;
-      continue;
-    }
     return false;
   }
   return true;
