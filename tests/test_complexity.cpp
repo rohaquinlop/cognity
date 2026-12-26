@@ -2039,6 +2039,8 @@ struct CoverageCase {
   std::string_view lang;
   std::vector<std::string_view> node_types;
   std::vector<std::string_view> roots;
+  std::vector<std::string_view> extra_types;
+  std::vector<std::string_view> extra_prefixes;
   std::vector<std::string_view> mapped;
   std::vector<std::string_view> no_score;
 };
@@ -2048,12 +2050,15 @@ static std::vector<CoverageCase> coverage_cases() {
     {.lang = "python",
      .node_types = {COGNITY_NODE_TYPES_PYTHON},
      .roots = {"_compound_statement", "_simple_statement"},
+     .extra_types = {"except_clause", "elif_clause", "else_clause",
+                     "finally_clause", "case_clause"},
      .mapped = {"if_statement", "for_statement", "while_statement",
                 "match_statement", "try_statement", "with_statement",
                 "return_statement", "raise_statement", "assert_statement",
                 "delete_statement", "expression_statement",
                 "function_definition", "class_definition",
-                "decorated_definition"},
+                "decorated_definition", "except_clause", "elif_clause",
+                "else_clause", "finally_clause", "case_clause"},
      .no_score = {"break_statement", "continue_statement", "pass_statement",
                   "import_statement", "import_from_statement",
                   "future_import_statement", "global_statement",
@@ -2062,6 +2067,8 @@ static std::vector<CoverageCase> coverage_cases() {
     {.lang = "javascript",
      .node_types = {COGNITY_NODE_TYPES_JAVASCRIPT},
      .roots = {"statement"},
+     .extra_types = {"catch_clause", "finally_clause", "switch_case",
+                     "switch_default"},
      .mapped = {"if_statement",
                 "for_statement",
                 "for_in_statement",
@@ -2082,11 +2089,17 @@ static std::vector<CoverageCase> coverage_cases() {
                 "class_declaration",
                 "lexical_declaration",
                 "variable_declaration",
-                "export_statement"},
+                "export_statement",
+                "catch_clause",
+                "finally_clause",
+                "switch_case",
+                "switch_default"},
      .no_score = {"debugger_statement", "empty_statement", "import_statement"}},
     {.lang = "typescript",
      .node_types = {COGNITY_NODE_TYPES_TYPESCRIPT, COGNITY_NODE_TYPES_TSX},
      .roots = {"statement"},
+     .extra_types = {"catch_clause", "finally_clause", "switch_case",
+                     "switch_default"},
      .mapped = {"if_statement",
                 "for_statement",
                 "for_in_statement",
@@ -2110,7 +2123,11 @@ static std::vector<CoverageCase> coverage_cases() {
                 "variable_declaration",
                 "export_statement",
                 "internal_module",
-                "module"},
+                "module",
+                "catch_clause",
+                "finally_clause",
+                "switch_case",
+                "switch_default"},
      .no_score = {"debugger_statement", "empty_statement", "import_statement",
                   "import_alias", "ambient_declaration", "enum_declaration",
                   "interface_declaration", "type_alias_declaration",
@@ -2118,30 +2135,102 @@ static std::vector<CoverageCase> coverage_cases() {
     {.lang = "c",
      .node_types = {COGNITY_NODE_TYPES_C},
      .roots = {"statement"},
+     .extra_prefixes = {"preproc_"},
      .mapped = {"if_statement", "for_statement", "while_statement",
                 "do_statement", "switch_statement", "case_statement",
                 "compound_statement", "expression_statement", "goto_statement",
-                "seh_try_statement", "seh_leave_statement"},
+                "seh_try_statement", "seh_leave_statement", "preproc_if",
+                "preproc_ifdef", "preproc_elif", "preproc_elifdef",
+                "preproc_else"},
      .no_score = {"break_statement", "continue_statement", "return_statement",
-                  "labeled_statement", "attributed_statement"}},
+                  "labeled_statement", "attributed_statement", "preproc_arg",
+                  "preproc_call", "preproc_def", "preproc_defined",
+                  "preproc_directive", "preproc_function_def",
+                  "preproc_include", "preproc_params"}},
     {.lang = "cpp",
      .node_types = {COGNITY_NODE_TYPES_CPP},
      .roots = {"statement"},
+     .extra_prefixes = {"preproc_"},
      .mapped = {"if_statement", "for_statement", "for_range_loop",
                 "while_statement", "do_statement", "switch_statement",
                 "case_statement", "try_statement", "compound_statement",
                 "expression_statement", "goto_statement", "seh_try_statement",
-                "seh_leave_statement"},
+                "seh_leave_statement", "preproc_if", "preproc_ifdef",
+                "preproc_elif", "preproc_elifdef", "preproc_else"},
      .no_score = {"break_statement", "continue_statement", "return_statement",
                   "throw_statement", "labeled_statement",
                   "attributed_statement", "co_return_statement",
-                  "co_yield_statement"}},
+                  "co_yield_statement", "preproc_arg", "preproc_call",
+                  "preproc_def", "preproc_defined", "preproc_directive",
+                  "preproc_function_def", "preproc_include", "preproc_params"}},
   };
 }
 
-static bool grammar_statements(std::string_view path,
-                               const std::vector<std::string_view>& roots,
-                               std::set<std::string>& out) {
+struct ConstructCase {
+  std::string_view label;
+  std::string path;
+  Language lang;
+  std::string_view function;
+  unsigned int complexity;
+};
+
+static std::vector<ConstructCase> construct_cases() {
+  return {
+    {"python except* handler", "tests/src/python/test_rules.py",
+     Language::Python, "r_except_star", 4},
+    {"python decorated definition header", "tests/src/python/test_module.py",
+     Language::Python, "f", 1},
+    {"javascript case label boolean", "tests/src/javascript/test_rules.js",
+     Language::JavaScript, "r_case_bool", 2},
+    {"javascript default argument header",
+     "tests/src/javascript/test_module.js", Language::JavaScript, "f", 1},
+    {"typescript case label boolean", "tests/src/typescript/test_rules.ts",
+     Language::TypeScript, "r_case_bool", 2},
+    {"typescript method decorator and default header",
+     "tests/src/typescript/test_module.ts", Language::TypeScript, "C::m", 1},
+    {"c case label boolean", "tests/src/c/test_rules.c", Language::C,
+     "r_case_bool", 2},
+    {"c preprocessor function wrapper", "tests/src/c/test_rules.c", Language::C,
+     "r_preproc_if_function", 3},
+    {"cpp constructor initializer", "tests/src/cpp/test_rules.cpp",
+     Language::Cpp, "Ctor::Ctor", 1},
+    {"cpp function try block", "tests/src/cpp/test_rules.cpp", Language::Cpp,
+     "r_function_try_block", 4},
+  };
+}
+
+static bool check_constructs() {
+  bool ok = true;
+  for (const auto& cc : construct_cases()) {
+    try {
+      auto fns = analyze_file(cc.path, cc.lang);
+      bool found = false;
+      for (const auto& fn : fns) {
+        if (fn.name != cc.function) continue;
+        found = true;
+        if (fn.complexity != cc.complexity) {
+          std::cerr << "Construct coverage " << cc.label << ": expected "
+                    << cc.complexity << ", got " << fn.complexity << "\n";
+          ok = false;
+        }
+      }
+      if (!found) {
+        std::cerr << "Construct coverage " << cc.label << ": missing function "
+                  << cc.function << "\n";
+        ok = false;
+      }
+    } catch (const std::exception&) {
+      std::cerr << "Construct coverage " << cc.label
+                << ": fixture failed to analyze\n";
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+static bool grammar_statements(std::string_view path, const CoverageCase& cc,
+                               std::set<std::string>& out,
+                               std::set<std::string>& available) {
   std::ifstream ifs{std::filesystem::path(path)};
   if (!ifs) return false;
   std::map<std::string, std::vector<std::string>> subtypes;
@@ -2149,15 +2238,17 @@ static bool grammar_statements(std::string_view path,
     nlohmann::json doc = nlohmann::json::parse(ifs);
     if (!doc.is_array()) return false;
     for (const auto& node : doc) {
+      auto ty = node.value("type", "");
+      available.insert(ty);
       if (!node.contains("subtypes")) continue;
-      auto& subs = subtypes[node.value("type", "")];
+      auto& subs = subtypes[ty];
       for (const auto& sub : node["subtypes"])
         subs.push_back(sub.value("type", ""));
     }
   } catch (const nlohmann::json::exception&) {
     return false;
   }
-  std::vector<std::string> stack(roots.begin(), roots.end());
+  std::vector<std::string> stack(cc.roots.begin(), cc.roots.end());
   while (!stack.empty()) {
     std::string ty = std::move(stack.back());
     stack.pop_back();
@@ -2168,14 +2259,20 @@ static bool grammar_statements(std::string_view path,
     }
     stack.insert(stack.end(), it->second.begin(), it->second.end());
   }
+  for (std::string_view extra : cc.extra_types)
+    if (available.contains(std::string(extra))) out.insert(std::string(extra));
+  for (std::string_view prefix : cc.extra_prefixes)
+    for (const auto& ty : available)
+      if (ty.starts_with(prefix)) out.insert(ty);
   return true;
 }
 
 static bool check_coverage(const CoverageCase& cc) {
   bool ok = true;
   std::set<std::string> grammar;
+  std::set<std::string> available;
   for (std::string_view path : cc.node_types) {
-    if (!grammar_statements(path, cc.roots, grammar)) {
+    if (!grammar_statements(path, cc, grammar, available)) {
       std::cerr << "Coverage: " << cc.lang << " cannot read " << path << "\n";
       return false;
     }
@@ -2183,6 +2280,23 @@ static bool check_coverage(const CoverageCase& cc) {
   if (grammar.empty()) {
     std::cerr << "Coverage: " << cc.lang << " has no statement types\n";
     return false;
+  }
+  for (std::string_view extra : cc.extra_types) {
+    if (!available.contains(std::string(extra))) {
+      std::cerr << "Coverage: " << cc.lang << " extra type '" << extra
+                << "' is absent from the grammar\n";
+      ok = false;
+    }
+  }
+  for (std::string_view prefix : cc.extra_prefixes) {
+    bool found = false;
+    for (const auto& ty : available)
+      if (ty.starts_with(prefix)) found = true;
+    if (!found) {
+      std::cerr << "Coverage: " << cc.lang << " prefix '" << prefix
+                << "' has no grammar types\n";
+      ok = false;
+    }
   }
   std::map<std::string, int> listed;
   for (std::string_view ty : cc.mapped) listed[std::string(ty)] += 1;
@@ -3665,6 +3779,7 @@ int main() {
 
   for (const auto& cc : coverage_cases())
     if (!check_coverage(cc)) ok = false;
+  if (!check_constructs()) ok = false;
 
   if (ok) {
     std::cout << "All complexity tests passed." << std::endl;
