@@ -196,3 +196,140 @@ struct P {
     return 0;
   }
 };
+
+void r_seh_except(int a) {
+  __try {
+    a = 1;
+  } __except (1) {
+    if (a) {
+      a = 2;
+    }
+  }
+}
+
+void r_seh_finally(int a) {
+  __try {
+    if (a) {
+      a = 1;
+    }
+  } __finally {
+    if (a) {
+      a = 2;
+    }
+  }
+}
+
+void r_seh_leave(int a) {
+  __try {
+    if (a) {
+      __leave;
+    }
+  } __finally {
+    a = 0;
+  }
+}
+
+#if defined(COGNITY_PREPROC_FUNCTION)
+int r_preproc_if_function(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+
+#ifdef COGNITY_PREPROC_FUNCTION
+int r_preproc_ifdef_function(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+
+#if COGNITY_OUTER
+#ifdef COGNITY_INNER
+int r_preproc_nested_function(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+#endif
+
+#if COGNITY_BRANCH_A
+int r_preproc_branch_a(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#elif COGNITY_BRANCH_B && COGNITY_BRANCH_C
+int r_preproc_branch_b(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#else
+int r_preproc_branch_else(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#endif
+
+#if COGNITY_IF_ELSE
+int r_preproc_if_with_else(int x) {
+  if (x) {
+    return 1;
+  }
+  return 0;
+}
+#else
+#endif
+
+struct CtorBase {
+  CtorBase(int v);
+};
+
+struct Ctor : CtorBase {
+  int x;
+  Ctor(int a, int b) : x(a ? b : 0) {}
+};
+
+struct CtorDerived : CtorBase {
+  int x;
+  int y;
+  CtorDerived(int a, int b)
+    : CtorBase(a ? 1 : 2), x(b && a), y(a || b) {}
+};
+
+struct CatchError {};
+
+void r_function_try_block(bool x, bool y) try {
+  if (x) {
+    return;
+  }
+} catch (CatchError&) {
+  if (y) {
+    return;
+  }
+}
+
+struct CtorTryError {};
+
+struct CtorTry {
+  int x;
+  CtorTry(int a, bool b) try : x(a ? 1 : 2) {
+    if (b) {
+      return;
+    }
+  } catch (CtorTryError&) {
+    if (b) {
+      return;
+    }
+  }
+};

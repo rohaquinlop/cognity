@@ -32,12 +32,21 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   void collect_functions_in_scope(TSNode n, const std::string& src,
                                   const std::string& qual,
                                   std::vector<GSGNode>& out);
+  void collect_function_child(TSNode ch, const std::string& src,
+                              const std::string& qual,
+                              std::vector<GSGNode>& out);
+  void collect_preproc_functions(TSNode n, const std::string& src,
+                                 const std::string& qual,
+                                 std::vector<GSGNode>& out);
+  [[nodiscard]] bool has_scored_function(TSNode n) const;
   std::vector<GSGNode> build_functions_with_ignored(TSNode root,
                                                     const std::string& src,
                                                     bool include_ignored);
   GSGNode build_function(TSNode n, const std::string& src);
   GSGNode build_function(TSNode n, const std::string& src,
                          const std::string& qual);
+  void collect_constructor_initializers(TSNode list, const std::string& src,
+                                        std::vector<GSGNode>& out);
   void build_preproc(TSNode n, const std::string& src,
                      std::vector<GSGNode>& out, GSGNodeKind kind);
   GSGNode build_lambda(TSNode n, const std::string& src);
@@ -58,7 +67,8 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   void build_module_preproc(TSNode n, const std::string& src,
                             std::vector<GSGNode>& out, GSGNodeKind kind,
                             bool check_script, bool include_values = true,
-                            bool score_condition = true);
+                            bool score_condition = true,
+                            bool suppress_chain = false);
   TSNode module_guard_{};
 };
 

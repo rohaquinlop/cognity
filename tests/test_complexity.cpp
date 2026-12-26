@@ -1327,7 +1327,7 @@ int f(int n) { return n; }
 int f(double x) { return f(1); }
 #endif
 )src",
-     Language::C, 1},
+     Language::C, 5},
     {R"src(int f(int f) { return f(1); }
 )src",
      Language::C, 0},
@@ -1519,7 +1519,24 @@ static std::vector<RuleCase> rule_cases() {
        {"r_elif_bool", 7},
        {"r_if_directive_bool", 5},
        {"r_elifdef", 6},
+       {"r_seh_except", 3},
+       {"r_seh_finally", 2},
+       {"r_seh_leave", 2},
+       {"r_preproc_if_function", 3},
+       {"r_preproc_ifdef_function", 3},
+       {"r_preproc_nested_function", 6},
+       {"r_preproc_branch_a", 6},
+       {"r_preproc_branch_b", 6},
+       {"r_preproc_branch_else", 6},
+       {"r_preproc_if_with_else", 4},
      })},
+    {.path = "tests/src/c/test_preproc_guard_rules.c",
+     .lang = Language::C,
+     .functions =
+       {
+         {"r_guarded_function", 1},
+         {"r_guarded_inner_function", 3},
+       }},
     {.path = "tests/src/cpp/test_rules.cpp",
      .lang = Language::Cpp,
      .functions = with({
@@ -1535,7 +1552,28 @@ static std::vector<RuleCase> rule_cases() {
        {"r_lambda_in_ternary", 4},
        {"r_goto", 2},
        {"P::m", 3},
+       {"r_seh_except", 3},
+       {"r_seh_finally", 2},
+       {"r_seh_leave", 2},
+       {"r_preproc_if_function", 3},
+       {"r_preproc_ifdef_function", 3},
+       {"r_preproc_nested_function", 6},
+       {"r_preproc_branch_a", 6},
+       {"r_preproc_branch_b", 6},
+       {"r_preproc_branch_else", 6},
+       {"r_preproc_if_with_else", 4},
+       {"Ctor::Ctor", 1},
+       {"CtorDerived::CtorDerived", 3},
+       {"r_function_try_block", 4},
+       {"CtorTry::CtorTry", 5},
      })},
+    {.path = "tests/src/cpp/test_preproc_guard_rules.cpp",
+     .lang = Language::Cpp,
+     .functions =
+       {
+         {"r_guarded_function", 1},
+         {"r_guarded_inner_function", 3},
+       }},
   };
 }
 
@@ -1582,10 +1620,10 @@ static std::vector<ModuleCase> module_cases() {
     {.path = "tests/src/cpp/test_module.cpp",
      .lang = Language::Cpp,
      .plain_module = 6,
-     .script_module = 8,
-     .plain_total = 7,
+     .script_module = 6,
+     .plain_total = 9,
      .script_total = 9,
-     .script_lines = {{1, 1}, {2, 2}, {11, 1}, {13, 2}, {14, 2}}},
+     .script_lines = {{2, 1}, {11, 1}, {13, 2}, {14, 2}}},
     {.path = "tests/src/c/test_include_guard.c",
      .lang = Language::C,
      .plain_module = 1,
@@ -1688,22 +1726,22 @@ static std::vector<CoverageCase> coverage_cases() {
      .roots = {"statement"},
      .mapped = {"if_statement", "for_statement", "while_statement",
                 "do_statement", "switch_statement", "case_statement",
-                "compound_statement", "expression_statement", "goto_statement"},
+                "compound_statement", "expression_statement", "goto_statement",
+                "seh_try_statement", "seh_leave_statement"},
      .no_score = {"break_statement", "continue_statement", "return_statement",
-                  "labeled_statement", "attributed_statement",
-                  "seh_try_statement", "seh_leave_statement"}},
+                  "labeled_statement", "attributed_statement"}},
     {.lang = "cpp",
      .node_types = {COGNITY_NODE_TYPES_CPP},
      .roots = {"statement"},
      .mapped = {"if_statement", "for_statement", "for_range_loop",
                 "while_statement", "do_statement", "switch_statement",
                 "case_statement", "try_statement", "compound_statement",
-                "expression_statement", "goto_statement"},
+                "expression_statement", "goto_statement", "seh_try_statement",
+                "seh_leave_statement"},
      .no_score = {"break_statement", "continue_statement", "return_statement",
                   "throw_statement", "labeled_statement",
                   "attributed_statement", "co_return_statement",
-                  "co_yield_statement", "seh_try_statement",
-                  "seh_leave_statement"}},
+                  "co_yield_statement"}},
   };
 }
 
@@ -2358,8 +2396,20 @@ int main() {
       "};\n";
     expect_module(cpp_nested_class_preproc, Language::Cpp, 1, false,
                   "cpp nested class preproc off");
-    expect_module(cpp_nested_class_preproc, Language::Cpp, 6, true,
+    expect_module(cpp_nested_class_preproc, Language::Cpp, 1, true,
                   "cpp nested class preproc on");
+    expect_module(
+      "#ifdef OUTER\nint f(int x) { if (x) return 1; return 0; }\n"
+      "#ifdef INNER\nint g = a && b;\n#endif\n#endif\n",
+      Language::C, 2, false, "c mixed preprocessor function and module code");
+    expect_module(
+      "#ifdef OUTER\n"
+      "int f(int x) { // cognity: ignore\n"
+      "  if (x) return 1;\n"
+      "  return 0;\n"
+      "}\n"
+      "#ifdef INNER\nint g = a && b;\n#endif\n#endif\n",
+      Language::C, 4, false, "c ignored function preprocessor ownership");
     expect_module("int f(int x = a ? b : c) { if (x) return 1; }\n",
                   Language::Cpp, 1, false, "cpp default argument");
     const std::string cpp_class =
