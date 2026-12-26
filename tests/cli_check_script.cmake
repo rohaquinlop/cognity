@@ -75,3 +75,25 @@ endif()
 if(NOT out_override MATCHES "\"function_name\": \"<module>\"")
   message(FATAL_ERROR "CLI --check-script did not override config: ${out_override}")
 endif()
+
+file(WRITE "${work_dir}/decorated.py"
+  "@deco\ndef f(x):\n    if x:\n        return 1\n    return 0\n"
+)
+execute_process(
+  COMMAND "${COGNITY}" "${work_dir}/decorated.py" -json
+  RESULT_VARIABLE rc_decorated
+  OUTPUT_VARIABLE out_decorated
+  ERROR_VARIABLE err_decorated
+)
+if(NOT rc_decorated EQUAL 0)
+  message(FATAL_ERROR "Expected exit 0 for decorated function, got ${rc_decorated}\n${err_decorated}")
+endif()
+if(NOT out_decorated MATCHES "\"function_name\": \"f\"")
+  message(FATAL_ERROR "Missing decorated function row: ${out_decorated}")
+endif()
+if(NOT out_decorated MATCHES "\"line_start\": 1,")
+  message(FATAL_ERROR "Decorated function line_start mismatch: ${out_decorated}")
+endif()
+if(NOT out_decorated MATCHES "\"line_end\": 5,")
+  message(FATAL_ERROR "Decorated function line_end mismatch: ${out_decorated}")
+endif()

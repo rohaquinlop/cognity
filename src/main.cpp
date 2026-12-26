@@ -36,7 +36,12 @@ static unsigned int line_for_end_byte(const std::string& code,
   size_t limit = std::min<size_t>(end_byte, code.size());
   unsigned int line = 1;
   for (size_t i = 0; i < limit; ++i) {
-    if (code[i] == '\n') ++line;
+    if (code[i] == '\r') {
+      ++line;
+      if (i + 1 < limit && code[i + 1] == '\n') ++i;
+    } else if (code[i] == '\n') {
+      ++line;
+    }
   }
   return line;
 }
@@ -120,8 +125,7 @@ int main(int argc, char** argv) {
 
   std::vector<report::Row> all_rows;
   bool had_failure = false;
-  const bool need_line_ends =
-    !cli_args.quiet && (cli_args.output_json || cli_args.output_csv);
+  const bool need_line_ends = !cli_args.quiet && cli_args.output_json;
 
   for (std::string& path : files) {
     Language lang = language_from_path(path);
@@ -146,7 +150,7 @@ int main(int argc, char** argv) {
     }
     std::map<std::pair<unsigned int, std::string>, unsigned int>
       line_ends_by_key;
-    if (need_line_ends) {
+    if (need_line_ends && !functions_complexity.empty()) {
       auto line_ends = compute_function_line_ends(source_code, parser, lang,
                                                   path, functions_complexity);
       for (size_t i = 0; i < functions_complexity.size(); ++i) {

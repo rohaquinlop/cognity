@@ -2627,6 +2627,15 @@ int main() {
     }
     expect_module("@deco(x if a else b)\ndef f():\n    pass\n",
                   Language::Python, 1, false, "py decorator header");
+    const auto decorator_fns = analyze_source(
+      "@deco\ndef f(x):\n    if x:\n        return 1\n    return 0\n",
+      Language::Python);
+    if (decorator_fns.size() != 1 || decorator_fns[0].name != "f" ||
+        decorator_fns[0].complexity != 1 || decorator_fns[0].row != 0 ||
+        row_cost(decorator_fns, 2) != 1) {
+      std::cerr << "Python decorated function row mismatch\n";
+      ok = false;
+    }
     expect_module("class C(x if a else b):\n    pass\n", Language::Python, 1,
                   false, "py class base");
     const std::string py_class =
