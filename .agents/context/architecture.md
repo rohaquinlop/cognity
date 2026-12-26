@@ -60,8 +60,9 @@ nesting without knowing the source language.
   - Fetch the pinned grammar in `CMakeLists.txt` and add its library target.
   - Add a builder and a recursion resolver.
   - Add `tests/src/<lang>/` fixtures and test tables.
-  - Add `COGNITY_NODE_TYPES_*` and a `coverage_cases()` row. The statement
-    gate expands `statement` supertypes from `node-types.json`.
+  - Add `COGNITY_NODE_TYPES_*` and a `coverage_cases()` row. The gate expands
+    `statement` supertypes plus `extra_types` and `extra_prefixes` from
+    `node-types.json`. Add clause and expression cases to `construct_cases()`.
   - Add tokens and extensions to the registry tests.
 - New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
   it. `cognity_tests` omits `main.cpp`, `output.cpp`, and `sourcing.cpp`.

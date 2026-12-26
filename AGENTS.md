@@ -144,9 +144,10 @@ check which other roles or agents own it.
   It is not a substitute for a missing GSG node.
 - Never edit a fixture to make a test pass. Change an expected value only when
   the scoring rule changes on purpose. Name the rule in the commit message.
-- Keep the coverage gate complete. `coverage_cases()` checks that every
-  grammar statement type is listed as `mapped` or `no_score`. It does not
-  prove the builder scores the node correctly.
+- Keep the coverage gate complete. `coverage_cases()` checks every grammar
+  statement type plus extra clause and preprocessor types. `construct_cases()`
+  checks clause and expression fixture scores. The gate does not prove the
+  builder scores the node correctly.
 - A new `.cpp` file goes in every CMake target that compiles it. `cognity`
   lists all sources; `cognity_tests` excludes `main.cpp`, `output.cpp`, and
   `sourcing.cpp`.
