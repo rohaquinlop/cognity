@@ -2678,6 +2678,8 @@ static bool run_config_tests() {
                       "max-complexity-allowed = 99\n");
     write_config_file(dir.path / ".complexipy.toml",
                       "max-complexity-allowed = 9\n");
+    write_config_file(outside.path / "secret.toml",
+                      "# secret_marker_az\nmax-complexity-allowed = 99\n");
     std::error_code ec;
     std::filesystem::create_symlink(outside.path / "secret.toml",
                                     dir.path / "complexipy.toml", ec);
@@ -2692,7 +2694,7 @@ static bool run_config_tests() {
         check(text_has(result.warnings[0], "Skipped") &&
                 text_has(result.warnings[0], "resolves outside"),
               "symlink warning should name the skip reason");
-        check(!text_has(result.warnings[0], "99"),
+        check(!text_has(result.warnings[0], "secret_marker_az"),
               "symlink warning should not repeat file contents");
       }
     }
