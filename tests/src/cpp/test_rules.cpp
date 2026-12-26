@@ -290,3 +290,46 @@ int r_preproc_if_with_else(int x) {
 }
 #else
 #endif
+
+struct CtorBase {
+  CtorBase(int v);
+};
+
+struct Ctor : CtorBase {
+  int x;
+  Ctor(int a, int b) : x(a ? b : 0) {}
+};
+
+struct CtorDerived : CtorBase {
+  int x;
+  int y;
+  CtorDerived(int a, int b)
+    : CtorBase(a ? 1 : 2), x(b && a), y(a || b) {}
+};
+
+struct CatchError {};
+
+void r_function_try_block(bool x, bool y) try {
+  if (x) {
+    return;
+  }
+} catch (CatchError&) {
+  if (y) {
+    return;
+  }
+}
+
+struct CtorTryError {};
+
+struct CtorTry {
+  int x;
+  CtorTry(int a, bool b) try : x(a ? 1 : 2) {
+    if (b) {
+      return;
+    }
+  } catch (CtorTryError&) {
+    if (b) {
+      return;
+    }
+  }
+};

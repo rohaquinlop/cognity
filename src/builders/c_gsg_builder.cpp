@@ -598,14 +598,49 @@ string CLikeGSGBuilder::function_name_from_declarator(TSNode decl,
   return string{};
 }
 
+void CLikeGSGBuilder::collect_constructor_initializers(
+  TSNode list, const string& src, std::vector<GSGNode>& out) {
+  if (ts_node_is_null(list)) return;
+  uint32_t m = ts_node_named_child_count(list);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode ch = ts_node_named_child(list, i);
+    if (t(ch) == "field_initializer") push_expr(out, ch, ch, src);
+  }
+}
+
 GSGNode CLikeGSGBuilder::build_function(TSNode n, const string& src) {
   GSGNode g;
   g.kind = GSGNodeKind::Function;
   g.loc = loc(n);
   TSNode decl = ts_node_child_by_field_name(n, "declarator", 10);
   if (!ts_node_is_null(decl)) g.name = function_name_from_declarator(decl, src);
-  build_block_children(ts_node_child_by_field_name(n, "body", 4), src,
-                       g.children);
+  TSNode body = ts_node_child_by_field_name(n, "body", 4);
+  TSNode initializers{};
+  uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode ch = ts_node_named_child(n, i);
+    if (t(ch) == "field_initializer_list") {
+      if (ts_node_is_null(initializers)) initializers = ch;
+    } else if (ts_node_is_null(body) && t(ch) == "try_statement") {
+      body = ch;
+    }
+  }
+  if (ts_node_is_null(initializers) && !ts_node_is_null(body) &&
+      t(body) == "try_statement") {
+    uint32_t bm = ts_node_named_child_count(body);
+    for (uint32_t i = 0; i < bm; ++i) {
+      TSNode ch = ts_node_named_child(body, i);
+      if (t(ch) == "field_initializer_list") {
+        initializers = ch;
+        break;
+      }
+    }
+  }
+  collect_constructor_initializers(initializers, src, g.children);
+  if (!ts_node_is_null(body) && t(body) == "try_statement")
+    build_statement(body, src, g.children);
+  else
+    build_block_children(body, src, g.children);
   return g;
 }
 

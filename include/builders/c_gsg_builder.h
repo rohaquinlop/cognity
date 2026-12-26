@@ -44,6 +44,8 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   GSGNode build_function(TSNode n, const std::string& src);
   GSGNode build_function(TSNode n, const std::string& src,
                          const std::string& qual);
+  void collect_constructor_initializers(TSNode list, const std::string& src,
+                                        std::vector<GSGNode>& out);
   void build_preproc(TSNode n, const std::string& src,
                      std::vector<GSGNode>& out, GSGNodeKind kind);
   GSGNode build_lambda(TSNode n, const std::string& src);
