@@ -54,6 +54,14 @@ void r_do_while(int a) {
   } while (a);
 }
 
+int r_case_bool(int a) {
+  switch (a) {
+    case 1 && 2:
+      return 1;
+  }
+  return 0;
+}
+
 int r_switch(int a) {
   switch (a) {
     case 1:
