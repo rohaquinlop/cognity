@@ -1205,20 +1205,6 @@ static bool apply_top_level_key(const std::string& raw_key,
     return true;
   }
 
-  if (key == "staged") {
-    bool parsed = false;
-    if (!read_bool(value, parsed, error, raw_key)) return false;
-    cfg.diff_staged = parsed;
-    return true;
-  }
-
-  if (key == "diff_only") {
-    string text;
-    if (!read_string(value, text, error, raw_key)) return false;
-    cfg.diff_only = std::move(text);
-    return true;
-  }
-
   if (key == "explain") {
     string ignored;
     if (!read_string(value, ignored, error, raw_key)) return false;
@@ -1793,7 +1779,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
                                   loaded.config.diff_branch->empty());
     if (section_active && loaded.config.diff_branch.has_value() &&
         !loaded.config.diff_branch->empty() && !parsed.has_diff &&
-        !parsed.has_diff_only && !loaded.config.diff_only.has_value()) {
+        !parsed.has_diff_only) {
       const std::string branch = *loaded.config.diff_branch;
       result.warnings.push_back(
         source + " sets [diff] branch = \"" + branch +

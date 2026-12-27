@@ -47,7 +47,6 @@ struct LoadedConfig {
   bool cache_dir_not_string = false;
   std::optional<std::string> diff_branch;
   std::optional<bool> diff_staged;
-  std::optional<std::string> diff_only;
   std::vector<std::string> deferred_keys;
 };
 

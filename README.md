@@ -102,10 +102,15 @@ Diff and snapshot workflows follow Complexipy 9.0.0. `--diff <ref>` compares
 the working tree against a git reference and exits 1 for a NEW or REGRESSED
 function above the threshold. A file move or function rename passes when the
 body is unchanged and the removed function is at least as complex.
-`--diff-only <ref>` shows the same report without the diff gate. `--staged`
-compares the git index against `HEAD` or the selected reference. Without git,
-or with a missing reference, Cognity prints a warning and treats the affected
-functions as NEW. `--snapshot-create` writes `complexipy-snapshot.json`;
+`--diff-only <ref>` shows the same report without the diff gate. When both
+`--diff` and `--diff-only` are set, Cognity warns and uses `--diff-only`.
+`--staged` compares the git index against `HEAD` or the selected reference.
+Nested repositories compare at the gitlink commit the outer repository pins;
+unpinned nested repositories and missing pinned commits warn and report as
+NEW. Without git, or with a missing reference, Cognity prints a warning and
+treats the affected functions as NEW. Ignore marker stripping in diff checks
+follows each language's comment syntax (`#`, `//`, and `/* */`).
+`--snapshot-create` writes `complexipy-snapshot.json`;
 `--snapshot-ignore` skips snapshot checks. Snapshots keep entries for files
 outside the run and key duplicate function names as `name#2`, `name#3`.
 `--cache-dir` selects the per-function cache directory; previous complexity
@@ -169,7 +174,9 @@ staged = true # compare staged changes by default
 ```
 
 `branch = ""` disables the section, including `staged`. CLI flags override
-config values. Config values that change the exit-code gate print a warning
+config values. Only `branch` and `staged` under `[diff]` apply; top-level
+`staged` and `diff_only` keys are ignored, matching Complexipy. Config values
+that change the exit-code gate print a warning
 unless the matching CLI flag or `--isolated` pins the run. Config `paths`,
 `output`, and `cache-dir` must stay inside the invocation directory; pass
 paths outside it on the command line. Keys owned by #52 (`select`, `ignore`,

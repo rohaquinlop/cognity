@@ -218,3 +218,9 @@ add_test(
     -DCOGNITY=$<TARGET_FILE:cognity>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_parity.cmake
 )
+add_test(
+  NAME cognity_cli_workflows
+  COMMAND ${CMAKE_COMMAND}
+    -DCOGNITY=$<TARGET_FILE:cognity>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_workflows.cmake
+)

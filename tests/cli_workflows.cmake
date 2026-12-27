@@ -136,6 +136,50 @@ endif()
 wf_require_contains("${WF_OUT}" "not part of the snapshot"
   "snapshot new function message")
 
+# Snapshot symlinks fail closed, corrupt files fail, and atomic writes do not
+# follow predictable temporary symlinks.
+set(snap_safety_dir "${work_dir}/snapshot_safety")
+file(MAKE_DIRECTORY "${snap_safety_dir}")
+file(WRITE "${snap_safety_dir}/mod.py"
+  "def f(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
+)
+if(NOT WIN32)
+  set(outside_snap "${work_dir}/outside_snapshot.json")
+  file(WRITE "${outside_snap}" "[]\n")
+  file(CREATE_LINK "${outside_snap}"
+    "${snap_safety_dir}/complexipy-snapshot.json" SYMBOLIC)
+  wf_run_cog("${snap_safety_dir}" mod.py --max-complexity-allowed 2 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "snapshot symlink outside project should fail, got ${WF_RC}")
+  endif()
+  wf_require_contains("${WF_ERR}" "resolves outside the project directory"
+    "snapshot symlink safety")
+  file(REMOVE "${snap_safety_dir}/complexipy-snapshot.json")
+  set(victim_snap "${work_dir}/snapshot_victim.txt")
+  file(WRITE "${victim_snap}" "keep\n")
+  file(CREATE_LINK "${victim_snap}"
+    "${snap_safety_dir}/complexipy-snapshot.json.tmp" SYMBOLIC)
+  wf_run_cog("${snap_safety_dir}" mod.py --snapshot-create
+    --max-complexity-allowed 2 --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "snapshot create with temp symlink failed: ${WF_RC}: ${WF_ERR}")
+  endif()
+  file(READ "${victim_snap}" victim_content)
+  if(NOT victim_content STREQUAL "keep\n")
+    message(FATAL_ERROR "snapshot write followed a temporary symlink: ${victim_content}")
+  endif()
+  if(NOT EXISTS "${snap_safety_dir}/complexipy-snapshot.json")
+    message(FATAL_ERROR "snapshot create did not write the snapshot")
+  endif()
+endif()
+file(WRITE "${snap_safety_dir}/complexipy-snapshot.json" "{not json")
+wf_run_cog("${snap_safety_dir}" mod.py --max-complexity-allowed 2 --color no)
+if(NOT WF_RC EQUAL 1)
+  message(FATAL_ERROR "corrupt snapshot should fail, got ${WF_RC}")
+endif()
+wf_require_contains("${WF_ERR}" "Failed to parse snapshot JSON"
+  "corrupt snapshot error")
+
 # Duplicate function names get #2 keys in snapshots and diff checks.
 set(dup_dir "${work_dir}/duplicates")
 file(MAKE_DIRECTORY "${dup_dir}")
@@ -220,6 +264,60 @@ if(NOT WF_RC EQUAL 1)
 endif()
 wf_require_contains("${WF_ERR}" "must be a string" "cache-dir type validation")
 
+# Cache keys normalize and sort targets; malformed cache entries are skipped
+# and malformed store JSON is replaced with a valid store.
+set(cache_edges_dir "${work_dir}/cache_edges")
+file(MAKE_DIRECTORY "${cache_edges_dir}")
+file(WRITE "${cache_edges_dir}/a.py"
+  "def f(x):\n    if x:\n        return 1\n    return 0\n"
+)
+file(WRITE "${cache_edges_dir}/b.py"
+  "def g(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
+)
+wf_run_cog("${cache_edges_dir}" b.py a.py --max-complexity-allowed 0
+  --cache-dir store --color no)
+if(NOT WF_RC EQUAL 1)
+  message(FATAL_ERROR "cache edge first run should exit 1, got ${WF_RC}")
+endif()
+file(WRITE "${cache_edges_dir}/a.py"
+  "def f(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
+)
+wf_run_cog("${cache_edges_dir}" ./a.py b.py --max-complexity-allowed 0
+  --cache-dir store --color no)
+if(NOT WF_RC EQUAL 1)
+  message(FATAL_ERROR "cache edge second run should exit 1, got ${WF_RC}")
+endif()
+wf_require_contains("${WF_OUT}" "(last: 1" "cache normalized target key")
+file(READ "${cache_edges_dir}/store/v/cache/functions" cache_edges_json)
+string(REGEX MATCHALL "\"targets\"" target_count "${cache_edges_json}")
+list(LENGTH target_count target_count_len)
+if(NOT target_count_len EQUAL 1)
+  message(FATAL_ERROR "cache key should keep one entry: ${cache_edges_json}")
+endif()
+string(REPLACE "\"complexity\":3" "\"complexity\":true"
+  cache_malformed "${cache_edges_json}")
+file(WRITE "${cache_edges_dir}/store/v/cache/functions" "${cache_malformed}")
+wf_run_cog("${cache_edges_dir}" a.py --max-complexity-allowed 0
+  --cache-dir store --color no)
+if(NOT WF_RC EQUAL 1)
+  message(FATAL_ERROR "cache malformed entry run should exit 1, got ${WF_RC}")
+endif()
+wf_require_absent("${WF_OUT}" "(last:" "malformed cache entries skipped")
+file(READ "${cache_edges_dir}/store/v/cache/functions" cache_edges_json)
+wf_require_contains("${cache_edges_json}" "\"complexity\":3"
+  "malformed cache entry rewritten")
+file(WRITE "${cache_edges_dir}/store/v/cache/functions" "not json")
+wf_run_cog("${cache_edges_dir}" a.py --max-complexity-allowed 0
+  --cache-dir store --color no)
+if(NOT WF_RC EQUAL 1)
+  message(FATAL_ERROR "cache malformed store run should exit 1, got ${WF_RC}")
+endif()
+file(READ "${cache_edges_dir}/store/v/cache/functions" cache_edges_json)
+wf_require_contains("${cache_edges_json}" "\"entries\""
+  "malformed cache store replaced")
+wf_require_contains("${cache_edges_json}" "\"complexity\":3"
+  "malformed cache store rewritten")
+
 if(GIT_EXECUTABLE)
   # Diff statuses, failure rules, renamed files and functions, and diff-only.
   set(diff_dir "${work_dir}/diff")
@@ -276,6 +374,15 @@ if(GIT_EXECUTABLE)
   endif()
   wf_require_absent("${WF_OUT}" "Gate:" "diff-only has no gate summary")
   wf_require_absent("${WF_OUT}" "FAILS" "diff-only has no gate column")
+  wf_run_cog("${rename_dir}" mod.py --diff v1 --diff-only v1
+    --max-complexity-allowed 2 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "both diff flags should use diff-only, got ${WF_RC}")
+  endif()
+  wf_require_contains("${WF_ERR}"
+    "--diff and --diff-only both set. Using --diff-only (visual only, no enforcement)."
+    "both diff flags warning")
+  wf_require_absent("${WF_OUT}" "Gate:" "both diff flags diff-only gate")
 
   # Moved files pass both the working-tree and staged gates.
   set(move_dir "${work_dir}/move")
@@ -331,6 +438,149 @@ if(GIT_EXECUTABLE)
     message(FATAL_ERROR "duplicate diff should fail, got ${WF_RC}")
   endif()
   wf_require_contains("${WF_OUT}" "Svc::value#2" "diff duplicate key")
+
+  # Nested repositories compare at the outer repository's gitlink pin.
+  set(nested_dir "${work_dir}/nested")
+  file(MAKE_DIRECTORY "${nested_dir}/sub")
+  wf_init_repo("${nested_dir}/sub")
+  file(WRITE "${nested_dir}/sub/a.py" "def f(x):\n    return x\n")
+  wf_commit("${nested_dir}/sub" "flat")
+  wf_init_repo("${nested_dir}")
+  wf_commit("${nested_dir}" "pin sub")
+  file(WRITE "${nested_dir}/sub/a.py"
+    "def f(x):\n    if x:\n        return 1\n    return 0\n")
+  wf_commit("${nested_dir}/sub" "branch")
+  wf_run_cog("${nested_dir}" sub/a.py --diff HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "nested pinned regression should fail, got ${WF_RC}: ${WF_OUT}")
+  endif()
+  wf_require_contains("${WF_OUT}" "REGRESSED" "nested pinned regression")
+  wf_require_contains("${WF_OUT}" "sub/a.py::f" "nested pinned location")
+  wf_run_cog("${nested_dir}/sub" a.py --diff HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "nested repo invoked inside should use own ref: ${WF_RC}: ${WF_OUT}")
+  endif()
+  wf_require_contains("${WF_OUT}" "No functions changed" "nested own ref")
+
+  # An unpinned nested repository reports NEW with a warning.
+  set(unpinned_dir "${work_dir}/unpinned")
+  file(MAKE_DIRECTORY "${unpinned_dir}")
+  wf_init_repo("${unpinned_dir}")
+  file(WRITE "${unpinned_dir}/README.md" "placeholder\n")
+  wf_commit("${unpinned_dir}" "initial")
+  file(MAKE_DIRECTORY "${unpinned_dir}/sub")
+  wf_init_repo("${unpinned_dir}/sub")
+  file(WRITE "${unpinned_dir}/sub/a.py"
+    "def f(x):\n    if x:\n        return 1\n    return 0\n")
+  wf_commit("${unpinned_dir}/sub" "branch")
+  wf_git("${unpinned_dir}" add sub)
+  wf_run_cog("${unpinned_dir}" sub/a.py --diff HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "unpinned nested repo should be NEW, got ${WF_RC}")
+  endif()
+  wf_require_contains("${WF_OUT}" "NEW" "unpinned new")
+  wf_require_contains("${WF_ERR}"
+    "sits inside another repository but is not pinned there at \"HEAD\""
+    "unpinned warning")
+  wf_require_contains("${WF_ERR}" "analyzed file(s) report as NEW"
+    "unpinned warning tail")
+
+  # A pinned commit missing from the nested repository reports NEW.
+  set(pinned_missing_dir "${work_dir}/pinned_missing")
+  file(MAKE_DIRECTORY "${pinned_missing_dir}")
+  wf_init_repo("${pinned_missing_dir}")
+  file(WRITE "${pinned_missing_dir}/README.md" "placeholder\n")
+  wf_commit("${pinned_missing_dir}" "initial")
+  file(MAKE_DIRECTORY "${pinned_missing_dir}/sub")
+  wf_init_repo("${pinned_missing_dir}/sub")
+  file(WRITE "${pinned_missing_dir}/sub/a.py"
+    "def f(x):\n    if x:\n        return 1\n    return 0\n")
+  wf_commit("${pinned_missing_dir}/sub" "branch")
+  string(REPEAT "1" 40 missing_commit)
+  wf_git("${pinned_missing_dir}" update-index --add --cacheinfo
+    "160000,${missing_commit},sub")
+  wf_git("${pinned_missing_dir}" commit -q -m "pin missing")
+  wf_run_cog("${pinned_missing_dir}" sub/a.py --diff HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "missing pinned commit should be NEW, got ${WF_RC}")
+  endif()
+  wf_require_contains("${WF_OUT}" "NEW" "pinned missing new")
+  wf_require_contains("${WF_ERR}"
+    "is pinned at \"HEAD\" to commit ${missing_commit}, which it does not have"
+    "pinned missing warning")
+  wf_require_contains("${WF_ERR}" "analyzed file(s) report as NEW"
+    "pinned missing warning tail")
+
+  # Non-Python ignore markers use // and /* */ comment syntax and strip
+  # markers before matching hidden functions.
+  set(marker_diff_dir "${work_dir}/marker_diff")
+  file(MAKE_DIRECTORY "${marker_diff_dir}")
+  wf_init_repo("${marker_diff_dir}")
+  file(WRITE "${marker_diff_dir}/a.js"
+    "function f(x) { return x; } // cognity: ignore\nfunction g(x) { return x; }\n"
+  )
+  wf_commit("${marker_diff_dir}" base)
+  file(WRITE "${marker_diff_dir}/a.js"
+    "function f(x) { return x; } /* complexipy: ignore */\nfunction g(x) { return x; } // noqa: complexipy\n"
+  )
+  wf_run_cog("${marker_diff_dir}" a.js --diff-only HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "non-Python marker diff failed: ${WF_RC}: ${WF_OUT}${WF_ERR}")
+  endif()
+  wf_require_contains("${WF_OUT}" "Hidden by an ignore comment now"
+    "non-Python marker report")
+  wf_require_contains("${WF_OUT}" "a.js:2 g" "non-Python marker line")
+  wf_require_absent("${WF_OUT}" "a.js:1 f" "non-Python marker stripped")
+  wf_require_absent("${WF_OUT}" "REMOVED" "non-Python marker not removed")
+
+  # Force-excluded explicit paths do not appear as REMOVED in diff or affect
+  # cache keys, and empty non-staged diff reports are skipped.
+  set(excluded_diff_dir "${work_dir}/excluded_diff")
+  file(MAKE_DIRECTORY "${excluded_diff_dir}/migrations")
+  wf_init_repo("${excluded_diff_dir}")
+  file(WRITE "${excluded_diff_dir}/keep.py" "def k(x):\n    return x\n")
+  file(WRITE "${excluded_diff_dir}/migrations/m.py"
+    "def gone(x):\n    if x:\n        return 1\n    return 0\n")
+  wf_commit("${excluded_diff_dir}" base)
+  wf_git("${excluded_diff_dir}" tag v1)
+  wf_git("${excluded_diff_dir}" rm --cached migrations/m.py)
+  wf_run_cog("${excluded_diff_dir}" migrations/m.py --exclude "migrations/**"
+    --force-exclude --staged --max-complexity-allowed 10 --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "force-excluded staged deletion failed: ${WF_RC}: ${WF_ERR}")
+  endif()
+  wf_require_absent("${WF_OUT}" "REMOVED" "force-excluded staged deletion")
+  wf_require_absent("${WF_OUT}" "migrations/m.py" "force-excluded staged path")
+  wf_run_cog("${excluded_diff_dir}" migrations/m.py --exclude "migrations/**"
+    --force-exclude --diff v1 --max-complexity-allowed 10 --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "force-excluded diff failed: ${WF_RC}: ${WF_ERR}")
+  endif()
+  wf_require_absent("${WF_OUT}" "Complexity diff" "empty diff report skipped")
+  wf_require_absent("${WF_OUT}" "No functions changed" "empty diff report skipped")
+  wf_run_cog("${excluded_diff_dir}" keep.py migrations/m.py
+    --exclude "migrations/**" --force-exclude --max-complexity-allowed 10
+    --cache-dir cache --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "force-excluded cache first run failed: ${WF_RC}: ${WF_ERR}")
+  endif()
+  wf_run_cog("${excluded_diff_dir}" keep.py --max-complexity-allowed 10
+    --cache-dir cache --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "force-excluded cache second run failed: ${WF_RC}: ${WF_ERR}")
+  endif()
+  file(READ "${excluded_diff_dir}/cache/v/cache/functions" excluded_cache_json)
+  string(REGEX MATCHALL "\"targets\"" excluded_target_count
+    "${excluded_cache_json}")
+  list(LENGTH excluded_target_count excluded_target_count_len)
+  if(NOT excluded_target_count_len EQUAL 1)
+    message(FATAL_ERROR "force-excluded path should not affect cache key: ${excluded_cache_json}")
+  endif()
 
   # Missing references warn and report every function as NEW.
   set(missing_dir "${work_dir}/missing_ref")

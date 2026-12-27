@@ -16,6 +16,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../include/snapshot.h"
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -118,31 +120,8 @@ bool is_within(const fs::path& root, const fs::path& candidate) {
 }
 
 bool write_atomic(const fs::path& path, const std::string& content) {
-  const fs::path parent = path.parent_path();
-  std::error_code ec;
-  if (!parent.empty()) {
-    fs::create_directories(parent, ec);
-    if (ec) return false;
-  }
-  const fs::path temp = path.string() + ".tmp";
-  {
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) return false;
-    out << content;
-    if (!out.good()) return false;
-  }
-  fs::rename(temp, path, ec);
-  if (ec) {
-    ec.clear();
-    fs::remove(path, ec);
-    ec.clear();
-    fs::rename(temp, path, ec);
-  }
-  if (ec) {
-    fs::remove(temp, ec);
-    return false;
-  }
-  return true;
+  std::string error;
+  return atomic_write_file(path, content, error);
 }
 
 void write_support_file(const fs::path& path, const std::string& content) {

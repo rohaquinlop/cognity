@@ -24,8 +24,8 @@ ported). Deferred behavior names its owning issue.
 | `--output <OUTPUT>` | port | File, directory, or `-` for stdout with one format. |
 | `--cache-dir <CACHE_DIR>` | port | Stores per-function cache data in `<dir>/v/cache/functions` with `.gitignore`, `CACHEDIR.TAG`, and `README.md`. Defaults to `.complexipy_cache`; config `cache-dir` must stay inside the invocation directory. |
 | `--output-format <csv|json|gitlab|sarif>` | port | Comma-separated and repeatable. Writes default `complexipy-results.*` files when `--output` is absent. |
-| `-d, --diff <DIFF>` | port | Short `-d` means diff; Cognity detail is long-only `--detail`. Compares the working tree with a git reference and fails NEW or REGRESSED functions above the threshold. Unchanged bodies that move or rename pass. Outside git or with a missing reference, functions report as NEW with a warning. Applies to every supported language with the same function keys. |
-| `--diff-only <DIFF>` | port | Shows the diff table without the diff gate; the normal threshold still decides the exit code. |
+| `-d, --diff <DIFF>` | port | Short `-d` means diff; Cognity detail is long-only `--detail`. Compares the working tree with a git reference and fails NEW or REGRESSED functions above the threshold. Unchanged bodies that move or rename pass. Nested repositories compare at the gitlink commit the outer repository pins; unpinned nested repositories and missing pinned commits warn and report as NEW. Outside git or with a missing reference, functions report as NEW with a warning. Applies to every supported language with the same function keys. |
+| `--diff-only <DIFF>` | port | Shows the diff table without the diff gate; the normal threshold still decides the exit code. When both `--diff` and `--diff-only` are set, Cognity warns and uses `--diff-only`. |
 | `--staged[=bool]` | port | Compares the git index against `HEAD` or the selected reference. Outside a git repository it warns and the staged diff does not decide the exit code. |
 | `-t, --top <TOP>` | port | Positive count; forces descending display order and truncates console output. |
 | `--plain[=bool]` | port | Prints `path:line function complexity` lines and suppresses banners/table output. Conflicts with `--quiet` on presence, even with `=false`. Escapes control and bidirectional characters. |
@@ -89,8 +89,11 @@ functions above the threshold that pass a gate as `ALLOWED`. `--plain` and
 `--quiet` keep their #39 behavior. Diff runs add `baselineState` to SARIF
 results; when the diff decides the exit code, SARIF levels and GitLab
 severities mark failing and allowed findings. JSON and CSV keep the #47
-schema. `--diff` and `--diff-only` compare every supported language; git
-warnings for unresolved files and missing references go to stderr.
+schema. `--diff` and `--diff-only` compare every supported language; ignore
+marker stripping in diff comparisons uses `#`, `//`, and `/* */` comment
+syntax. Git warnings for unresolved files, nested repository pins, and
+missing references go to stderr. Only `[diff] branch` and `[diff] staged`
+apply from config; top-level `staged` and `diff_only` keys are ignored.
 
 ## Stale ignore reporting
 

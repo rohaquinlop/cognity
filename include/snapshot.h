@@ -1,6 +1,7 @@
 #ifndef SNAPSHOT_H
 #define SNAPSHOT_H
 
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -41,5 +42,11 @@ std::vector<SnapshotFile> merge_snapshot_files(
 
 std::string snapshot_location(const std::string& path,
                               const std::string& file_name);
+
+// Writes content through a unique temporary file in the target's directory
+// with exclusive-create semantics, then replaces the target by rename.
+// Removes the temporary file on failure and does not remove the old target.
+bool atomic_write_file(const std::filesystem::path& path,
+                       const std::string& content, std::string& error);
 
 #endif

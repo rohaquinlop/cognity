@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -17,8 +19,22 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/types.h>
 #include <sys/wait.h>
+#include <unistd.h>
+#include <cerrno>
+#include <csignal>
 #endif
 
 #include "../include/file_operations.h"
@@ -31,6 +47,22 @@ namespace {
 
 namespace fs = std::filesystem;
 
+enum class UnresolvedKind : std::uint8_t {
+  Outside,
+  UnknownRef,
+  NotPinned,
+  PinnedCommitMissing,
+};
+
+constexpr auto kGitTimeout = std::chrono::seconds(15);
+constexpr auto kGitRootTimeout = std::chrono::seconds(10);
+constexpr std::size_t kMaxProcessOutputBytes =
+  static_cast<std::size_t>(32) * 1024u * 1024u;
+constexpr std::size_t kMaxErrorOutputBytes =
+  static_cast<std::size_t>(1024) * 1024u;
+constexpr std::size_t kMaxBlobBytes =
+  static_cast<std::size_t>(32) * 1024u * 1024u;
+
 std::string to_slashes(std::string value) {
   std::ranges::replace(value, '\\', '/');
   return value;
@@ -40,6 +72,15 @@ std::string slashed(const fs::path& path) {
   return to_slashes(path.generic_string());
 }
 
+std::string path_argument(const fs::path& path) {
+#ifdef _WIN32
+  const auto text = path.u8string();
+  return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+#else
+  return path.string();
+#endif
+}
+
 std::string trim_value(std::string value) {
   while (!value.empty() && (value.back() == '\n' || value.back() == '\r' ||
                             value.back() == ' ' || value.back() == '\t'))
@@ -47,88 +88,428 @@ std::string trim_value(std::string value) {
   return value;
 }
 
-std::string shell_quote(const std::string& value) {
-#ifdef _WIN32
-  std::string out = "\"";
-  for (char c : value) {
-    if (c == '"')
-      out += "\\\"";
-    else
-      out += c;
-  }
-  out += '"';
-  return out;
-#else
-  std::string out = "'";
-  for (char c : value) {
-    if (c == '\'')
-      out += "'\\''";
-    else
-      out += c;
-  }
-  out += '\'';
-  return out;
-#endif
-}
-
 struct ProcessOutput {
   bool started{false};
   bool success{false};
+  bool timed_out{false};
+  bool output_too_large{false};
   std::string output;
+  std::string error_output;
 };
 
-ProcessOutput run_process(const std::string& program,
-                          const std::vector<std::string>& args) {
+#ifndef _WIN32
+bool set_nonblocking(int fd) {
+  const int flags = fcntl(fd, F_GETFL, 0);
+  if (flags < 0) return false;
+  const int updated = static_cast<int>(static_cast<unsigned int>(flags) |
+                                       static_cast<unsigned int>(O_NONBLOCK));
+  return fcntl(fd, F_SETFL, updated) == 0;
+}
+
+ProcessOutput run_process_posix(const std::string& program,
+                                const std::vector<std::string>& args,
+                                std::chrono::milliseconds timeout,
+                                std::size_t max_output) {
   ProcessOutput result;
-  std::string command = shell_quote(program);
-  for (const auto& arg : args) command += " " + shell_quote(arg);
-#ifdef _WIN32
-  command += " 2>NUL";
-  FILE* pipe = _popen(command.c_str(), "rb");
-#else
-  command += " 2>/dev/null";
-  // NOLINTNEXTLINE(bugprone-command-processor)
-  FILE* pipe = popen(command.c_str(), "r");
-#endif
-  if (pipe == nullptr) return result;
-  result.started = true;
-  std::array<char, 8192> buffer{};
-  while (true) {
-    const std::size_t count = std::fread(buffer.data(), 1, buffer.size(), pipe);
-    if (count == 0) break;
-    result.output.append(buffer.data(), count);
+  std::array<int, 2> out_pipe{-1, -1};
+  std::array<int, 2> err_pipe{-1, -1};
+  auto close_pipe = [](std::array<int, 2>& fds) {
+    if (fds[0] >= 0) (void)close(fds[0]);
+    if (fds[1] >= 0) (void)close(fds[1]);
+    fds[0] = -1;
+    fds[1] = -1;
+  };
+  if (pipe(out_pipe.data()) != 0) return result;
+  if (pipe(err_pipe.data()) != 0) {
+    close_pipe(out_pipe);
+    return result;
   }
-  const int status = pclose(pipe);
-#ifdef _WIN32
-  result.success = status == 0;
-#else
-  result.success = WIFEXITED(status) && WEXITSTATUS(status) == 0;
-#endif
+  const int devnull = open("/dev/null", O_RDONLY);
+  std::vector<std::string> storage;
+  storage.reserve(args.size() + 1);
+  storage.push_back(program);
+  storage.insert(storage.end(), args.begin(), args.end());
+  std::vector<char*> argv;
+  argv.reserve(storage.size() + 1);
+  for (auto& value : storage) argv.push_back(value.data());
+  argv.push_back(nullptr);
+  const pid_t pid = fork();
+  if (pid < 0) {
+    if (devnull >= 0) (void)close(devnull);
+    close_pipe(out_pipe);
+    close_pipe(err_pipe);
+    return result;
+  }
+  if (pid == 0) {
+    if (devnull >= 0) {
+      (void)dup2(devnull, STDIN_FILENO);
+      (void)close(devnull);
+    }
+    (void)dup2(out_pipe[1], STDOUT_FILENO);
+    (void)dup2(err_pipe[1], STDERR_FILENO);
+    (void)close(out_pipe[0]);
+    (void)close(out_pipe[1]);
+    (void)close(err_pipe[0]);
+    (void)close(err_pipe[1]);
+    execvp(program.c_str(), argv.data());
+    _exit(127);
+  }
+  result.started = true;
+  (void)close(out_pipe[1]);
+  out_pipe[1] = -1;
+  (void)close(err_pipe[1]);
+  err_pipe[1] = -1;
+  if (devnull >= 0) (void)close(devnull);
+  (void)set_nonblocking(out_pipe[0]);
+  (void)set_nonblocking(err_pipe[0]);
+  bool out_open = true;
+  bool err_open = true;
+  bool reaped = false;
+  bool status_valid = true;
+  bool error_overflow = false;
+  int status = 0;
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  std::array<char, 8192> buffer{};
+  auto read_pipe = [&](int fd, bool& open, std::string& target,
+                       std::size_t limit, bool& overflow,
+                       bool stop_on_overflow) {
+    while (open) {
+      const ssize_t count = read(fd, buffer.data(), buffer.size());
+      if (count > 0) {
+        const auto bytes = static_cast<std::size_t>(count);
+        if (target.size() < limit) {
+          const std::size_t take = std::min(bytes, limit - target.size());
+          target.append(buffer.data(), take);
+          if (take < bytes) overflow = true;
+        } else {
+          overflow = true;
+        }
+        if (overflow && stop_on_overflow) return;
+        continue;
+      }
+      if (count == 0) {
+        open = false;
+        return;
+      }
+      if (errno == EINTR) continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+      open = false;
+      return;
+    }
+  };
+  while (true) {
+    if (!reaped) {
+      const pid_t waited = waitpid(pid, &status, WNOHANG);
+      if (waited == pid) {
+        reaped = true;
+      } else if (waited < 0 && errno != EINTR) {
+        reaped = true;
+        status_valid = false;
+      }
+    }
+    if (!out_open && !err_open && reaped) break;
+    if (!reaped && std::chrono::steady_clock::now() >= deadline) {
+      result.timed_out = true;
+      (void)kill(pid, SIGKILL);
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+      }
+      reaped = true;
+      break;
+    }
+    int poll_ms = 10;
+    if (!reaped) {
+      const auto remaining =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+          deadline - std::chrono::steady_clock::now())
+          .count();
+      poll_ms = remaining <= 0
+                  ? 0
+                  : static_cast<int>(std::min<long long>(remaining, 10));
+    }
+    std::array<pollfd, 2> fds{};
+    int count = 0;
+    int out_index = -1;
+    int err_index = -1;
+    if (out_open) {
+      out_index = count;
+      fds[count++] = pollfd{.fd = out_pipe[0], .events = POLLIN};
+    }
+    if (err_open) {
+      err_index = count;
+      fds[count++] = pollfd{.fd = err_pipe[0], .events = POLLIN};
+    }
+    if (count > 0) {
+      const int ready = poll(fds.data(), static_cast<nfds_t>(count), poll_ms);
+      if (ready > 0) {
+        const auto events =
+          static_cast<unsigned int>(POLLIN | POLLHUP | POLLERR);
+        if (out_index >= 0 &&
+            (static_cast<unsigned int>(fds[out_index].revents) & events) != 0)
+          read_pipe(out_pipe[0], out_open, result.output, max_output,
+                    result.output_too_large, true);
+        if (err_index >= 0 &&
+            (static_cast<unsigned int>(fds[err_index].revents) & events) != 0)
+          read_pipe(err_pipe[0], err_open, result.error_output,
+                    std::min<std::size_t>(max_output, kMaxErrorOutputBytes),
+                    error_overflow, false);
+      }
+    } else {
+      (void)poll(nullptr, 0, poll_ms);
+    }
+    if (result.output_too_large) {
+      if (!reaped) {
+        (void)kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        reaped = true;
+      }
+      break;
+    }
+  }
+  close_pipe(out_pipe);
+  close_pipe(err_pipe);
+  result.success = reaped && status_valid && !result.timed_out &&
+                   !result.output_too_large && WIFEXITED(status) &&
+                   WEXITSTATUS(status) == 0;
   return result;
+}
+#else
+std::wstring utf8_to_wide(const std::string& value) {
+  if (value.empty()) return {};
+  const int size = MultiByteToWideChar(
+    CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0);
+  if (size <= 0) return {};
+  std::wstring out(static_cast<std::size_t>(size), L'\0');
+  (void)MultiByteToWideChar(CP_UTF8, 0, value.data(),
+                            static_cast<int>(value.size()), out.data(), size);
+  return out;
+}
+
+void append_windows_arg(std::wstring& line, const std::string& value) {
+  const std::wstring wide = utf8_to_wide(value);
+  if (!line.empty()) line.push_back(L' ');
+  bool needs_quotes = wide.empty();
+  for (const wchar_t c : wide) {
+    if (c == L' ' || c == L'\t' || c == L'"') {
+      needs_quotes = true;
+      break;
+    }
+  }
+  if (!needs_quotes) {
+    line += wide;
+    return;
+  }
+  line.push_back(L'"');
+  std::size_t backslashes = 0;
+  for (const wchar_t c : wide) {
+    if (c == L'\\') {
+      ++backslashes;
+      continue;
+    }
+    if (c == L'"') {
+      line.append(backslashes * 2 + 1, L'\\');
+      line.push_back(L'"');
+      backslashes = 0;
+      continue;
+    }
+    line.append(backslashes, L'\\');
+    backslashes = 0;
+    line.push_back(c);
+  }
+  line.append(backslashes * 2, L'\\');
+  line.push_back(L'"');
+}
+
+ProcessOutput run_process_windows(const std::string& program,
+                                  const std::vector<std::string>& args,
+                                  std::chrono::milliseconds timeout,
+                                  std::size_t max_output) {
+  ProcessOutput result;
+  SECURITY_ATTRIBUTES security{};
+  security.nLength = sizeof(security);
+  security.bInheritHandle = TRUE;
+  HANDLE out_read = nullptr;
+  HANDLE out_write = nullptr;
+  HANDLE err_read = nullptr;
+  HANDLE err_write = nullptr;
+  auto close_handle = [](HANDLE& handle) {
+    if (handle != nullptr && handle != INVALID_HANDLE_VALUE)
+      (void)CloseHandle(handle);
+    handle = nullptr;
+  };
+  if (!CreatePipe(&out_read, &out_write, &security, 0)) return result;
+  if (!SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0)) {
+    close_handle(out_read);
+    close_handle(out_write);
+    return result;
+  }
+  if (!CreatePipe(&err_read, &err_write, &security, 0)) {
+    close_handle(out_read);
+    close_handle(out_write);
+    return result;
+  }
+  if (!SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0)) {
+    close_handle(out_read);
+    close_handle(out_write);
+    close_handle(err_read);
+    close_handle(err_write);
+    return result;
+  }
+  HANDLE null_input =
+    CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (null_input == INVALID_HANDLE_VALUE) {
+    close_handle(out_read);
+    close_handle(out_write);
+    close_handle(err_read);
+    close_handle(err_write);
+    return result;
+  }
+  std::wstring command_line;
+  append_windows_arg(command_line, program);
+  for (const auto& arg : args) append_windows_arg(command_line, arg);
+  std::vector<wchar_t> mutable_command(command_line.begin(),
+                                       command_line.end());
+  mutable_command.push_back(L'\0');
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdInput = null_input;
+  startup.hStdOutput = out_write;
+  startup.hStdError = err_write;
+  PROCESS_INFORMATION process{};
+  const BOOL created =
+    CreateProcessW(nullptr, mutable_command.data(), nullptr, nullptr, TRUE,
+                   CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+  close_handle(out_write);
+  close_handle(err_write);
+  close_handle(null_input);
+  if (!created) {
+    close_handle(out_read);
+    close_handle(err_read);
+    return result;
+  }
+  result.started = true;
+  close_handle(process.hThread);
+  bool out_open = true;
+  bool err_open = true;
+  bool process_done = false;
+  bool status_valid = true;
+  bool error_overflow = false;
+  DWORD exit_code = 0;
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  auto read_pipe = [&](HANDLE handle, bool& open, std::string& target,
+                       std::size_t limit, bool& overflow,
+                       bool stop_on_overflow) {
+    while (open) {
+      DWORD available = 0;
+      if (!PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr)) {
+        open = false;
+        return;
+      }
+      if (available == 0) {
+        if (process_done) open = false;
+        return;
+      }
+      char buffer[8192];
+      const DWORD want =
+        std::min<DWORD>(available, static_cast<DWORD>(sizeof(buffer)));
+      DWORD read_count = 0;
+      if (!ReadFile(handle, buffer, want, &read_count, nullptr) ||
+          read_count == 0) {
+        open = false;
+        return;
+      }
+      if (target.size() < limit) {
+        const std::size_t take = std::min<std::size_t>(
+          static_cast<std::size_t>(read_count), limit - target.size());
+        target.append(buffer, take);
+        if (take < static_cast<std::size_t>(read_count)) overflow = true;
+      } else {
+        overflow = true;
+      }
+      if (overflow && stop_on_overflow) return;
+    }
+  };
+  while (!process_done || out_open || err_open) {
+    if (!process_done) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        result.timed_out = true;
+        (void)TerminateProcess(process.hProcess, 1);
+        (void)WaitForSingleObject(process.hProcess, INFINITE);
+        process_done = true;
+        (void)GetExitCodeProcess(process.hProcess, &exit_code);
+      } else {
+        const DWORD waited = WaitForSingleObject(process.hProcess, 10);
+        if (waited == WAIT_OBJECT_0) {
+          process_done = true;
+          (void)GetExitCodeProcess(process.hProcess, &exit_code);
+        } else if (waited == WAIT_FAILED) {
+          process_done = true;
+          status_valid = false;
+        }
+      }
+    }
+    read_pipe(out_read, out_open, result.output, max_output,
+              result.output_too_large, true);
+    read_pipe(err_read, err_open, result.error_output,
+              std::min<std::size_t>(max_output, kMaxErrorOutputBytes),
+              error_overflow, false);
+    if (result.output_too_large) {
+      if (!process_done) {
+        (void)TerminateProcess(process.hProcess, 1);
+        (void)WaitForSingleObject(process.hProcess, INFINITE);
+        process_done = true;
+        (void)GetExitCodeProcess(process.hProcess, &exit_code);
+      }
+      break;
+    }
+  }
+  close_handle(out_read);
+  close_handle(err_read);
+  close_handle(process.hProcess);
+  result.success = status_valid && !result.timed_out &&
+                   !result.output_too_large && process_done && exit_code == 0;
+  return result;
+}
+#endif
+
+ProcessOutput run_process(const std::string& program,
+                          const std::vector<std::string>& args,
+                          std::chrono::milliseconds timeout = kGitTimeout,
+                          std::size_t max_output = kMaxProcessOutputBytes) {
+#ifdef _WIN32
+  return run_process_windows(program, args, timeout, max_output);
+#else
+  return run_process_posix(program, args, timeout, max_output);
+#endif
 }
 
 ProcessOutput run_git(const fs::path& root,
-                      const std::vector<std::string>& args) {
+                      const std::vector<std::string>& args,
+                      std::chrono::milliseconds timeout = kGitTimeout) {
   std::vector<std::string> full;
   full.reserve(args.size() + 2);
   full.emplace_back("-C");
-  full.push_back(root.string());
+  full.push_back(path_argument(root));
   full.insert(full.end(), args.begin(), args.end());
-  return run_process("git", full);
+  return run_process("git", full, timeout);
 }
 
 ProcessOutput run_git_in(const fs::path& directory,
-                         const std::vector<std::string>& args) {
+                         const std::vector<std::string>& args,
+                         std::chrono::milliseconds timeout = kGitTimeout) {
   std::vector<std::string> full;
   full.reserve(args.size() + 2);
   full.emplace_back("-C");
-  full.push_back(directory.string());
+  full.push_back(path_argument(directory));
   full.insert(full.end(), args.begin(), args.end());
-  return run_process("git", full);
+  return run_process("git", full, timeout);
 }
 
 std::optional<fs::path> git_root(const fs::path& directory) {
-  const auto out = run_git_in(directory, {"rev-parse", "--show-toplevel"});
+  const auto out =
+    run_git_in(directory, {"rev-parse", "--show-toplevel"}, kGitRootTimeout);
   if (!out.started || !out.success) return std::nullopt;
   const std::string value = trim_value(out.output);
   if (value.empty()) return std::nullopt;
@@ -140,12 +521,70 @@ std::optional<fs::path> git_root(const fs::path& directory) {
 
 std::optional<std::string> commit_id(const fs::path& root,
                                      const std::string& ref) {
-  const auto out = run_git(root, {"rev-parse", "--verify", "--quiet",
-                                  "--end-of-options", ref + "^{commit}"});
+  const auto out = run_git(
+    root,
+    {"rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"},
+    kGitRootTimeout);
   if (!out.started || !out.success) return std::nullopt;
   std::string commit = trim_value(out.output);
   if (commit.empty()) return std::nullopt;
   return commit;
+}
+
+std::vector<std::string> gitlink_fields(const std::string& output,
+                                        const std::string& path) {
+  std::size_t start = 0;
+  while (start <= output.size()) {
+    const std::size_t nul = output.find('\0', start);
+    const std::string entry = output.substr(
+      start, nul == std::string::npos ? std::string::npos : nul - start);
+    const std::size_t tab = entry.find('\t');
+    if (tab != std::string::npos && entry.substr(tab + 1) == path) {
+      std::vector<std::string> fields;
+      std::size_t pos = 0;
+      const std::string prefix = entry.substr(0, tab);
+      while (pos <= prefix.size()) {
+        const std::size_t space = prefix.find(' ', pos);
+        fields.push_back(prefix.substr(
+          pos, space == std::string::npos ? std::string::npos : space - pos));
+        if (space == std::string::npos) break;
+        pos = space + 1;
+      }
+      if (!fields.empty() && fields[0] == "160000") return fields;
+    }
+    if (nul == std::string::npos) break;
+    start = nul + 1;
+  }
+  return {};
+}
+
+std::optional<std::string> pinned_commit(const std::string& commit,
+                                         const std::string& path,
+                                         const fs::path& root) {
+  const auto out =
+    run_git(root, {"ls-tree", "-z", commit, "--", path}, kGitRootTimeout);
+  if (!out.started || !out.success) return std::nullopt;
+  const auto fields = gitlink_fields(out.output, path);
+  if (fields.size() < 3) return std::nullopt;
+  return fields[2];
+}
+
+bool tracks_gitlink(const std::string& path, const fs::path& root) {
+  const auto out = run_git(
+    root, {"--literal-pathspecs", "ls-files", "--stage", "-z", "--", path},
+    kGitRootTimeout);
+  if (!out.started || !out.success) return false;
+  return !gitlink_fields(out.output, path).empty();
+}
+
+bool path_contains(const fs::path& root, const fs::path& candidate) {
+  auto root_it = root.begin();
+  auto candidate_it = candidate.begin();
+  for (; root_it != root.end(); ++root_it, ++candidate_it) {
+    if (candidate_it == candidate.end() || *root_it != *candidate_it)
+      return false;
+  }
+  return true;
 }
 
 bool has_control_char(const std::string& value) {
@@ -196,10 +635,8 @@ bool valid_utf8(const std::string& value) {
 std::optional<std::string> git_blob(const fs::path& root,
                                     const std::string& spec) {
   if (has_control_char(spec)) return std::nullopt;
-  const auto out = run_git(root, {"cat-file", "blob", spec});
-  if (!out.started || !out.success) return std::nullopt;
-  constexpr std::size_t kMaxBlobBytes =
-    static_cast<std::size_t>(32) * 1024u * 1024u;
+  const auto out = run_git(root, {"cat-file", "blob", spec}, kGitTimeout);
+  if (!out.started || !out.success || out.output_too_large) return std::nullopt;
   if (out.output.size() > kMaxBlobBytes) return std::nullopt;
   if (!valid_utf8(out.output)) return std::nullopt;
   return out.output;
@@ -643,18 +1080,159 @@ BodyMap extract_body_tokens(const std::string& content, Language lang,
   return result;
 }
 
-struct RepoLocation {
-  fs::path root;
-  std::string commit;
-  std::string path_from_root;
-  int repo_id{0};
-};
-
 struct Unresolved {
   std::string file_path;
-  bool outside{false};
-  std::string ref;
+  UnresolvedKind kind{UnresolvedKind::Outside};
   std::string repository;
+  std::string commit;
+};
+
+struct CommitResolution {
+  bool ok{false};
+  std::string commit;
+  UnresolvedKind kind{UnresolvedKind::UnknownRef};
+  std::string repository;
+  std::string missing_commit;
+};
+
+class RepositoryLocator {
+ public:
+  RepositoryLocator(fs::path invocation, std::string git_ref)
+      : invocation_(std::move(invocation)), git_ref_(std::move(git_ref)) {}
+
+  struct Location {
+    bool ok{false};
+    fs::path root;
+    std::string commit;
+    UnresolvedKind kind{UnresolvedKind::Outside};
+    std::string repository;
+    std::string missing_commit;
+  };
+
+  Location locate(const fs::path& file) {
+    fs::path directory = file.parent_path();
+    if (directory.empty()) directory = invocation_;
+    const auto root = root_of(directory);
+    if (!root.has_value()) {
+      Location location;
+      location.kind = UnresolvedKind::Outside;
+      return location;
+    }
+    const CommitResolution resolved = commit_of(*root);
+    Location location;
+    location.root = *root;
+    if (!resolved.ok) {
+      location.kind = resolved.kind;
+      location.repository = resolved.repository;
+      location.missing_commit = resolved.missing_commit;
+      return location;
+    }
+    location.ok = true;
+    location.commit = resolved.commit;
+    return location;
+  }
+
+ private:
+  std::optional<fs::path> root_of(const fs::path& directory) {
+    fs::path nearest;
+    for (fs::path current = directory;;) {
+      std::error_code ec;
+      if (fs::exists(current / ".git", ec) && !ec) {
+        nearest = std::move(current);
+        break;
+      }
+      const fs::path parent = current.parent_path();
+      if (parent.empty() || parent == current) break;
+      current = parent;
+    }
+    if (nearest.empty()) return std::nullopt;
+    const std::string key = nearest.string();
+    auto cached = roots_.find(key);
+    if (cached != roots_.end()) return cached->second;
+    const auto out =
+      run_git_in(nearest, {"rev-parse", "--show-toplevel"}, kGitRootTimeout);
+    std::optional<fs::path> root;
+    if (out.started && out.success) {
+      const std::string value = trim_value(out.output);
+      if (!value.empty()) {
+        std::error_code ec;
+        fs::path resolved = fs::canonical(fs::path(value), ec);
+        if (ec) resolved = fs::path(value);
+        root = std::move(resolved);
+      }
+    }
+    roots_[key] = root;
+    return root;
+  }
+
+  CommitResolution commit_of(const fs::path& root) {
+    const std::string key = root.string();
+    auto cached = commits_.find(key);
+    if (cached != commits_.end()) return cached->second;
+    const CommitResolution resolved = resolve_commit(root);
+    commits_[key] = resolved;
+    return resolved;
+  }
+
+  CommitResolution resolve_commit(const fs::path& root) {
+    std::string repository = root.string();
+    const auto outer = tracking_outer(root);
+    if (!outer.has_value()) {
+      if (auto commit = commit_id(root, git_ref_); commit.has_value()) {
+        CommitResolution result;
+        result.ok = true;
+        result.commit = std::move(*commit);
+        return result;
+      }
+      CommitResolution result;
+      result.kind = UnresolvedKind::UnknownRef;
+      result.repository = std::move(repository);
+      return result;
+    }
+    CommitResolution outer_commit = commit_of(outer->first);
+    if (!outer_commit.ok) return outer_commit;
+    const auto pinned =
+      pinned_commit(outer_commit.commit, outer->second, outer->first);
+    if (!pinned.has_value()) {
+      CommitResolution result;
+      result.kind = UnresolvedKind::NotPinned;
+      result.repository = std::move(repository);
+      return result;
+    }
+    if (auto commit = commit_id(root, *pinned); commit.has_value()) {
+      CommitResolution result;
+      result.ok = true;
+      result.commit = std::move(*commit);
+      return result;
+    }
+    CommitResolution result;
+    result.kind = UnresolvedKind::PinnedCommitMissing;
+    result.repository = std::move(repository);
+    result.missing_commit = *pinned;
+    return result;
+  }
+
+  std::optional<std::pair<fs::path, std::string>> tracking_outer(
+    const fs::path& root) {
+    if (path_contains(root, invocation_)) return std::nullopt;
+    const fs::path parent = root.parent_path();
+    if (parent.empty() || parent == root) return std::nullopt;
+    const auto outer = root_of(parent);
+    if (!outer.has_value() || !path_contains(*outer, parent))
+      return std::nullopt;
+    const fs::path relative = root.lexically_relative(*outer);
+    if (relative.empty() || relative.is_absolute()) return std::nullopt;
+    auto first = relative.begin();
+    if (first != relative.end() && *first == "..") return std::nullopt;
+    const std::string path = to_slashes(relative.generic_string());
+    if (!tracks_gitlink(path, *outer)) return std::nullopt;
+    return std::make_pair(*outer, path);
+  }
+
+  fs::path invocation_;
+  std::string git_ref_;
+  std::map<std::string, std::optional<fs::path>> roots_;
+  std::map<std::string, CommitResolution> commits_;
 };
 
 std::string selection_name(const std::map<std::string, std::string>& current,
@@ -814,6 +1392,110 @@ std::string strip_markers_from_line(const std::string& line) {
   return trim_end_whitespace(std::move(out));
 }
 
+bool match_canonical_marker_word(std::string_view text, std::size_t& pos,
+                                 std::string_view word) {
+  if (!ci_starts_with(text, pos, word)) return false;
+  const std::size_t end = pos + word.size();
+  if (end < text.size() && marker_word_char(text[end])) return false;
+  if (pos > 0 && marker_word_char(text[pos - 1])) return false;
+  pos = end;
+  return true;
+}
+
+bool comment_has_marker(std::string_view text) {
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (i > 0 && marker_word_char(text[i - 1])) continue;
+    for (const std::string_view first : {"noqa", "cognity", "complexipy"}) {
+      std::size_t pos = i;
+      if (!match_canonical_marker_word(text, pos, first)) continue;
+      while (pos < text.size() &&
+             (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r'))
+        ++pos;
+      if (pos >= text.size() || text[pos] != ':') continue;
+      ++pos;
+      while (pos < text.size() &&
+             (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r'))
+        ++pos;
+      const std::string_view second = first == "noqa"
+                                        ? std::string_view("complexipy")
+                                        : std::string_view("ignore");
+      if (match_canonical_marker_word(text, pos, second)) return true;
+    }
+  }
+  return false;
+}
+
+struct CommentRange {
+  std::size_t start{0};
+  std::size_t end{0};
+};
+
+std::vector<CommentRange> collect_comment_ranges(const std::string& content,
+                                                 Language lang,
+                                                 const std::string& path) {
+  const LanguageInfo* info = language_info(lang);
+  if (info == nullptr || content.size() > UINT32_MAX) return {};
+  TSParser* parser = ts_parser_new();
+  if (parser == nullptr) return {};
+  ts_parser_set_language(parser, info->grammar(path));
+  TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(),
+                                        static_cast<uint32_t>(content.size()));
+  if (tree == nullptr) {
+    ts_parser_delete(parser);
+    return {};
+  }
+  std::vector<CommentRange> ranges;
+  std::vector<TSNode> stack{ts_tree_root_node(tree)};
+  while (!stack.empty()) {
+    const TSNode node = stack.back();
+    stack.pop_back();
+    if (std::string_view(ts_node_grammar_type(node)) == "comment") {
+      ranges.push_back(CommentRange{.start = ts_node_start_byte(node),
+                                    .end = ts_node_end_byte(node)});
+      continue;
+    }
+    const uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; ++i)
+      stack.push_back(ts_node_named_child(node, i));
+  }
+  ts_tree_delete(tree);
+  ts_parser_delete(parser);
+  return ranges;
+}
+
+std::vector<std::string> strip_language_markers(const std::string& content,
+                                                Language lang,
+                                                const std::string& path) {
+  const auto ranges = collect_comment_ranges(content, lang, path);
+  std::vector<bool> skip(content.size(), false);
+  for (const auto& range : ranges) {
+    const std::size_t start =
+      std::min<std::size_t>(range.start, content.size());
+    const std::size_t end = std::min<std::size_t>(range.end, content.size());
+    if (start >= end) continue;
+    const std::string_view text(content.data() + start, end - start);
+    if (!comment_has_marker(text)) continue;
+    for (std::size_t i = start; i < end; ++i) skip[i] = true;
+  }
+  std::vector<std::string> lines;
+  std::size_t start = 0;
+  while (start < content.size()) {
+    const std::size_t newline = content.find('\n', start);
+    const std::size_t end =
+      newline == std::string::npos ? content.size() : newline;
+    std::size_t content_end = end;
+    if (content_end > start && content[content_end - 1] == '\r') --content_end;
+    std::string line;
+    line.reserve(content_end - start);
+    for (std::size_t i = start; i < content_end; ++i)
+      if (!skip[i]) line.push_back(content[i]);
+    lines.push_back(trim_end_whitespace(std::move(line)));
+    if (newline == std::string::npos) break;
+    start = newline + 1;
+  }
+  return lines;
+}
+
 std::vector<std::string> split_source_lines(const std::string& content) {
   std::vector<std::string> lines;
   std::size_t start = 0;
@@ -840,7 +1522,7 @@ std::string function_text_without_markers(const std::vector<std::string>& lines,
   std::string out;
   for (std::size_t i = first; i < end; ++i) {
     if (i > first) out.push_back('\n');
-    out += strip_markers_from_line(lines[i]);
+    out += lines[i];
   }
   return out;
 }
@@ -868,7 +1550,12 @@ MarkedFunctions marked_functions(const std::string& content, Language lang,
   });
   std::set<std::pair<std::string, unsigned int>> shown;
   for (const auto& fn : marked.functions) shown.insert({fn.name, fn.row});
-  const auto lines = split_source_lines(content);
+  std::vector<std::string> lines = split_source_lines(content);
+  if (lang == Language::Python) {
+    for (auto& line : lines) line = strip_markers_from_line(line);
+  } else {
+    lines = strip_language_markers(content, lang, language_path);
+  }
   for (const auto& fn : unmarked.functions) {
     const std::string text = function_text_without_markers(lines, fn);
     if (shown.contains({fn.name, fn.row}))
@@ -1204,10 +1891,11 @@ std::optional<std::string> removed_display(
 }
 
 void add_unresolved_warnings(DiffResult& result,
-                             const std::vector<Unresolved>& unresolved) {
+                             const std::vector<Unresolved>& unresolved,
+                             const std::string& git_ref) {
   std::vector<std::string> outside;
   for (const auto& item : unresolved)
-    if (item.outside) outside.push_back(item.file_path);
+    if (item.kind == UnresolvedKind::Outside) outside.push_back(item.file_path);
   if (outside.size() == 1) {
     result.warnings.push_back(
       outside[0] +
@@ -1219,28 +1907,50 @@ void add_unresolved_warnings(DiffResult& result,
       "functions report as NEW.");
   }
   struct Cause {
-    std::string ref;
+    UnresolvedKind kind{UnresolvedKind::Outside};
     std::string repository;
+    std::string commit;
     std::size_t count{0};
   };
   std::vector<Cause> causes;
   for (const auto& item : unresolved) {
-    if (item.outside) continue;
+    if (item.kind == UnresolvedKind::Outside) continue;
     auto it = std::ranges::find_if(causes, [&](const Cause& cause) {
-      return cause.ref == item.ref && cause.repository == item.repository;
+      return cause.kind == item.kind && cause.repository == item.repository &&
+             cause.commit == item.commit;
     });
     if (it == causes.end()) {
-      causes.push_back(
-        Cause{.ref = item.ref, .repository = item.repository, .count = 1});
+      causes.push_back(Cause{.kind = item.kind,
+                             .repository = item.repository,
+                             .commit = item.commit,
+                             .count = 1});
     } else {
       ++it->count;
     }
   }
   for (const auto& cause : causes) {
-    result.warnings.push_back(
-      "\"" + cause.ref + "\" does not name a commit in " + cause.repository +
-      ", so all functions in its " + std::to_string(cause.count) +
-      " analyzed file(s) report as NEW.");
+    std::string text;
+    switch (cause.kind) {
+      case UnresolvedKind::UnknownRef:
+        text =
+          "\"" + git_ref + "\" does not name a commit in " + cause.repository;
+        break;
+      case UnresolvedKind::NotPinned:
+        text = cause.repository +
+               " sits inside another repository but is not pinned there at "
+               "\"" +
+               git_ref + "\"";
+        break;
+      case UnresolvedKind::PinnedCommitMissing:
+        text = cause.repository + " is pinned at \"" + git_ref +
+               "\" to commit " + cause.commit + ", which it does not have";
+        break;
+      case UnresolvedKind::Outside:
+        continue;
+    }
+    result.warnings.push_back(text + ", so all functions in its " +
+                              std::to_string(cause.count) +
+                              " analyzed file(s) report as NEW.");
   }
 }
 
@@ -1477,6 +2187,7 @@ DiffResult compute_run_diff(const std::vector<FileComplexity>& files,
   result.git_ref = options.git_ref;
   result.enforce = options.enforce;
   result.label = options.git_ref;
+  if (files.empty()) return result;
   result.report_available = true;
 
   struct GroupFile {
@@ -1491,8 +2202,7 @@ DiffResult compute_run_diff(const std::vector<FileComplexity>& files,
   std::vector<Group> groups;
   std::map<std::string, std::size_t> group_of_root;
   std::vector<Unresolved> unresolved;
-  std::map<std::string, std::optional<fs::path>> root_cache;
-  std::map<std::string, std::optional<std::string>> commit_cache;
+  RepositoryLocator locator(invocation, options.git_ref);
 
   struct Pending {
     bool present{false};
@@ -1502,70 +2212,48 @@ DiffResult compute_run_diff(const std::vector<FileComplexity>& files,
   };
   std::vector<Pending> pending(files.size());
 
+  auto add_unresolved_pending = [&](std::size_t index, UnresolvedKind kind,
+                                    std::string repository,
+                                    std::string commit) {
+    const auto& file = files[index];
+    const fs::path absolute =
+      canonical_or_lexical(invocation / fs::path(file.path));
+    unresolved.push_back(Unresolved{.file_path = file.path,
+                                    .kind = kind,
+                                    .repository = std::move(repository),
+                                    .commit = std::move(commit)});
+    Pending item;
+    item.present = true;
+    item.compared.repo_id = -1000 - static_cast<int>(index);
+    item.compared.display_path = file.path;
+    item.compared.old_path_for_language = file.path;
+    item.compared.new_path_for_language = file.path;
+    item.compared.new_visible = file.functions;
+    item.compared.new_content = read_file_string(absolute);
+    item.current_map = keyed_complexities(file.functions);
+    pending[index] = std::move(item);
+  };
+
   for (std::size_t index = 0; index < files.size(); ++index) {
     const auto& file = files[index];
     const fs::path absolute =
       canonical_or_lexical(invocation / fs::path(file.path));
-    fs::path directory = absolute.parent_path();
-    if (directory.empty()) directory = invocation;
-    const std::string dir_key = directory.string();
-    if (!root_cache.contains(dir_key))
-      root_cache[dir_key] = git_root(directory);
-    const auto& root_opt = root_cache[dir_key];
-    if (!root_opt.has_value()) {
-      unresolved.push_back(Unresolved{.file_path = file.path, .outside = true});
-      Pending item;
-      item.present = true;
-      item.compared.repo_id = -1000 - static_cast<int>(index);
-      item.compared.display_path = file.path;
-      item.compared.old_path_for_language = file.path;
-      item.compared.new_path_for_language = file.path;
-      item.compared.new_visible = file.functions;
-      item.compared.new_content = read_file_string(absolute);
-      item.current_map = keyed_complexities(file.functions);
-      if (item.compared.new_content.has_value()) {
-        const Language lang = language_from_path(file.path);
-        item.compared.ignored = compute_ignored_by_change(
-          file.path, std::nullopt, item.compared.new_content, lang, file.path);
-      }
-      pending[index] = std::move(item);
+    const auto located = locator.locate(absolute);
+    if (!located.ok) {
+      add_unresolved_pending(index, located.kind, located.repository,
+                             located.missing_commit);
       continue;
     }
-    const fs::path& root = *root_opt;
+    const fs::path& root = located.root;
     const std::string root_key = root.string();
-    if (!commit_cache.contains(root_key))
-      commit_cache[root_key] = commit_id(root, options.git_ref);
-    const auto& commit_opt = commit_cache[root_key];
-    if (!commit_opt.has_value()) {
-      unresolved.push_back(Unresolved{.file_path = file.path,
-                                      .outside = false,
-                                      .ref = options.git_ref,
-                                      .repository = root.string()});
-      Pending item;
-      item.present = true;
-      item.compared.repo_id = -1000 - static_cast<int>(index);
-      item.compared.display_path = file.path;
-      item.compared.old_path_for_language = file.path;
-      item.compared.new_path_for_language = file.path;
-      item.compared.new_visible = file.functions;
-      item.compared.new_content = read_file_string(absolute);
-      item.current_map = keyed_complexities(file.functions);
-      if (item.compared.new_content.has_value()) {
-        const Language lang = language_from_path(file.path);
-        item.compared.ignored = compute_ignored_by_change(
-          file.path, std::nullopt, item.compared.new_content, lang, file.path);
-      }
-      pending[index] = std::move(item);
-      continue;
-    }
     const fs::path relative = absolute.lexically_relative(root);
     if (relative.empty() || relative.is_absolute()) {
-      unresolved.push_back(Unresolved{.file_path = file.path, .outside = true});
+      add_unresolved_pending(index, UnresolvedKind::Outside, {}, {});
       continue;
     }
     auto first = relative.begin();
     if (first != relative.end() && *first == "..") {
-      unresolved.push_back(Unresolved{.file_path = file.path, .outside = true});
+      add_unresolved_pending(index, UnresolvedKind::Outside, {}, {});
       continue;
     }
     const std::string path_from_root = to_slashes(relative.generic_string());
@@ -1575,7 +2263,7 @@ DiffResult compute_run_diff(const std::vector<FileComplexity>& files,
       group_id = groups.size();
       group_of_root[root_key] = group_id;
       groups.push_back(
-        Group{.root = root, .commit = *commit_opt, .current_files = {}});
+        Group{.root = root, .commit = located.commit, .current_files = {}});
     } else {
       group_id = group_it->second;
     }
@@ -1713,7 +2401,7 @@ DiffResult compute_run_diff(const std::vector<FileComplexity>& files,
     }
   }
 
-  add_unresolved_warnings(result, unresolved);
+  add_unresolved_warnings(result, unresolved, options.git_ref);
 
   std::vector<ComparedFile> compared_files;
   for (auto& item : pending) {

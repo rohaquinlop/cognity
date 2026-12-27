@@ -1,15 +1,36 @@
 #include "../include/snapshot.h"
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -148,30 +169,34 @@ std::string snapshot_json(const std::vector<SnapshotFile>& files,
   return array.dump(2);
 }
 
+std::string random_temp_suffix() {
+  static std::atomic<std::uint64_t> counter{0};
+  const auto stamp = static_cast<std::uint64_t>(
+    std::chrono::steady_clock::now().time_since_epoch().count());
+  std::uint64_t value = stamp;
+  value ^= counter.fetch_add(1) * 0x9e3779b97f4a7c15ULL;
+#ifdef _WIN32
+  value ^= static_cast<std::uint64_t>(GetCurrentProcessId()) << 16u;
+#else
+  value ^= static_cast<std::uint64_t>(getpid()) << 16u;
+#endif
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string suffix;
+  suffix.reserve(16);
+  for (unsigned int shift = 60; shift < 64; shift -= 4) {
+    const auto nibble = static_cast<std::uint64_t>(
+      (value >> shift) & static_cast<std::uint64_t>(0xfu));
+    suffix.push_back(kHex[static_cast<std::size_t>(nibble)]);
+    if (shift == 0) break;
+  }
+  return suffix;
+}
+
 bool write_snapshot_file(const std::string& path, const std::string& content,
                          std::string& error) {
-  const fs::path target(path);
-  const fs::path parent = target.parent_path();
-  std::error_code ec;
-  if (!parent.empty()) fs::create_directories(parent, ec);
-  const fs::path temp = target.string() + ".tmp";
-  {
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    if (!out.is_open() || !(out << content) || !out.good()) {
-      error = "Failed to write snapshot file at " + path;
-      return false;
-    }
-  }
-  fs::rename(temp, target, ec);
-  if (ec) {
-    ec.clear();
-    fs::remove(target, ec);
-    ec.clear();
-    fs::rename(temp, target, ec);
-  }
-  if (ec) {
-    fs::remove(temp, ec);
-    error = "Failed to write snapshot file at " + path + ": " + ec.message();
+  std::string detail;
+  if (!atomic_write_file(std::filesystem::path(path), content, detail)) {
+    error = "Failed to write snapshot file at " + path + ": " + detail;
     return false;
   }
   return true;
@@ -222,6 +247,136 @@ bool write_merged(const std::string& snapshot_path,
 }
 
 }  // namespace
+
+bool atomic_write_file(const fs::path& path, const std::string& content,
+                       std::string& error) {
+  error.clear();
+  fs::path parent = path.parent_path();
+  if (parent.empty()) parent = fs::path(".");
+  std::error_code ec;
+  if (!fs::exists(parent, ec)) {
+    fs::create_directories(parent, ec);
+    if (ec) {
+      error = ec.message();
+      return false;
+    }
+  } else if (ec || !fs::is_directory(parent, ec) || ec) {
+    error = "target directory is not usable";
+    return false;
+  }
+  const std::string base = path.filename().string();
+  if (base.empty()) {
+    error = "path has no file name";
+    return false;
+  }
+  for (int attempt = 0; attempt < 128; ++attempt) {
+    const fs::path temp =
+      parent / ("." + base + "." + random_temp_suffix() + ".tmp");
+#ifdef _WIN32
+    HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr,
+                                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+      const DWORD last_error = GetLastError();
+      if (last_error == ERROR_FILE_EXISTS || last_error == ERROR_ALREADY_EXISTS)
+        continue;
+      error =
+        std::error_code(static_cast<int>(last_error), std::system_category())
+          .message();
+      return false;
+    }
+    bool write_ok = true;
+    std::size_t offset = 0;
+    while (offset < content.size()) {
+      const DWORD chunk = static_cast<DWORD>((
+        std::min)(content.size() - offset, static_cast<std::size_t>(1u << 20)));
+      DWORD written = 0;
+      if (!WriteFile(handle, content.data() + offset, chunk, &written,
+                     nullptr) ||
+          written == 0) {
+        write_ok = false;
+        error = std::error_code(static_cast<int>(GetLastError()),
+                                std::system_category())
+                  .message();
+        break;
+      }
+      offset += written;
+    }
+    if (write_ok && !FlushFileBuffers(handle)) {
+      write_ok = false;
+      error = std::error_code(static_cast<int>(GetLastError()),
+                              std::system_category())
+                .message();
+    }
+    if (!CloseHandle(handle) && write_ok) {
+      write_ok = false;
+      error = "failed to close temporary file";
+    }
+    if (!write_ok) {
+      DeleteFileW(temp.c_str());
+      return false;
+    }
+    if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+      error = std::error_code(static_cast<int>(GetLastError()),
+                              std::system_category())
+                .message();
+      DeleteFileW(temp.c_str());
+      return false;
+    }
+    return true;
+#else
+    const int fd =
+      open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) {
+      if (errno == EEXIST) continue;
+      error = std::strerror(errno);
+      return false;
+    }
+    bool write_ok = true;
+    std::size_t offset = 0;
+    while (offset < content.size()) {
+      const ssize_t written =
+        write(fd, content.data() + offset, content.size() - offset);
+      if (written < 0) {
+        if (errno == EINTR) continue;
+        write_ok = false;
+        error = std::strerror(errno);
+        break;
+      }
+      if (written == 0) {
+        write_ok = false;
+        error = "short write";
+        break;
+      }
+      offset += static_cast<std::size_t>(written);
+    }
+    if (write_ok) {
+      struct stat previous{};
+      if (lstat(path.c_str(), &previous) == 0 && S_ISREG(previous.st_mode))
+        (void)fchmod(fd, previous.st_mode & static_cast<mode_t>(0777));
+      if (fsync(fd) != 0) {
+        write_ok = false;
+        error = std::strerror(errno);
+      }
+    }
+    if (close(fd) != 0 && write_ok) {
+      write_ok = false;
+      error = std::strerror(errno);
+    }
+    if (!write_ok) {
+      (void)unlink(temp.c_str());
+      return false;
+    }
+    if (rename(temp.c_str(), path.c_str()) != 0) {
+      error = std::strerror(errno);
+      (void)unlink(temp.c_str());
+      return false;
+    }
+    return true;
+#endif
+  }
+  error = "no free temporary file name";
+  return false;
+}
 
 std::string snapshot_location(const std::string& path,
                               const std::string& file_name) {

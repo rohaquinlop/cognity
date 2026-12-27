@@ -259,6 +259,10 @@ int main(int argc, char** argv) {
   collect_source_files(cli_args.paths, cli_args.languages, cli_args.excludes,
                        files, cli_args.force_exclude, &sourcing_report,
                        cli_args.report_ignored);
+  std::vector<std::string> effective_paths = cli_args.paths;
+  if (cli_args.force_exclude)
+    effective_paths =
+      without_excluded_explicit_files(cli_args.paths, cli_args.excludes, ".");
   bool had_failure = false;
   for (const auto& missing : sourcing_report.missing_inputs) {
     cli_helpers::print_error(
@@ -382,13 +386,17 @@ int main(int argc, char** argv) {
 
   std::string diff_ref = cli_args.diff;
   std::string diff_only_ref = cli_args.diff_only;
-  if (!diff_ref.empty() && !diff_only_ref.empty()) {
+  const bool both_diff_flags = (!diff_ref.empty() && !diff_only_ref.empty()) ||
+                               (parsed.has_diff && parsed.has_diff_only);
+  if (both_diff_flags) {
     std::cerr << "Warning: --diff and --diff-only both set. Using --diff-only "
                  "(visual only, no enforcement).\n";
   }
   if (cli_args.staged && diff_ref.empty() && diff_only_ref.empty())
     diff_ref = "HEAD";
-  if (!diff_only_ref.empty() && !diff_ref.empty()) diff_ref.clear();
+  if ((parsed.has_diff_only || !diff_only_ref.empty()) &&
+      (parsed.has_diff || !diff_ref.empty()))
+    diff_ref.clear();
   const bool enforce_diff = !diff_ref.empty();
   const bool has_diff = !diff_ref.empty() || !diff_only_ref.empty();
   DiffResult diff_result;
@@ -400,7 +408,7 @@ int main(int argc, char** argv) {
     options.enforce = enforce_diff;
     options.max_complexity_allowed = max_allowed;
     options.no_ignore = cli_args.no_ignore;
-    options.paths = cli_args.paths;
+    options.paths = effective_paths;
     options.excludes = cli_args.excludes;
     options.languages = cli_args.languages;
     diff_result = compute_run_diff(file_entries, options);
@@ -442,8 +450,8 @@ int main(int argc, char** argv) {
   if (!cli_args.dry_run && !file_entries.empty()) {
     std::optional<std::string> cache_dir;
     if (!cli_args.cache_dir.empty()) cache_dir = cli_args.cache_dir;
-    previous_functions =
-      remember_previous_functions(".", cli_args.paths, file_entries, cache_dir);
+    previous_functions = remember_previous_functions(".", effective_paths,
+                                                     file_entries, cache_dir);
   }
 
   bool display_ok = true;

@@ -136,14 +136,13 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
       cli_args.snapshot_ignore = file_cfg.args.snapshot_ignore;
     if (file_cfg.cache_dir.has_value())
       cli_args.cache_dir = *file_cfg.cache_dir;
-    if (file_cfg.diff_only.has_value())
-      cli_args.diff_only = *file_cfg.diff_only;
     const bool section_active =
       !(file_cfg.diff_branch.has_value() && file_cfg.diff_branch->empty());
     if (section_active) {
-      if (file_cfg.diff_branch.has_value() && cli_args.diff_only.empty())
+      if (!parsed.has_diff && !parsed.has_diff_only &&
+          file_cfg.diff_branch.has_value() && !file_cfg.diff_branch->empty())
         cli_args.diff = *file_cfg.diff_branch;
-      if (file_cfg.diff_staged.has_value())
+      if (!parsed.has_staged && file_cfg.diff_staged.has_value())
         cli_args.staged = *file_cfg.diff_staged;
     }
   }
@@ -184,14 +183,8 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
     cli_args.snapshot_create = parsed.args.snapshot_create;
   if (parsed.has_snapshot_ignore)
     cli_args.snapshot_ignore = parsed.args.snapshot_ignore;
-  if (parsed.has_diff) {
-    cli_args.diff = parsed.args.diff;
-    if (!parsed.has_diff_only) cli_args.diff_only.clear();
-  }
-  if (parsed.has_diff_only) {
-    cli_args.diff_only = parsed.args.diff_only;
-    cli_args.diff.clear();
-  }
+  if (parsed.has_diff) cli_args.diff = parsed.args.diff;
+  if (parsed.has_diff_only) cli_args.diff_only = parsed.args.diff_only;
   if (parsed.has_staged) cli_args.staged = parsed.args.staged;
   if (parsed.has_cache_dir) cli_args.cache_dir = parsed.args.cache_dir;
   if (parsed.has_suggest_refactors)
