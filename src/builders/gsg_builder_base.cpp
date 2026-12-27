@@ -47,6 +47,46 @@ bool match_word(std::string_view text, size_t& pos, std::string_view word) {
   return true;
 }
 
+bool is_rule_space(char c) { return c == ' ' || c == '\t'; }
+
+std::string_view trim_rule_space(std::string_view tok) {
+  while (!tok.empty() && is_rule_space(tok.front())) tok.remove_prefix(1);
+  while (!tok.empty() && is_rule_space(tok.back())) tok.remove_suffix(1);
+  return tok;
+}
+
+bool parse_rule_token(std::string_view tok, std::vector<std::string>& rules) {
+  tok = trim_rule_space(tok);
+  if (tok.empty()) return false;
+  const bool alpha =
+    (tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z');
+  if (!alpha || tok.size() < 2) return false;
+  for (size_t i = 1; i < tok.size(); ++i)
+    if (tok[i] < '0' || tok[i] > '9') return false;
+  std::string upper;
+  upper.reserve(tok.size());
+  for (char c : tok)
+    upper.push_back(
+      static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+  rules.push_back(std::move(upper));
+  return true;
+}
+
+bool parse_rule_entries(std::string_view inside,
+                        std::vector<std::string>& rules) {
+  size_t start = 0;
+  while (start <= inside.size()) {
+    const size_t comma = inside.find(',', start);
+    const std::string_view tok = inside.substr(
+      start,
+      comma == std::string_view::npos ? std::string_view::npos : comma - start);
+    if (!parse_rule_token(tok, rules)) return false;
+    if (comma == std::string_view::npos) break;
+    start = comma + 1;
+  }
+  return true;
+}
+
 bool parse_rule_list(std::string_view text, size_t& pos,
                      std::vector<std::string>& rules) {
   const size_t j = skip_hspace(text, pos);
@@ -55,35 +95,51 @@ bool parse_rule_list(std::string_view text, size_t& pos,
   if (close == std::string_view::npos) return false;
   const std::string_view inside = text.substr(j + 1, close - j - 1);
   rules.clear();
-  if (!inside.empty()) {
-    size_t start = 0;
-    while (start <= inside.size()) {
-      size_t comma = inside.find(',', start);
-      std::string_view tok = inside.substr(
-        start, comma == std::string_view::npos ? std::string_view::npos
-                                               : comma - start);
-      while (!tok.empty() && (tok.front() == ' ' || tok.front() == '\t'))
-        tok.remove_prefix(1);
-      while (!tok.empty() && (tok.back() == ' ' || tok.back() == '\t'))
-        tok.remove_suffix(1);
-      if (tok.empty()) return false;
-      if (!((tok[0] >= 'a' && tok[0] <= 'z') ||
-            (tok[0] >= 'A' && tok[0] <= 'Z')))
-        return false;
-      if (tok.size() < 2) return false;
-      for (size_t i = 1; i < tok.size(); ++i)
-        if (tok[i] < '0' || tok[i] > '9') return false;
-      std::string upper;
-      for (char c : tok)
-        upper.push_back(
-          static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-      rules.push_back(std::move(upper));
-      if (comma == std::string_view::npos) break;
-      start = comma + 1;
-    }
-  }
+  if (!inside.empty() && !parse_rule_entries(inside, rules)) return false;
   pos = close + 1;
   return true;
+}
+
+struct MarkerMatch {
+  std::string_view first;
+  std::vector<std::string> rules;
+  bool has_rule_list{false};
+};
+
+bool match_marker_head(std::string_view text, size_t i, std::string_view word,
+                       size_t& pos) {
+  size_t p = i;
+  if (!match_word(text, p, word)) return false;
+  p = skip_hspace(text, p);
+  if (p >= text.size() || text[p] != ':') return false;
+  pos = skip_hspace(text, p + 1);
+  return true;
+}
+
+bool parse_marker_at(std::string_view text, size_t i, MarkerMatch& out) {
+  for (std::string_view first : {"noqa", "cognity", "complexipy"}) {
+    size_t pos = 0;
+    if (!match_marker_head(text, i, first, pos)) continue;
+    const std::string_view second = first == "noqa"
+                                      ? std::string_view("complexipy")
+                                      : std::string_view("ignore");
+    if (!match_word(text, pos, second)) continue;
+    std::vector<std::string> parsed_rules;
+    size_t after = pos;
+    const bool list = parse_rule_list(text, after, parsed_rules);
+    out.first = first;
+    out.has_rule_list = list;
+    out.rules = list ? std::move(parsed_rules) : std::vector<std::string>{};
+    return true;
+  }
+  return false;
+}
+
+unsigned count_newlines(std::string_view text, size_t end) {
+  unsigned rows = 0;
+  for (size_t k = 0; k < end; ++k)
+    if (text[k] == '\n') ++rows;
+  return rows;
 }
 
 std::optional<unsigned> marker_row(std::string_view text,
@@ -93,28 +149,12 @@ std::optional<unsigned> marker_row(std::string_view text,
                                    bool& has_rule_list) {
   for (size_t i = 0; i < text.size(); ++i) {
     if (i > 0 && marker_ident(text[i - 1])) continue;
-    for (std::string_view first : {"noqa", "cognity", "complexipy"}) {
-      size_t pos = i;
-      if (!match_word(text, pos, first)) continue;
-      pos = skip_hspace(text, pos);
-      if (pos >= text.size() || text[pos] != ':') continue;
-      ++pos;
-      pos = skip_hspace(text, pos);
-      const std::string_view second = first == "noqa"
-                                        ? std::string_view("complexipy")
-                                        : std::string_view("ignore");
-      if (!match_word(text, pos, second)) continue;
-      std::vector<std::string> parsed_rules;
-      size_t after = pos;
-      const bool list = parse_rule_list(text, after, parsed_rules);
-      rules = list ? std::move(parsed_rules) : std::vector<std::string>{};
-      has_rule_list = list;
-      unsigned row = comment_start_row;
-      for (size_t k = 0; k < i; ++k)
-        if (text[k] == '\n') ++row;
-      first_word = first;
-      return row;
-    }
+    MarkerMatch match;
+    if (!parse_marker_at(text, i, match)) continue;
+    rules = std::move(match.rules);
+    has_rule_list = match.has_rule_list;
+    first_word = match.first;
+    return comment_start_row + count_newlines(text, i);
   }
   return std::nullopt;
 }
@@ -149,6 +189,48 @@ bool has_marker_keyword(std::string_view source) {
     for (std::string_view word : {"cognity", "complexipy", "noqa"})
       if (ascii_ieq(source, i, word)) return true;
   }
+  return false;
+}
+
+bool line_indent_char(char c) {
+  return c == ' ' || c == '\t' || c == '\f' || c == '\r';
+}
+
+bool line_trailing_char(char c) { return c == ' ' || c == '\t' || c == '\f'; }
+
+bool only_indent_before(const std::string& src, size_t begin, size_t end) {
+  for (size_t i = begin; i < end; ++i)
+    if (!line_indent_char(src[i])) return false;
+  return true;
+}
+
+bool only_trailing_space(const std::string& src, size_t from) {
+  for (size_t i = from; i < src.size(); ++i) {
+    if (src[i] == '\n' || src[i] == '\r') break;
+    if (!line_trailing_char(src[i])) return false;
+  }
+  return true;
+}
+
+unsigned signature_end_row(TSNode def, TSNode body, unsigned def_start) {
+  unsigned sig_end = def_start;
+  const uint32_t child_count = ts_node_named_child_count(def);
+  for (uint32_t i = 0; i < child_count; ++i) {
+    TSNode ch = ts_node_named_child(def, i);
+    if (!ts_node_is_null(body) && ts_node_eq(ch, body)) continue;
+    if (std::string_view(ts_node_grammar_type(ch)) == "comment") continue;
+    sig_end = std::max(sig_end, ts_node_end_point(ch).row);
+  }
+  return sig_end;
+}
+
+template <typename Hit>
+bool has_duplicate_hit(const std::vector<Hit>& hits, uint32_t def_byte,
+                       unsigned marker_row, const std::string& comment) {
+  for (const auto& hit : hits)
+    if (hit.def_start_byte == def_byte && hit.marker_row == marker_row &&
+        hit.comment == comment)
+      return true;
   return false;
 }
 
@@ -199,14 +281,8 @@ bool IgnoreScanner::standalone_before(const MarkerComment& comment,
     if (pos != std::string::npos) line_start = pos + 1;
   }
   if (line_start == 0 && src.starts_with("\xEF\xBB\xBF")) line_start = 3;
-  for (size_t i = line_start; i < comment.start_byte; ++i)
-    if (src[i] != ' ' && src[i] != '\t' && src[i] != '\f' && src[i] != '\r')
-      return false;
-  for (size_t i = comment.end_byte; i < src.size(); ++i) {
-    if (src[i] == '\n' || src[i] == '\r') break;
-    if (src[i] != ' ' && src[i] != '\t' && src[i] != '\f') return false;
-  }
-  return true;
+  return only_indent_before(src, line_start, comment.start_byte) &&
+         only_trailing_space(src, comment.end_byte);
 }
 
 bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
@@ -217,14 +293,7 @@ bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
       ? def_start
       : std::min(def_start, start_row_override);
   TSNode body = ts_node_child_by_field_name(def, "body", 4);
-  unsigned sig_end = def_start;
-  const uint32_t child_count = ts_node_named_child_count(def);
-  for (uint32_t i = 0; i < child_count; ++i) {
-    TSNode ch = ts_node_named_child(def, i);
-    if (!ts_node_is_null(body) && ts_node_eq(ch, body)) continue;
-    if (std::string_view(ts_node_grammar_type(ch)) == "comment") continue;
-    sig_end = std::max(sig_end, ts_node_end_point(ch).row);
-  }
+  const unsigned sig_end = signature_end_row(def, body, def_start);
   bool ignored = false;
   const uint32_t def_byte = ts_node_start_byte(def);
   for (const auto& c : comments_) {
@@ -232,12 +301,7 @@ bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
     const bool above = start_row > 0 && standalone_before(c, start_row);
     if (!on_header && !above) continue;
     if (c.whole_function) ignored = true;
-    const bool duplicate =
-      std::ranges::any_of(hits_, [&](const IgnoreHit& hit) {
-        return hit.def_start_byte == def_byte &&
-               hit.marker_row == c.marker_row && hit.comment == c.text;
-      });
-    if (!duplicate)
+    if (!has_duplicate_hit(hits_, def_byte, c.marker_row, c.text))
       hits_.push_back(IgnoreHit{.def_start_byte = def_byte,
                                 .def_row = def_start,
                                 .marker_row = c.marker_row,
@@ -303,40 +367,98 @@ string_view ExprBuilderBase::bool_op(TSNode n) const {
   return {};
 }
 
+namespace {
+
+bool type_contains(const TypeList& types, string_view ty) {
+  return std::ranges::find(types, ty) != types.end();
+}
+
+TSNode expr_field(TSNode n, string_view name) {
+  return ts_node_child_by_field_name(n, name.data(),
+                                     static_cast<uint32_t>(name.size()));
+}
+
+TSNode expr_unwrap_parens(const ExprSpec& spec, TSNode n) {
+  while (!ts_node_is_null(n) &&
+         type_contains(spec.paren_types, ts_node_grammar_type(n))) {
+    TSNode only{};
+    uint32_t count = 0;
+    uint32_t m = ts_node_named_child_count(n);
+    for (uint32_t i = 0; i < m; ++i) {
+      TSNode ch = ts_node_named_child(n, i);
+      if (ts_node_is_extra(ch)) continue;
+      only = ch;
+      ++count;
+    }
+    if (count != 1) break;
+    n = only;
+  }
+  return n;
+}
+
+string_view expr_bool_op(const ExprSpec& spec, TSNode n) {
+  if (ts_node_is_null(n) ||
+      !type_contains(spec.bool_types, ts_node_grammar_type(n)))
+    return {};
+  string_view op{ts_node_type(expr_field(n, "operator"))};
+  if (type_contains(spec.and_ops, op)) return "&&";
+  if (type_contains(spec.or_ops, op)) return "||";
+  return {};
+}
+
+enum class ExprStep : uint8_t { Expr, Operand, Op, ChainEnd };
+using ExprStack = std::vector<std::pair<TSNode, ExprStep>>;
+
+void expr_expand(TSNode b, ExprStack& stack) {
+  stack.emplace_back(expr_field(b, "right"), ExprStep::Operand);
+  stack.emplace_back(b, ExprStep::Op);
+  stack.emplace_back(expr_field(b, "left"), ExprStep::Operand);
+}
+
+bool advance_expr(TSNode n, ExprStep step, const ExprSpec& spec,
+                  ExprStack& stack, std::vector<string_view>& previous,
+                  GSGNode& into) {
+  if (step == ExprStep::ChainEnd) {
+    previous.pop_back();
+    return true;
+  }
+  if (step == ExprStep::Op) {
+    string_view op = expr_bool_op(spec, n);
+    if (op != previous.back()) into.addl_cost += 1;
+    previous.back() = op;
+    return true;
+  }
+  if (step == ExprStep::Operand) {
+    TSNode inner = expr_unwrap_parens(spec, n);
+    if (!expr_bool_op(spec, inner).empty())
+      expr_expand(inner, stack);
+    else
+      stack.emplace_back(n, ExprStep::Expr);
+    return true;
+  }
+  if (ts_node_is_null(n)) return true;
+  if (!expr_bool_op(spec, n).empty()) {
+    previous.emplace_back();
+    stack.emplace_back(n, ExprStep::ChainEnd);
+    expr_expand(n, stack);
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
 void ExprBuilderBase::collect_expr(TSNode root, const string& src,
                                    GSGNode& into) {
-  enum class Step : uint8_t { Expr, Operand, Op, ChainEnd };
-  std::vector<std::pair<TSNode, Step>> stack{{root, Step::Expr}};
+  ExprStack stack{{root, ExprStep::Expr}};
   std::vector<string_view> previous;
-  auto expand = [&stack](TSNode b) {
-    stack.emplace_back(child_field(b, "right"), Step::Operand);
-    stack.emplace_back(b, Step::Op);
-    stack.emplace_back(child_field(b, "left"), Step::Operand);
-  };
   while (!stack.empty()) {
     auto [n, step] = stack.back();
     stack.pop_back();
-    if (step == Step::ChainEnd) {
-      previous.pop_back();
-    } else if (step == Step::Op) {
-      string_view op = bool_op(n);
-      if (op != previous.back()) into.addl_cost += 1;
-      previous.back() = op;
-    } else if (step == Step::Operand) {
-      TSNode inner = unwrap_parens(n);
-      if (!bool_op(inner).empty())
-        expand(inner);
-      else
-        stack.emplace_back(n, Step::Expr);
-    } else if (ts_node_is_null(n)) {
-      continue;
-    } else if (!bool_op(n).empty()) {
-      previous.emplace_back();
-      stack.emplace_back(n, Step::ChainEnd);
-      expand(n);
-    } else if (!collect_special(n, src, into, ts_node_eq(n, root))) {
+    if (advance_expr(n, step, expr_spec_, stack, previous, into)) continue;
+    if (!collect_special(n, src, into, ts_node_eq(n, root))) {
       for (uint32_t i = ts_node_named_child_count(n); i > 0; --i)
-        stack.emplace_back(ts_node_named_child(n, i - 1), Step::Expr);
+        stack.emplace_back(ts_node_named_child(n, i - 1), ExprStep::Expr);
     }
   }
 }
