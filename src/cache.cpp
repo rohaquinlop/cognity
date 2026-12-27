@@ -170,8 +170,21 @@ std::string string_field(const json& item, const char* key) {
   return value.get<std::string>();
 }
 
-std::optional<unsigned int> parse_unsigned_complexity(const json& value) {
-  if (value.is_boolean()) return std::nullopt;
+std::optional<unsigned int> parse_complexity_string(const json& value) {
+  const std::string text = value.get<std::string>();
+  if (text.empty()) return std::nullopt;
+  std::size_t consumed = 0;
+  try {
+    const unsigned long long number = std::stoull(text, &consumed);
+    if (consumed == text.size() && text.front() != '-')
+      return static_cast<unsigned int>(number);
+  } catch (...) {
+    return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+std::optional<unsigned int> parse_complexity_number(const json& value) {
   if (value.is_number_unsigned()) return value.get<unsigned int>();
   if (value.is_number_integer()) {
     const auto number = value.get<long long>();
@@ -183,19 +196,13 @@ std::optional<unsigned int> parse_unsigned_complexity(const json& value) {
     if (number >= 0.0) return static_cast<unsigned int>(number);
     return std::nullopt;
   }
-  if (value.is_string()) {
-    const std::string text = value.get<std::string>();
-    if (text.empty()) return std::nullopt;
-    std::size_t consumed = 0;
-    try {
-      const unsigned long long number = std::stoull(text, &consumed);
-      if (consumed == text.size() && text.front() != '-')
-        return static_cast<unsigned int>(number);
-    } catch (...) {
-      return std::nullopt;
-    }
-  }
   return std::nullopt;
+}
+
+std::optional<unsigned int> parse_unsigned_complexity(const json& value) {
+  if (value.is_boolean()) return std::nullopt;
+  if (value.is_string()) return parse_complexity_string(value);
+  return parse_complexity_number(value);
 }
 
 std::optional<PreviousFunctions> load_previous_map(const json& entry) {
@@ -316,6 +323,103 @@ std::uint64_t rotr64(std::uint64_t x, unsigned int n) {
   return (x >> n) | (x << (64u - n));
 }
 
+void blake2_mix(std::array<std::uint64_t, 16>& v, std::size_t a, std::size_t b,
+                std::size_t c, std::size_t d, std::uint64_t x,
+                std::uint64_t y) {
+  v[a] = v[a] + v[b] + x;
+  v[d] = rotr64(v[d] ^ v[a], 32);
+  v[c] = v[c] + v[d];
+  v[b] = rotr64(v[b] ^ v[c], 24);
+  v[a] = v[a] + v[b] + y;
+  v[d] = rotr64(v[d] ^ v[a], 16);
+  v[c] = v[c] + v[d];
+  v[b] = rotr64(v[b] ^ v[c], 63);
+}
+
+void blake2_rounds(std::array<std::uint64_t, 16>& v,
+                   const std::array<std::uint64_t, 16>& m,
+                   const std::array<std::uint64_t, 192>& sigma) {
+  for (std::size_t r = 0; r < 12; ++r) {
+    const auto* s = &sigma[r * 16];
+    blake2_mix(v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
+    blake2_mix(v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
+    blake2_mix(v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
+    blake2_mix(v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
+    blake2_mix(v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
+    blake2_mix(v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
+    blake2_mix(v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
+    blake2_mix(v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
+  }
+}
+
+std::array<std::uint64_t, 16> blake2_message_block(
+  const std::vector<std::uint8_t>& block) {
+  std::array<std::uint64_t, 16> m{};
+  for (std::size_t i = 0; i < 16; ++i) {
+    std::uint64_t word = 0;
+    for (std::size_t b = 0; b < 8; ++b) {
+      word |= static_cast<std::uint64_t>(block[i * 8 + b]) << (8u * b);
+    }
+    m[i] = word;
+  }
+  return m;
+}
+
+void blake2_compress(std::array<std::uint64_t, 8>& h,
+                     const std::array<std::uint64_t, 16>& m,
+                     std::uint64_t count_low, std::uint64_t count_high,
+                     bool last, const std::array<std::uint64_t, 8>& iv,
+                     const std::array<std::uint64_t, 192>& sigma) {
+  std::array<std::uint64_t, 16> v{};
+  for (std::size_t i = 0; i < 8; ++i) v[i] = h[i];
+  for (std::size_t i = 0; i < 8; ++i) v[i + 8] = iv[i];
+  v[12] ^= count_low;
+  v[13] ^= count_high;
+  if (last) v[14] = ~v[14];
+  blake2_rounds(v, m, sigma);
+  for (std::size_t i = 0; i < 8; ++i) h[i] ^= v[i] ^ v[i + 8];
+}
+
+void blake2_process_data(std::array<std::uint64_t, 8>& h,
+                         const std::vector<std::uint8_t>& data,
+                         const std::array<std::uint64_t, 8>& iv,
+                         const std::array<std::uint64_t, 192>& sigma) {
+  std::vector<std::uint8_t> block(128, 0);
+  std::size_t offset = 0;
+  std::uint64_t counter_low = 0;
+  std::uint64_t counter_high = 0;
+  while (offset < data.size()) {
+    const std::size_t take = std::min<std::size_t>(128, data.size() - offset);
+    std::ranges::fill(block, 0);
+    std::copy(data.begin() + static_cast<std::ptrdiff_t>(offset),
+              data.begin() + static_cast<std::ptrdiff_t>(offset + take),
+              block.begin());
+    offset += take;
+    const bool last = offset >= data.size();
+    if (!last) {
+      counter_low += 128;
+      if (counter_low == 0) ++counter_high;
+    }
+    const auto m = blake2_message_block(block);
+    const std::uint64_t count = last ? counter_low + take : counter_low;
+    blake2_compress(h, m, count, counter_high, last, iv, sigma);
+  }
+}
+
+std::string blake2_digest_hex(const std::array<std::uint64_t, 8>& h) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string out;
+  out.reserve(32);
+  for (std::size_t i = 0; i < 16; ++i) {
+    const std::uint64_t word = h[i / 8];
+    const auto shift = static_cast<unsigned>((i % 8) * 8);
+    const auto byte = (word >> shift) & 0xffu;
+    out.push_back(kHex[(byte >> 4u) & 0xfu]);
+    out.push_back(kHex[byte & 0xfu]);
+  }
+  return out;
+}
+
 std::string hash_targets(const std::string& joined) {
   static constexpr std::array<std::uint64_t, 8> kIv = {
     0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL,
@@ -334,100 +438,84 @@ std::string hash_targets(const std::string& joined) {
     2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 14, 10, 4,  8,
     9,  15, 13, 6,  1,  12, 0,  2,  11, 7,  5,  3};
 
-  auto mix = [&](std::array<std::uint64_t, 16>& v, std::size_t a, std::size_t b,
-                 std::size_t c, std::size_t d, std::uint64_t x,
-                 std::uint64_t y) {
-    v[a] = v[a] + v[b] + x;
-    v[d] = rotr64(v[d] ^ v[a], 32);
-    v[c] = v[c] + v[d];
-    v[b] = rotr64(v[b] ^ v[c], 24);
-    v[a] = v[a] + v[b] + y;
-    v[d] = rotr64(v[d] ^ v[a], 16);
-    v[c] = v[c] + v[d];
-    v[b] = rotr64(v[b] ^ v[c], 63);
-  };
-
   std::vector<std::uint8_t> data(joined.begin(), joined.end());
   std::array<std::uint64_t, 8> h = kIv;
   h[0] ^= 0x01010000u ^ 16u;
-  std::vector<std::uint8_t> block(128, 0);
-  std::size_t offset = 0;
-  std::uint64_t counter_low = 0;
-  std::uint64_t counter_high = 0;
-  const bool empty = data.empty();
   if (data.empty()) {
-    // Process one final empty block.
-    std::array<std::uint64_t, 16> m{};
-    std::array<std::uint64_t, 16> v{};
-    for (std::size_t i = 0; i < 8; ++i) v[i] = h[i];
-    for (std::size_t i = 0; i < 8; ++i) v[i + 8] = kIv[i];
-    v[12] ^= 0ULL;
-    v[13] ^= 0ULL;
-    v[14] = ~v[14];
-    for (std::size_t r = 0; r < 12; ++r) {
-      const auto* s = &kSigma[r * 16];
-      mix(v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
-      mix(v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
-      mix(v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
-      mix(v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
-      mix(v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
-      mix(v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
-      mix(v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
-      mix(v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
-    }
-    for (std::size_t i = 0; i < 8; ++i) h[i] ^= v[i] ^ v[i + 8];
+    const std::array<std::uint64_t, 16> m{};
+    blake2_compress(h, m, 0, 0, true, kIv, kSigma);
   } else {
-    while (offset < data.size()) {
-      const std::size_t take = std::min<std::size_t>(128, data.size() - offset);
-      std::ranges::fill(block, 0);
-      std::copy(data.begin() + static_cast<std::ptrdiff_t>(offset),
-                data.begin() + static_cast<std::ptrdiff_t>(offset + take),
-                block.begin());
-      offset += take;
-      const bool last = offset >= data.size();
-      if (!last) {
-        counter_low += 128;
-        if (counter_low == 0) ++counter_high;
-      }
-      std::array<std::uint64_t, 16> m{};
-      for (std::size_t i = 0; i < 16; ++i) {
-        std::uint64_t word = 0;
-        for (std::size_t b = 0; b < 8; ++b) {
-          word |= static_cast<std::uint64_t>(block[i * 8 + b]) << (8u * b);
-        }
-        m[i] = word;
-      }
-      std::array<std::uint64_t, 16> v{};
-      for (std::size_t i = 0; i < 8; ++i) v[i] = h[i];
-      for (std::size_t i = 0; i < 8; ++i) v[i + 8] = kIv[i];
-      v[12] ^= last ? counter_low + take : counter_low;
-      v[13] ^= counter_high;
-      if (last) v[14] = ~v[14];
-      for (std::size_t r = 0; r < 12; ++r) {
-        const auto* s = &kSigma[r * 16];
-        mix(v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
-        mix(v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
-        mix(v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
-        mix(v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
-        mix(v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
-        mix(v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
-        mix(v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
-        mix(v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
-      }
-      for (std::size_t i = 0; i < 8; ++i) h[i] ^= v[i] ^ v[i + 8];
-    }
+    blake2_process_data(h, data, kIv, kSigma);
   }
-  static constexpr std::string_view kHex = "0123456789abcdef";
-  std::string out;
-  out.reserve(32);
-  for (std::size_t i = 0; i < 16; ++i) {
-    const std::uint64_t word = h[i / 8];
-    const auto shift = static_cast<unsigned>((i % 8) * 8);
-    const auto byte = (word >> shift) & 0xffu;
-    out.push_back(kHex[(byte >> 4u) & 0xfu]);
-    out.push_back(kHex[byte & 0xfu]);
+  return blake2_digest_hex(h);
+}
+
+std::string join_targets(const std::vector<std::string>& targets) {
+  std::string joined;
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    if (i > 0) joined += "||";
+    joined += targets[i];
   }
-  return out;
+  return joined;
+}
+
+json targets_to_json(const std::vector<std::string>& targets) {
+  json array = json::array();
+  for (const auto& target : targets) array.push_back(target);
+  return array;
+}
+
+bool cache_paths_safe(const std::string& invocation_path,
+                      const std::optional<std::string>& cache_dir,
+                      const fs::path& cache_dir_path,
+                      const fs::path& cache_file) {
+  if (!is_within(cache_dir_path, cache_file)) return false;
+  if (!cache_dir.has_value() &&
+      !is_within(fs::path(invocation_path), cache_file))
+    return false;
+  return true;
+}
+
+void read_bounded_file(const fs::path& cache_file, std::string& content) {
+  std::error_code ec;
+  const auto size = fs::file_size(cache_file, ec);
+  if (ec || size > kMaxCacheBytes) return;
+  std::ifstream in(cache_file, std::ios::binary);
+  if (!in.is_open()) return;
+  content.assign((std::istreambuf_iterator<char>(in)),
+                 std::istreambuf_iterator<char>());
+}
+
+bool read_cache_content(const fs::path& cache_file, std::string& content) {
+  std::error_code ec;
+  const auto status = fs::status(cache_file, ec);
+  if (!ec && fs::exists(status)) {
+    if (!fs::is_regular_file(status)) return false;
+    read_bounded_file(cache_file, content);
+    return true;
+  }
+  if (!ec) {
+    const auto symlink_status = fs::symlink_status(cache_file, ec);
+    if (!ec && fs::is_symlink(symlink_status)) return false;
+  }
+  return true;
+}
+
+bool entry_unchanged(const std::optional<json>& previous_entry,
+                     const json& targets_json, const json& functions_json) {
+  if (!previous_entry.has_value() || !previous_entry->is_object()) return false;
+  return previous_entry->contains("targets") &&
+         (*previous_entry)["targets"] == targets_json &&
+         previous_entry->contains("functions") &&
+         (*previous_entry)["functions"] == functions_json;
+}
+
+json make_cache_entry(const json& targets_json, const json& functions_json) {
+  json entry = json::object();
+  entry["targets"] = targets_json;
+  entry["functions"] = functions_json;
+  entry["updated_at"] = now_seconds();
+  return entry;
 }
 
 }  // namespace
@@ -442,61 +530,24 @@ std::optional<PreviousFunctions> remember_previous_functions(
   const std::optional<std::string>& cache_dir) {
   const auto normalized = normalize_targets(invocation_path, targets);
   if (normalized.empty()) return std::nullopt;
-  std::string joined;
-  for (std::size_t i = 0; i < normalized.size(); ++i) {
-    if (i > 0) joined += "||";
-    joined += normalized[i];
-  }
-  const std::string cache_key = hash_targets(joined);
+  const std::string cache_key = hash_targets(join_targets(normalized));
   const fs::path cache_dir_path = resolve_cache_dir(invocation_path, cache_dir);
   const fs::path cache_file =
     cache_dir_path / kCacheValuesDir / kFunctionsCacheKey;
-  if (!is_within(cache_dir_path, cache_file)) return std::nullopt;
-  if (!cache_dir.has_value() &&
-      !is_within(fs::path(invocation_path), cache_file))
+  if (!cache_paths_safe(invocation_path, cache_dir, cache_dir_path, cache_file))
     return std::nullopt;
   if (!ensure_cache_dir(cache_dir_path)) return std::nullopt;
-
   std::string content;
-  {
-    std::error_code size_ec;
-    const auto status = fs::status(cache_file, size_ec);
-    if (!size_ec && fs::exists(status)) {
-      if (!fs::is_regular_file(status)) return std::nullopt;
-      const auto size = fs::file_size(cache_file, size_ec);
-      if (!size_ec && size <= kMaxCacheBytes) {
-        std::ifstream in(cache_file, std::ios::binary);
-        if (in.is_open())
-          content.assign((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
-      }
-    } else if (!size_ec) {
-      const auto symlink_status = fs::symlink_status(cache_file, size_ec);
-      if (!size_ec && fs::is_symlink(symlink_status)) return std::nullopt;
-    }
-  }
+  if (!read_cache_content(cache_file, content)) return std::nullopt;
   CacheStore store = CacheStore::parse(content);
   const auto previous_entry = store.entry(cache_key);
   std::optional<PreviousFunctions> previous_map;
   if (previous_entry.has_value())
     previous_map = load_previous_map(*previous_entry);
-
-  json targets_json = json::array();
-  for (const auto& target : normalized) targets_json.push_back(target);
-  json functions_json = collect_functions(files);
-  bool unchanged = false;
-  if (previous_entry.has_value() && previous_entry->is_object()) {
-    unchanged = previous_entry->contains("targets") &&
-                (*previous_entry)["targets"] == targets_json &&
-                previous_entry->contains("functions") &&
-                (*previous_entry)["functions"] == functions_json;
-  }
-  if (!unchanged) {
-    json entry = json::object();
-    entry["targets"] = targets_json;
-    entry["functions"] = functions_json;
-    entry["updated_at"] = now_seconds();
-    store.insert(cache_key, entry);
+  const json targets_json = targets_to_json(normalized);
+  const json functions_json = collect_functions(files);
+  if (!entry_unchanged(previous_entry, targets_json, functions_json)) {
+    store.insert(cache_key, make_cache_entry(targets_json, functions_json));
     store.prune(cache_key, kMaxCacheBytes);
     write_atomic(cache_file, store.serialize());
   }

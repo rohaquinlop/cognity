@@ -88,41 +88,51 @@ std::optional<unsigned int> hex_value(char c) {
   return std::nullopt;
 }
 
-std::optional<fs::path> uri_to_path(const std::string& uri) {
-  constexpr std::string_view kPrefix = "file://";
-  if (!uri.starts_with(kPrefix)) return std::nullopt;
-  std::string rest = uri.substr(kPrefix.size());
-  const size_t cut = rest.find_first_of("?#");
-  if (cut != std::string::npos) rest.resize(cut);
-#ifdef _WIN32
-  bool unc_authority = false;
-  if (!rest.starts_with('/')) {
-    const bool localhost_drive =
-      rest.starts_with("localhost/") && rest.size() >= 12 &&
-      std::isalpha(static_cast<unsigned char>(rest[10])) && rest[11] == ':';
-    if (localhost_drive) {
-      rest = rest.substr(9);
-    } else {
-      unc_authority = true;
-    }
-  }
-#else
-  if (rest.starts_with("localhost/")) rest = rest.substr(9);
-#endif
+std::string percent_decode(const std::string& input) {
   std::string decoded;
-  decoded.reserve(rest.size());
-  for (size_t i = 0; i < rest.size(); ++i) {
-    if (rest[i] == '%' && i + 2 < rest.size()) {
-      const auto high = hex_value(rest[i + 1]);
-      const auto low = hex_value(rest[i + 2]);
+  decoded.reserve(input.size());
+  for (size_t i = 0; i < input.size(); ++i) {
+    if (input[i] == '%' && i + 2 < input.size()) {
+      const auto high = hex_value(input[i + 1]);
+      const auto low = hex_value(input[i + 2]);
       if (high.has_value() && low.has_value()) {
         decoded.push_back(static_cast<char>((*high << 4u) | *low));
         i += 2;
         continue;
       }
     }
-    decoded.push_back(rest[i]);
+    decoded.push_back(input[i]);
   }
+  return decoded;
+}
+
+bool strip_uri_authority(std::string& rest) {
+#ifdef _WIN32
+  if (!rest.starts_with('/')) {
+    const bool localhost_drive =
+      rest.starts_with("localhost/") && rest.size() >= 12 &&
+      std::isalpha(static_cast<unsigned char>(rest[10])) && rest[11] == ':';
+    if (localhost_drive) {
+      rest = rest.substr(9);
+      return false;
+    }
+    return true;
+  }
+  return false;
+#else
+  if (rest.starts_with("localhost/")) rest = rest.substr(9);
+  return false;
+#endif
+}
+
+std::optional<fs::path> uri_to_path(const std::string& uri) {
+  constexpr std::string_view kPrefix = "file://";
+  if (!uri.starts_with(kPrefix)) return std::nullopt;
+  std::string rest = uri.substr(kPrefix.size());
+  const size_t cut = rest.find_first_of("?#");
+  if (cut != std::string::npos) rest.resize(cut);
+  const bool unc_authority = strip_uri_authority(rest);
+  std::string decoded = percent_decode(rest);
   if (decoded.empty()) return std::nullopt;
 #ifdef _WIN32
   if (unc_authority) {
@@ -132,6 +142,8 @@ std::optional<fs::path> uri_to_path(const std::string& uri) {
              decoded[2] == ':') {
     decoded.erase(0, 1);
   }
+#else
+  (void)unc_authority;
 #endif
   return fs::path(decoded);
 }
@@ -180,6 +192,34 @@ bool path_within(const fs::path& root, const fs::path& path) {
   return true;
 }
 
+struct Utf8CodePoint {
+  size_t length = 1;
+  uint32_t value = 0;
+};
+
+Utf8CodePoint decode_utf8(const std::string& source, size_t index,
+                          size_t limit) {
+  const auto first = static_cast<unsigned char>(source[index]);
+  if (first < 0x80u) return Utf8CodePoint{.length = 1, .value = first};
+  size_t length = 1;
+  if (first >= 0xF0u) {
+    length = 4;
+  } else if (first >= 0xE0u) {
+    length = 3;
+  } else if (first >= 0xC0u) {
+    length = 2;
+  }
+  if (index + length > limit) return Utf8CodePoint{.length = 1, .value = first};
+  uint32_t code_point = first & ((1u << (7u - length)) - 1u);
+  for (size_t k = 1; k < length; ++k) {
+    const auto next = static_cast<unsigned char>(source[index + k]);
+    if ((next & 0xC0u) != 0x80u)
+      return Utf8CodePoint{.length = 1, .value = first};
+    code_point = (code_point << 6u) | (next & 0x3Fu);
+  }
+  return Utf8CodePoint{.length = length, .value = code_point};
+}
+
 class SourceLines {
  public:
   explicit SourceLines(const std::string& source) : source_(source) {
@@ -217,39 +257,9 @@ class SourceLines {
     uint32_t column = 0;
     size_t i = start;
     while (i < limit) {
-      const auto first = static_cast<unsigned char>(source_[i]);
-      size_t length = 1;
-      uint32_t code_point = first;
-      if (first >= 0xF0u) {
-        length = 4;
-      } else if (first >= 0xE0u) {
-        length = 3;
-      } else if (first >= 0xC0u) {
-        length = 2;
-      }
-      if (first >= 0x80u) {
-        if (i + length > limit) {
-          length = 1;
-          code_point = first;
-        } else {
-          code_point = first & ((1u << (7u - length)) - 1u);
-          bool valid = true;
-          for (size_t k = 1; k < length; ++k) {
-            const auto next = static_cast<unsigned char>(source_[i + k]);
-            if ((next & 0xC0u) != 0x80u) {
-              valid = false;
-              break;
-            }
-            code_point = (code_point << 6u) | (next & 0x3Fu);
-          }
-          if (!valid) {
-            length = 1;
-            code_point = first;
-          }
-        }
-      }
-      column += code_point > 0xFFFFu ? 2u : 1u;
-      i += length;
+      const Utf8CodePoint decoded = decode_utf8(source_, i, limit);
+      column += decoded.value > 0xFFFFu ? 2u : 1u;
+      i += decoded.length;
     }
     return column;
   }
@@ -279,14 +289,71 @@ struct NameSpan {
   size_t end = 0;
 };
 
-std::optional<NameSpan> find_name_span(const SourceLines& lines,
-                                       const std::string& source,
-                                       const FunctionComplexity& function) {
-  std::string simple = function.name;
+std::optional<std::string> simple_function_name(const std::string& name) {
+  std::string simple = name;
   const size_t separator = simple.rfind("::");
   if (separator != std::string::npos) simple = simple.substr(separator + 2);
   if (simple.empty()) return std::nullopt;
-  if (lines.line_count() == 0) return std::nullopt;
+  return simple;
+}
+
+bool has_name_boundaries(const std::string& text, size_t position, size_t end) {
+  const bool before_ok =
+    position == 0 ||
+    !identifier_char(static_cast<unsigned char>(text[position - 1]));
+  const bool after_ok = end >= text.size() ||
+                        !identifier_char(static_cast<unsigned char>(text[end]));
+  return before_ok && after_ok;
+}
+
+bool is_decorator_line(const std::string& text) {
+  size_t first = 0;
+  while (first < text.size() && (text[first] == ' ' || text[first] == '\t'))
+    ++first;
+  return first < text.size() && text[first] == '@';
+}
+
+bool followed_by_call(const std::string& text, size_t after) {
+  size_t next = after;
+  while (next < text.size() &&
+         std::isspace(static_cast<unsigned char>(text[next])))
+    ++next;
+  return next < text.size() && (text[next] == '(' || text[next] == '[');
+}
+
+struct LineNameMatches {
+  std::optional<NameSpan> fallback;
+  std::optional<NameSpan> preferred;
+};
+
+LineNameMatches match_name_in_line(size_t row, size_t line_start,
+                                   const std::string& text,
+                                   const std::string& simple) {
+  LineNameMatches matches;
+  size_t from = 0;
+  while (from <= text.size()) {
+    const size_t position = text.find(simple, from);
+    if (position == std::string::npos) break;
+    const size_t after = position + simple.size();
+    if (has_name_boundaries(text, position, after)) {
+      const NameSpan span{
+        .row = row, .start = line_start + position, .end = line_start + after};
+      if (followed_by_call(text, after)) {
+        matches.preferred = span;
+        return matches;
+      }
+      if (!matches.fallback.has_value()) matches.fallback = span;
+    }
+    from = position + 1;
+  }
+  return matches;
+}
+
+std::optional<NameSpan> find_name_span(const SourceLines& lines,
+                                       const std::string& source,
+                                       const FunctionComplexity& function) {
+  const auto simple = simple_function_name(function.name);
+  if (!simple.has_value() || lines.line_count() == 0) return std::nullopt;
   const size_t start_row =
     std::min<size_t>(function.row, lines.line_count() - 1);
   const size_t end_row =
@@ -297,35 +364,11 @@ std::optional<NameSpan> find_name_span(const SourceLines& lines,
     const size_t line_start = lines.line_start(row);
     const size_t line_end = lines.line_end(row);
     const std::string text = source.substr(line_start, line_end - line_start);
-    size_t first = 0;
-    while (first < text.size() && (text[first] == ' ' || text[first] == '\t'))
-      ++first;
-    if (first < text.size() && text[first] == '@') continue;
-    size_t from = 0;
-    while (from <= text.size()) {
-      const size_t position = text.find(simple, from);
-      if (position == std::string::npos) break;
-      const bool before_ok =
-        position == 0 ||
-        !identifier_char(static_cast<unsigned char>(text[position - 1]));
-      const size_t after = position + simple.size();
-      const bool after_ok =
-        after >= text.size() ||
-        !identifier_char(static_cast<unsigned char>(text[after]));
-      if (before_ok && after_ok) {
-        size_t next = after;
-        while (next < text.size() &&
-               std::isspace(static_cast<unsigned char>(text[next])))
-          ++next;
-        NameSpan span{.row = row,
-                      .start = line_start + position,
-                      .end = line_start + after};
-        if (next < text.size() && (text[next] == '(' || text[next] == '['))
-          return span;
-        if (!fallback.has_value()) fallback = span;
-      }
-      from = position + 1;
-    }
+    if (is_decorator_line(text)) continue;
+    const LineNameMatches matches =
+      match_name_in_line(row, line_start, text, *simple);
+    if (matches.preferred.has_value()) return matches.preferred;
+    if (!fallback.has_value()) fallback = matches.fallback;
   }
   return fallback;
 }
@@ -374,6 +417,67 @@ json range_json(const Range& range) {
 
 enum class FrameStatus : std::uint8_t { Frame, EndOfInput, Error };
 
+enum class LengthParseStatus : std::uint8_t { Ok, Invalid, TooLarge };
+
+LengthParseStatus parse_content_length(const std::string& value,
+                                       size_t& parsed) {
+  if (value.empty()) return LengthParseStatus::Invalid;
+  size_t result = 0;
+  for (char c : value) {
+    if (c < '0' || c > '9') return LengthParseStatus::Invalid;
+    result = result * 10 + static_cast<size_t>(c - '0');
+    if (result > kMaxFrameBytes) return LengthParseStatus::TooLarge;
+  }
+  parsed = result;
+  return LengthParseStatus::Ok;
+}
+
+enum class HeaderLineKind : std::uint8_t { Continue, EndHeaders, Error };
+
+HeaderLineKind parse_header_line(std::string& line, bool& has_length,
+                                 size_t& content_length, std::string& error) {
+  if (!line.empty() && line.back() == '\r') line.pop_back();
+  if (line.empty()) return HeaderLineKind::EndHeaders;
+  if (line.size() > kMaxHeaderLineBytes) {
+    error = "a header line is too long";
+    return HeaderLineKind::Error;
+  }
+  const size_t colon = line.find(':');
+  if (colon == std::string::npos) {
+    error = "a header has no value";
+    return HeaderLineKind::Error;
+  }
+  const std::string name = to_lower_ascii(line.substr(0, colon));
+  if (name != "content-length") return HeaderLineKind::Continue;
+  const std::string value = trim_ascii(line.substr(colon + 1));
+  size_t parsed = 0;
+  const LengthParseStatus status = parse_content_length(value, parsed);
+  if (status == LengthParseStatus::Invalid) {
+    error = "Content-Length is not a number";
+    return HeaderLineKind::Error;
+  }
+  if (status == LengthParseStatus::TooLarge) {
+    error = "a frame exceeds the size limit";
+    return HeaderLineKind::Error;
+  }
+  content_length = parsed;
+  has_length = true;
+  return HeaderLineKind::Continue;
+}
+
+FrameStatus read_frame_body(size_t content_length, std::string& body,
+                            std::string& error) {
+  body.resize(content_length);
+  if (content_length > 0) {
+    std::cin.read(body.data(), static_cast<std::streamsize>(content_length));
+    if (std::cin.gcount() != static_cast<std::streamsize>(content_length)) {
+      error = "the input ended inside a frame";
+      return FrameStatus::Error;
+    }
+  }
+  return FrameStatus::Frame;
+}
+
 FrameStatus read_frame(std::string& body, std::string& error) {
   bool started = false;
   bool has_length = false;
@@ -386,52 +490,16 @@ FrameStatus read_frame(std::string& body, std::string& error) {
       return FrameStatus::Error;
     }
     started = true;
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.empty()) break;
-    if (line.size() > kMaxHeaderLineBytes) {
-      error = "a header line is too long";
-      return FrameStatus::Error;
-    }
-    const size_t colon = line.find(':');
-    if (colon == std::string::npos) {
-      error = "a header has no value";
-      return FrameStatus::Error;
-    }
-    const std::string name = to_lower_ascii(line.substr(0, colon));
-    const std::string value = trim_ascii(line.substr(colon + 1));
-    if (name != "content-length") continue;
-    if (value.empty()) {
-      error = "Content-Length is not a number";
-      return FrameStatus::Error;
-    }
-    size_t parsed = 0;
-    for (char c : value) {
-      if (c < '0' || c > '9') {
-        error = "Content-Length is not a number";
-        return FrameStatus::Error;
-      }
-      parsed = parsed * 10 + static_cast<size_t>(c - '0');
-      if (parsed > kMaxFrameBytes) {
-        error = "a frame exceeds the size limit";
-        return FrameStatus::Error;
-      }
-    }
-    content_length = parsed;
-    has_length = true;
+    const HeaderLineKind kind =
+      parse_header_line(line, has_length, content_length, error);
+    if (kind == HeaderLineKind::EndHeaders) break;
+    if (kind == HeaderLineKind::Error) return FrameStatus::Error;
   }
   if (!has_length) {
     error = "a frame has no Content-Length";
     return FrameStatus::Error;
   }
-  body.resize(content_length);
-  if (content_length > 0) {
-    std::cin.read(body.data(), static_cast<std::streamsize>(content_length));
-    if (std::cin.gcount() != static_cast<std::streamsize>(content_length)) {
-      error = "the input ended inside a frame";
-      return FrameStatus::Error;
-    }
-  }
-  return FrameStatus::Frame;
+  return read_frame_body(content_length, body, error);
 }
 
 bool write_json(const json& message) {
@@ -469,6 +537,73 @@ struct DocumentState {
   fs::path path;
 };
 
+bool append_workspace_folders(const json& folders,
+                              std::vector<fs::path>& roots) {
+  if (!folders.is_array()) return false;
+  for (const auto& folder : folders) {
+    if (!folder.is_object() || !folder.contains("uri") ||
+        !folder["uri"].is_string())
+      return false;
+    const auto path = uri_to_path(folder["uri"].get<std::string>());
+    if (path.has_value()) roots.push_back(normalize_path(*path));
+  }
+  return true;
+}
+
+bool parse_root_uri(const json& params, std::optional<fs::path>& fallback) {
+  if (!params.contains("rootUri") || params["rootUri"].is_null()) return true;
+  if (!params["rootUri"].is_string()) return false;
+  const auto path = uri_to_path(params["rootUri"].get<std::string>());
+  if (path.has_value()) fallback = normalize_path(*path);
+  return true;
+}
+
+bool parse_root_path(const json& params, std::optional<fs::path>& fallback) {
+  if (!params.contains("rootPath") || params["rootPath"].is_null()) return true;
+  if (!params["rootPath"].is_string()) return false;
+  fallback = normalize_path(fs::path(params["rootPath"].get<std::string>()));
+  return true;
+}
+
+fs::path current_workspace_root() {
+  std::error_code ec;
+  const fs::path current = fs::current_path(ec);
+  return normalize_path(ec ? fs::path(".") : current);
+}
+
+const json* find_text_document(const json& params) {
+  if (!params.is_object()) return nullptr;
+  const auto text_document = params.find("textDocument");
+  if (text_document == params.end() || !text_document->is_object())
+    return nullptr;
+  return &*text_document;
+}
+
+bool has_incremental_range(const json& changes) {
+  for (const auto& change : changes) {
+    if (!change.is_object()) continue;
+    const auto range = change.find("range");
+    if (range != change.end() && !range->is_null()) return true;
+  }
+  return false;
+}
+
+std::optional<std::string> last_change_text(const json& changes) {
+  if (changes.empty()) return std::nullopt;
+  const auto& last = changes.back();
+  if (!last.is_object()) return std::nullopt;
+  const auto text = last.find("text");
+  if (text == last.end() || !text->is_string()) return std::nullopt;
+  return text->get<std::string>();
+}
+
+void apply_document_version(const json& text_document,
+                            DocumentState& document) {
+  const auto version = text_document.find("version");
+  if (version == text_document.end()) return;
+  if (const auto parsed = read_int(*version)) document.version = *parsed;
+}
+
 class Server {
  public:
   int run() {
@@ -482,57 +617,69 @@ class Server {
         return 1;
       }
       if (status == FrameStatus::EndOfInput) return shutting_down_ ? 0 : 1;
-
       json message;
-      try {
-        message = json::parse(body);
-      } catch (const json::parse_error&) {
-        send_error(json(nullptr), -32700, "the message is not valid JSON");
-        continue;
-      }
-      if (!message.is_object()) {
-        send_error(
-          json(nullptr), -32600,
-          "the message is not a JSON-RPC request, response, or notification");
-        continue;
-      }
-      if (!message.contains("method")) continue;
-      if (!message["method"].is_string()) {
-        const json id =
-          message.contains("id") && valid_request_id(message["id"])
-            ? message["id"]
-            : json(nullptr);
-        send_error(
-          id, -32600,
-          "the message is not a JSON-RPC request, response, or notification");
-        continue;
-      }
-      const std::string method = message["method"].get<std::string>();
-      const bool has_id = message.contains("id");
-      if (has_id) {
-        if (!valid_request_id(message["id"])) {
-          send_error(json(nullptr), -32600,
-                     "a request id must be an integer or a string");
-          continue;
-        }
-        if (shutting_down_) {
-          send_error(message["id"], -32600, "the server is shutting down");
-          continue;
-        }
-        const json params =
-          message.contains("params") ? message["params"] : json::object();
-        if (!handle_request(method, params, message["id"])) return 1;
-        continue;
-      }
-      if (method == "exit") return shutting_down_ ? 0 : 1;
-      if (shutting_down_) continue;
-      const json params =
-        message.contains("params") ? message["params"] : json::object();
-      handle_notification(method, params);
+      if (!parse_message(body, message)) continue;
+      if (const auto exit_code = handle_message(message)) return *exit_code;
     }
   }
 
  private:
+  bool parse_message(const std::string& body, json& message) {
+    try {
+      message = json::parse(body);
+    } catch (const json::parse_error&) {
+      send_error(json(nullptr), -32700, "the message is not valid JSON");
+      return false;
+    }
+    if (!message.is_object()) {
+      send_error(
+        json(nullptr), -32600,
+        "the message is not a JSON-RPC request, response, or notification");
+      return false;
+    }
+    if (!message.contains("method")) return false;
+    if (!message["method"].is_string()) {
+      const json id = message.contains("id") && valid_request_id(message["id"])
+                        ? message["id"]
+                        : json(nullptr);
+      send_error(
+        id, -32600,
+        "the message is not a JSON-RPC request, response, or notification");
+      return false;
+    }
+    return true;
+  }
+
+  [[nodiscard]] static json params_for(const json& message) {
+    if (message.contains("params")) return message["params"];
+    return json::object();
+  }
+
+  std::optional<int> handle_message(const json& message) {
+    const std::string method = message["method"].get<std::string>();
+    if (message.contains("id")) {
+      if (!handle_request_message(method, message)) return 1;
+      return std::nullopt;
+    }
+    if (method == "exit") return shutting_down_ ? 0 : 1;
+    if (shutting_down_) return std::nullopt;
+    handle_notification(method, params_for(message));
+    return std::nullopt;
+  }
+
+  bool handle_request_message(const std::string& method, const json& message) {
+    if (!valid_request_id(message["id"])) {
+      send_error(json(nullptr), -32600,
+                 "a request id must be an integer or a string");
+      return true;
+    }
+    if (shutting_down_) {
+      send_error(message["id"], -32600, "the server is shutting down");
+      return true;
+    }
+    return handle_request(method, params_for(message), message["id"]);
+  }
+
   bool handle_request(const std::string& method, const json& params,
                       const json& id) {
     if (method == "initialize") {
@@ -555,75 +702,49 @@ class Server {
     return true;
   }
 
+  bool invalid_parameters(const json& id) {
+    send_error(id, -32602, "invalid parameters");
+    return true;
+  }
+
+  void send_initialize_result(const json& id) {
+    const json result = {
+      {"capabilities", {{"textDocumentSync", 1}}},
+      {"serverInfo", {{"name", kServerName}, {"version", kServerVersion}}}};
+    send_result(id, result);
+  }
+
   bool handle_initialize(const json& params, const json& id) {
-    if (!params.is_object()) {
-      send_error(id, -32602, "invalid parameters");
-      return true;
-    }
+    if (!params.is_object()) return invalid_parameters(id);
     std::vector<fs::path> roots;
     std::optional<fs::path> fallback;
     if (params.contains("workspaceFolders") &&
         !params["workspaceFolders"].is_null()) {
-      const auto& folders = params["workspaceFolders"];
-      if (!folders.is_array()) {
-        send_error(id, -32602, "invalid parameters");
-        return true;
-      }
-      for (const auto& folder : folders) {
-        if (!folder.is_object() || !folder.contains("uri") ||
-            !folder["uri"].is_string()) {
-          send_error(id, -32602, "invalid parameters");
-          return true;
-        }
-        const auto path = uri_to_path(folder["uri"].get<std::string>());
-        if (path.has_value()) roots.push_back(normalize_path(*path));
-      }
+      if (!append_workspace_folders(params["workspaceFolders"], roots))
+        return invalid_parameters(id);
     }
-    if (params.contains("rootUri") && !params["rootUri"].is_null()) {
-      if (!params["rootUri"].is_string()) {
-        send_error(id, -32602, "invalid parameters");
-        return true;
-      }
-      const auto path = uri_to_path(params["rootUri"].get<std::string>());
-      if (path.has_value()) fallback = normalize_path(*path);
-    }
-    if (!fallback.has_value() && params.contains("rootPath") &&
-        !params["rootPath"].is_null()) {
-      if (!params["rootPath"].is_string()) {
-        send_error(id, -32602, "invalid parameters");
-        return true;
-      }
-      fallback =
-        normalize_path(fs::path(params["rootPath"].get<std::string>()));
-    }
+    if (!parse_root_uri(params, fallback)) return invalid_parameters(id);
+    if (!fallback.has_value() && !parse_root_path(params, fallback))
+      return invalid_parameters(id);
     if (roots.empty()) {
       if (fallback.has_value()) {
         roots.push_back(*fallback);
       } else {
-        std::error_code ec;
-        fs::path current = fs::current_path(ec);
-        roots.push_back(normalize_path(ec ? fs::path(".") : current));
+        roots.push_back(current_workspace_root());
       }
     }
     root_paths_ = std::move(roots);
     load_folders();
     initialized_ = true;
-    const json result = {
-      {"capabilities", {{"textDocumentSync", 1}}},
-      {"serverInfo", {{"name", kServerName}, {"version", kServerVersion}}}};
-    send_result(id, result);
+    send_initialize_result(id);
     return true;
   }
 
   void load_folders() {
     folders_.clear();
     for (const auto& root : root_paths_) folders_.push_back(load_folder(root));
-    if (folders_.empty()) {
-      std::error_code ec;
-      fs::path current = fs::current_path(ec);
-      folders_.push_back(
-        load_folder(normalize_path(ec ? fs::path(".") : current)));
-    }
+    if (folders_.empty())
+      folders_.push_back(load_folder(current_workspace_root()));
   }
 
   FolderState load_folder(const fs::path& root) {
@@ -672,13 +793,16 @@ class Server {
     return false;
   }
 
-  [[nodiscard]] bool is_open_path(const fs::path& path) const {
-    const std::string key = path_key(path);
+  [[nodiscard]] bool is_open_key(const std::string& key) const {
     for (const auto& entry : documents_) {
       if (entry.second.has_path && path_key(entry.second.path) == key)
         return true;
     }
     return false;
+  }
+
+  [[nodiscard]] bool is_open_path(const fs::path& path) const {
+    return is_open_key(path_key(path));
   }
 
   [[nodiscard]] std::vector<json> diagnostics_for(
@@ -800,9 +924,8 @@ class Server {
   }
 
   void handle_change_document(const json& params) {
-    if (!params.is_object()) return;
-    const auto text_document = params.find("textDocument");
-    if (text_document == params.end() || !text_document->is_object()) return;
+    const json* text_document = find_text_document(params);
+    if (text_document == nullptr) return;
     const auto uri = text_document->find("uri");
     if (uri == text_document->end() || !uri->is_string()) return;
     const std::string key = uri->get<std::string>();
@@ -810,27 +933,16 @@ class Server {
     if (document == documents_.end()) return;
     const auto changes = params.find("contentChanges");
     if (changes == params.end() || !changes->is_array()) return;
-    for (const auto& change : *changes) {
-      if (!change.is_object()) continue;
-      const auto range = change.find("range");
-      if (range != change.end() && !range->is_null()) {
-        std::cerr << kServerName << ": " << key
-                  << ": ignoring an incremental change, cognity declares full "
-                     "document sync\n";
-        return;
-      }
+    if (has_incremental_range(*changes)) {
+      std::cerr << kServerName << ": " << key
+                << ": ignoring an incremental change, cognity declares full "
+                   "document sync\n";
+      return;
     }
-    if (changes->empty()) return;
-    const auto& last = changes->back();
-    if (!last.is_object()) return;
-    const auto text = last.find("text");
-    if (text == last.end() || !text->is_string()) return;
-    document->second.text = text->get<std::string>();
-    const auto version = text_document->find("version");
-    if (version != text_document->end()) {
-      if (const auto parsed = read_int(*version))
-        document->second.version = *parsed;
-    }
+    const auto text = last_change_text(*changes);
+    if (!text.has_value()) return;
+    document->second.text = *text;
+    apply_document_version(*text_document, document->second);
     analyze_document(document->second);
   }
 
@@ -862,51 +974,123 @@ class Server {
     publish_diagnostics(key, {}, std::nullopt);
   }
 
-  void handle_change_configuration(const json& /*params*/) {
+  void reload_workspace() {
     load_folders();
     for (auto& entry : documents_) analyze_document(entry.second);
     scan_workspace();
+  }
+
+  void handle_change_configuration(const json& /*params*/) {
+    reload_workspace();
+  }
+
+  [[nodiscard]] static std::optional<fs::path> folder_uri_path(
+    const json& folder) {
+    if (!folder.is_object() || !folder.contains("uri") ||
+        !folder["uri"].is_string())
+      return std::nullopt;
+    const auto path = uri_to_path(folder["uri"].get<std::string>());
+    if (!path.has_value()) return std::nullopt;
+    return normalize_path(*path);
+  }
+
+  void remove_workspace_root(const json& folder) {
+    const auto path = folder_uri_path(folder);
+    if (!path.has_value()) return;
+    const std::string key = path_key(*path);
+    std::erase_if(root_paths_,
+                  [&](const fs::path& root) { return path_key(root) == key; });
+  }
+
+  void add_workspace_root(const json& folder) {
+    const auto path = folder_uri_path(folder);
+    if (!path.has_value()) return;
+    const std::string key = path_key(*path);
+    const bool exists = std::ranges::any_of(
+      root_paths_, [&](const fs::path& root) { return path_key(root) == key; });
+    if (!exists) root_paths_.push_back(*path);
+  }
+
+  void apply_removed_workspace_folders(const json& event) {
+    const auto removed = event.find("removed");
+    if (removed == event.end() || !removed->is_array()) return;
+    for (const auto& folder : *removed) remove_workspace_root(folder);
+  }
+
+  void apply_added_workspace_folders(const json& event) {
+    const auto added = event.find("added");
+    if (added == event.end() || !added->is_array()) return;
+    for (const auto& folder : *added) add_workspace_root(folder);
   }
 
   void handle_change_workspace_folders(const json& params) {
     if (!params.is_object()) return;
     const auto event = params.find("event");
     if (event == params.end() || !event->is_object()) return;
-    const auto remove_root = [&](const json& folder) {
-      if (!folder.is_object() || !folder.contains("uri") ||
-          !folder["uri"].is_string())
-        return;
-      const auto path = uri_to_path(folder["uri"].get<std::string>());
-      if (!path.has_value()) return;
-      const std::string key = path_key(normalize_path(*path));
-      std::erase_if(root_paths_, [&](const fs::path& root) {
-        return path_key(root) == key;
-      });
-    };
-    const auto add_root = [&](const json& folder) {
-      if (!folder.is_object() || !folder.contains("uri") ||
-          !folder["uri"].is_string())
-        return;
-      const auto path = uri_to_path(folder["uri"].get<std::string>());
-      if (!path.has_value()) return;
-      const fs::path normalized = normalize_path(*path);
-      const std::string key = path_key(normalized);
-      const bool exists = std::ranges::any_of(
-        root_paths_,
-        [&](const fs::path& root) { return path_key(root) == key; });
-      if (!exists) root_paths_.push_back(normalized);
-    };
-    const auto removed = event->find("removed");
-    if (removed != event->end() && removed->is_array()) {
-      for (const auto& folder : *removed) remove_root(folder);
+    apply_removed_workspace_folders(*event);
+    apply_added_workspace_folders(*event);
+    reload_workspace();
+  }
+
+  [[nodiscard]] static std::vector<std::string> folder_scan_inputs(
+    const FolderState& folder) {
+    std::vector<std::string> inputs;
+    if (folder.config.args.paths.empty()) {
+      inputs.push_back(folder.root.string());
+      return inputs;
     }
-    const auto added = event->find("added");
-    if (added != event->end() && added->is_array()) {
-      for (const auto& folder : *added) add_root(folder);
+    for (const auto& relative : folder.config.args.paths)
+      inputs.push_back((folder.root / relative).string());
+    return inputs;
+  }
+
+  [[nodiscard]] static std::vector<std::string> workspace_files(
+    const FolderState& folder) {
+    const auto inputs = folder_scan_inputs(folder);
+    std::vector<std::string> files;
+    SourcingReport report;
+    collect_source_files(inputs, folder.config.args.languages,
+                         folder.config.args.excludes, files, false, &report,
+                         false);
+    return files;
+  }
+
+  void clear_scanned_uri(const std::string& key) {
+    const auto existing = scanned_uris_.find(key);
+    if (existing == scanned_uris_.end()) return;
+    publish_diagnostics(existing->second, {}, std::nullopt);
+    scanned_uris_.erase(existing);
+  }
+
+  void update_workspace_file(const FolderState& folder, const fs::path& path,
+                             std::set<std::string>& seen) {
+    if (is_excluded(folder, path) || is_open_path(path)) return;
+    const std::string key = path_key(path);
+    seen.insert(key);
+    const auto diagnostics = diagnostics_for_file(path, folder);
+    if (!diagnostics.empty()) {
+      const std::string uri = path_to_uri(path);
+      scanned_uris_[key] = uri;
+      publish_diagnostics(uri, diagnostics, std::nullopt);
+      return;
     }
-    load_folders();
-    for (auto& entry : documents_) analyze_document(entry.second);
-    scan_workspace();
+    clear_scanned_uri(key);
+  }
+
+  void scan_folder(const FolderState& folder, std::set<std::string>& seen) {
+    for (const std::string& file : workspace_files(folder)) {
+      const fs::path path = normalize_path(fs::path(file));
+      update_workspace_file(folder, path, seen);
+    }
+  }
+
+  void clear_stale_scanned_uris(const std::set<std::string>& seen) {
+    std::vector<std::string> stale;
+    for (const auto& entry : scanned_uris_) {
+      if (!is_open_key(entry.first) && !seen.contains(entry.first))
+        stale.push_back(entry.first);
+    }
+    for (const std::string& key : stale) clear_scanned_uri(key);
   }
 
   void scan_workspace() {
@@ -915,56 +1099,9 @@ class Server {
       if (!folder.config.lsp.workspace_diagnostics ||
           !folder.config.lsp.diagnostics)
         continue;
-      std::vector<std::string> inputs;
-      if (folder.config.args.paths.empty()) {
-        inputs.push_back(folder.root.string());
-      } else {
-        for (const auto& relative : folder.config.args.paths)
-          inputs.push_back((folder.root / relative).string());
-      }
-      std::vector<std::string> files;
-      SourcingReport report;
-      collect_source_files(inputs, folder.config.args.languages,
-                           folder.config.args.excludes, files, false, &report,
-                           false);
-      for (const std::string& file : files) {
-        const fs::path path = normalize_path(fs::path(file));
-        if (is_excluded(folder, path)) continue;
-        if (is_open_path(path)) continue;
-        const std::string key = path_key(path);
-        seen.insert(key);
-        const auto diagnostics = diagnostics_for_file(path, folder);
-        if (!diagnostics.empty()) {
-          const std::string uri = path_to_uri(path);
-          scanned_uris_[key] = uri;
-          publish_diagnostics(uri, diagnostics, std::nullopt);
-        } else {
-          const auto existing = scanned_uris_.find(key);
-          if (existing != scanned_uris_.end()) {
-            publish_diagnostics(existing->second, {}, std::nullopt);
-            scanned_uris_.erase(existing);
-          }
-        }
-      }
+      scan_folder(folder, seen);
     }
-    std::vector<std::string> stale;
-    for (const auto& entry : scanned_uris_) {
-      bool open = false;
-      for (const auto& document : documents_) {
-        if (document.second.has_path &&
-            path_key(document.second.path) == entry.first) {
-          open = true;
-          break;
-        }
-      }
-      if (!open && !seen.contains(entry.first)) stale.push_back(entry.first);
-    }
-    for (const std::string& key : stale) {
-      const auto entry = scanned_uris_.find(key);
-      if (entry == scanned_uris_.end()) continue;
-      publish_diagnostics(entry->second, {}, std::nullopt);
-      scanned_uris_.erase(entry);
-    }
+    clear_stale_scanned_uris(seen);
   }
 
   void handle_notification(const std::string& method, const json& params) {
