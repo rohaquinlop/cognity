@@ -162,6 +162,7 @@ std::vector<GSGNode> JavaScriptGSGBuilder::build_functions(TSNode root,
   scanner_ = &scanner;
   collect_children(root, src, "", funcs);
   scanner_ = nullptr;
+  ignore_hits_ = scanner.hits();
   return funcs;
 }
 

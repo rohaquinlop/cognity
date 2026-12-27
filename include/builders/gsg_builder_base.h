@@ -14,7 +14,8 @@ class IgnoreScanner {
  public:
   IgnoreScanner(TSNode root, const std::string& source);
 
-  [[nodiscard]] bool is_ignored(TSNode def, unsigned start_row_override) const;
+  [[nodiscard]] bool is_ignored(TSNode def, unsigned start_row_override);
+  [[nodiscard]] const std::vector<IgnoreHit>& hits() const { return hits_; }
 
  private:
   struct MarkerComment {
@@ -22,6 +23,7 @@ class IgnoreScanner {
     uint32_t end_byte{0};
     unsigned end_row{0};
     unsigned marker_row{0};
+    std::string text;
   };
 
   [[nodiscard]] bool standalone_before(const MarkerComment& comment,
@@ -29,6 +31,7 @@ class IgnoreScanner {
 
   const std::string* source_;
   std::vector<MarkerComment> comments_;
+  std::vector<IgnoreHit> hits_;
 };
 
 struct ExprSpec {

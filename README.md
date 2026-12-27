@@ -62,10 +62,26 @@ cognity --help
 
 Output formats are `csv`, `json`, `gitlab`, and `sarif`. `--output -` writes
 one selected format to stdout. Without `--output`, output formats write
-`complexipy-results.<ext>` in the working directory. `--plain` prints
+`complexipy-results.<ext>` in the working directory. Report paths are relative
+to the invocation directory when files are inside it. `--plain` prints
 `path:line function complexity` lines. `--failed` filters to functions over the
 threshold. `--top N` shows the N highest-complexity functions. `--color`
 accepts `auto`, `yes`, or `no`.
+
+JSON, GitLab, and SARIF keep file and stored function order. CSV sorts by
+complexity for `asc`/`desc` with stable ties, or by path and file name for
+`file_name` while preserving function order. Console and plain output sort
+within each file and keep file order. `--top` uses descending complexity with
+stable tie order.
+
+Legacy `-json`/`-csv` aliases write JSON/CSV to stdout like
+`--output-format json --output -` and `--output-format csv --output -`.
+Report paths, SARIF URIs, and fingerprints use the same normalized paths as
+machine reports. Console output escapes control and bidirectional characters.
+
+Exit codes match Complexipy 9.0.0: `0` success, `1` threshold failure or run
+error, and `2` CLI usage or parse error. `scripts/check.sh` keeps its own exit
+code convention.
 
 Inline ignore markers follow #41: `cognity: ignore` is canonical, and
 `complexipy: ignore` and `noqa: complexipy` are compatibility aliases.
@@ -119,7 +135,8 @@ check-script = false # include module scope and <module> row
 
 `cognity.toml` accepts the same keys and also snake_case names such as
 `max_complexity`. Keys owned by #52 and #53 (`select`, `ignore`,
-`snapshot-create`, `snapshot-ignore`, `cache-dir`, and `[diff]`) are validated
+`snapshot-create`, `snapshot-ignore`, `cache-dir`, `[diff]`, and related
+workflow keys) are validated and produce a warning because they are ignored
 until those features land. Their CLI flags are parsed and rejected with a
 clear error until #52/#53 implement their behavior.
 
@@ -132,7 +149,7 @@ clear error until #52/#53 implement their behavior.
 
 Unsupported files are skipped. If filters match nothing, Cognity reports: `No matching source files found`.
 
-Note on quiet mode: with `-q/--quiet`, Cognity prints nothing and returns only an exit code (0 if no function exceeds `-mx`, 2 if any do, 1 on error).
+Note on quiet mode: with `-q/--quiet`, Cognity prints nothing and returns only an exit code (0 if no function exceeds `-mx`, 1 if any do or a run error occurs, 2 on a CLI parse error). `--report-ignored` with JSON output still writes `complexipy-ignored.json` and prints the saved-path notice.
 
 ## Build
 

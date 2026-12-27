@@ -48,6 +48,78 @@ struct Painter {
 
 namespace report {
 
+[[nodiscard]] inline std::string escape_controls(const std::string& text) {
+  std::string out;
+  out.reserve(text.size() + 8);
+  auto needs_escape = [](std::uint32_t cp) {
+    if (cp == 0x09) return false;
+    if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) return true;
+    return cp == 0x061c || cp == 0x200e || cp == 0x200f ||
+           (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
+  };
+  auto append_escape = [&out](std::uint32_t cp) {
+    static constexpr std::string_view kHex = "0123456789abcdef";
+    out += "\\u{";
+    std::array<char, 8> digits{};
+    size_t count = 0;
+    do {
+      digits[count++] = kHex[cp & 0xfu];
+      cp >>= 4u;
+    } while (cp != 0);
+    while (count > 0) out.push_back(digits[--count]);
+    out.push_back('}');
+  };
+  size_t i = 0;
+  const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+  while (i < text.size()) {
+    const size_t start = i;
+    const std::uint32_t first = bytes[i];
+    std::uint32_t cp = first;
+    size_t length = 1;
+    if (first >= 0x80u) {
+      if ((first & 0xe0u) == 0xc0u) {
+        length = 2;
+        cp = first & 0x1fu;
+      } else if ((first & 0xf0u) == 0xe0u) {
+        length = 3;
+        cp = first & 0x0fu;
+      } else if ((first & 0xf8u) == 0xf0u) {
+        length = 4;
+        cp = first & 0x07u;
+      } else {
+        out.push_back(static_cast<char>(first));
+        ++i;
+        continue;
+      }
+      if (i + length > text.size()) {
+        out.push_back(static_cast<char>(first));
+        ++i;
+        continue;
+      }
+      bool valid = true;
+      for (size_t k = 1; k < length; ++k) {
+        const std::uint32_t next = bytes[i + k];
+        if ((next & 0xc0u) != 0x80u) {
+          valid = false;
+          break;
+        }
+        cp = (cp << 6u) | (next & 0x3fu);
+      }
+      if (!valid) {
+        out.push_back(static_cast<char>(first));
+        ++i;
+        continue;
+      }
+    }
+    i += length;
+    if (needs_escape(cp))
+      append_escape(cp);
+    else
+      out.append(text, start, length);
+  }
+  return out;
+}
+
 struct Row {
   std::string file;
   FunctionComplexity fn;
@@ -480,7 +552,12 @@ struct ResolvedOutput {
 
 [[nodiscard]] inline bool is_directory_output_hint(const std::string& output) {
   if (output.empty()) return false;
-  return output.back() == '/' || output.back() == '\\';
+  if (output.back() == '/') return true;
+#ifdef _WIN32
+  return output.back() == '\\';
+#else
+  return false;
+#endif
 }
 
 inline bool resolve_output_paths(const std::vector<OutputFormat>& formats,
@@ -570,7 +647,7 @@ inline bool resolve_output_paths(const std::vector<OutputFormat>& formats,
   return true;
 }
 
-void sort_functions(std::vector<FunctionComplexity>& functions, SortType sort);
+void sort_functions_stored(std::vector<FunctionComplexity>& functions);
 
 void print_json(std::vector<Row> rows, SortType sort,
                 int max_complexity_allowed, bool ignore_complexity,

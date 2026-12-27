@@ -9,6 +9,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "../include/cli_arguments.h"
 #include "../include/cli_helpers.h"
 #include "../include/cognitive_complexity.h"
@@ -82,6 +87,21 @@ bool has_format(const std::vector<OutputFormat>& formats, OutputFormat format) {
   return std::ranges::find(formats, format) != formats.end();
 }
 
+std::string normalize_report_path(const std::string& path) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const fs::path invocation = fs::canonical(fs::current_path(ec), ec);
+  if (ec) return path;
+  ec.clear();
+  const fs::path absolute = fs::canonical(fs::path(path), ec);
+  if (ec) return path;
+  const fs::path relative = absolute.lexically_relative(invocation);
+  if (relative.empty() || relative.is_absolute()) return path;
+  const auto first = relative.begin();
+  if (first != relative.end() && *first == "..") return path;
+  return relative.generic_string();
+}
+
 void print_ignored_report(const std::vector<IgnoredRow>& ignored,
                           const SourcingReport& sourcing_report, bool no_ignore,
                           bool print_summary) {
@@ -90,7 +110,8 @@ void print_ignored_report(const std::vector<IgnoredRow>& ignored,
       std::cout << "No ignore comments found.\n";
     } else {
       for (const auto& row : ignored)
-        std::cout << row.path << ':' << row.line << "  " << row.comment << '\n';
+        std::cout << report::escape_controls(row.path) << ':' << row.line
+                  << "  " << report::escape_controls(row.comment) << '\n';
       std::cout << "Found " << ignored.size() << " suppressed location(s).\n";
       if (no_ignore) std::cout << "(all markers ignored due to --no-ignore)\n";
     }
@@ -109,7 +130,8 @@ void print_ignored_report(const std::vector<IgnoredRow>& ignored,
   std::cout << skipped.size()
             << " Python file(s) were skipped by .gitignore, .ignore, or "
                "hidden-path rules:\n";
-  for (const auto& path : skipped) std::cout << "  " << path << '\n';
+  for (const auto& path : skipped)
+    std::cout << "  " << report::escape_controls(path) << '\n';
 }
 
 bool write_ignored_json(const std::vector<IgnoredRow>& ignored,
@@ -148,13 +170,16 @@ bool write_ignored_json(const std::vector<IgnoredRow>& ignored,
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
   std::vector<std::string> args = args_to_string(argv, argc);
   CLI_PARSE_RESULT parsed;
   try {
     parsed = parse_arguments_relaxed(args);
   } catch (const std::invalid_argument& e) {
     cli_helpers::print_error(e.what());
-    return 1;
+    return 2;
   }
 
   if (parsed.has_help && parsed.args.show_help) {
@@ -214,8 +239,6 @@ int main(int argc, char** argv) {
   }
 
   const bool has_new_formats = !cli_args.output_formats.empty();
-  const bool to_stdout = has_new_formats && cli_args.output == "-" &&
-                         cli_args.output_formats.size() == 1;
   if (has_new_formats && cli_args.output == "-" &&
       cli_args.output_formats.size() != 1) {
     cli_helpers::print_error(
@@ -223,18 +246,39 @@ int main(int argc, char** argv) {
       "--output-format.");
     return 1;
   }
+  const bool legacy_json = !has_new_formats && cli_args.output_json;
+  const bool legacy_csv =
+    !has_new_formats && !cli_args.output_json && cli_args.output_csv;
+  std::vector<OutputFormat> effective_formats = cli_args.output_formats;
+  if (legacy_json)
+    effective_formats = {OutputFormat::Json};
+  else if (legacy_csv)
+    effective_formats = {OutputFormat::Csv};
+  const bool legacy_stdout = legacy_json || legacy_csv;
+  const bool to_stdout = (has_new_formats && cli_args.output == "-" &&
+                          cli_args.output_formats.size() == 1) ||
+                         legacy_stdout;
   const bool suppress_console = cli_args.quiet || to_stdout;
   const bool collect_ignores = cli_args.report_ignored || !suppress_console;
 
   SourcingReport sourcing_report;
   std::vector<std::string> files;
   collect_source_files(cli_args.paths, cli_args.languages, cli_args.excludes,
-                       files, cli_args.force_exclude,
-                       cli_args.report_ignored ? &sourcing_report : nullptr);
+                       files, cli_args.force_exclude, &sourcing_report);
+  bool had_failure = false;
+  for (const auto& missing : sourcing_report.missing_inputs) {
+    cli_helpers::print_error(
+      "Failed to process " + report::escape_controls(missing) +
+      " - Please check file/folder exists or check syntax");
+    had_failure = true;
+  }
   const bool only_ignored_files = files.empty() && cli_args.report_ignored &&
                                   !sourcing_report.ignored_files.empty();
-  if (files.empty() && !cli_args.force_exclude && !only_ignored_files) {
-    cli_helpers::print_error("No matching source files found");
+  const bool excluded_empty = files.empty() && cli_args.force_exclude &&
+                              sourcing_report.excluded_explicit_file;
+  if (files.empty() && !excluded_empty && !only_ignored_files) {
+    if (sourcing_report.missing_inputs.empty())
+      cli_helpers::print_error("No matching source files found");
     return 1;
   }
 
@@ -248,9 +292,12 @@ int main(int argc, char** argv) {
     if (parsed.has_dry_run && cli_args.dry_run)
       requested.emplace_back("--dry-run");
     if (!requested.empty()) {
-      const bool touches_python = std::ranges::any_of(files, [](const auto& f) {
-        return language_from_path(f) == Language::Python;
-      });
+      const bool touches_python =
+        std::ranges::any_of(files,
+                            [](const auto& f) {
+                              return language_from_path(f) == Language::Python;
+                            }) ||
+        sourcing_report.excluded_explicit_python;
       if (touches_python) {
         cli_helpers::print_error(requested.front() +
                                  " is not implemented yet (tracked in #52)");
@@ -259,13 +306,14 @@ int main(int argc, char** argv) {
     }
   }
 
+  for (auto& path : files) path = normalize_report_path(path);
+
   TSParser* parser = ts_parser_new();
   std::string source_code;
 
   std::vector<report::Row> all_rows;
   std::vector<IgnoredRow> ignored_rows;
   std::vector<RemovableRow> removable_rows;
-  bool had_failure = false;
   const unsigned int max_allowed =
     static_cast<unsigned int>(std::max(0, cli_args.max_complexity_allowed));
 
@@ -303,7 +351,7 @@ int main(int argc, char** argv) {
                                               .complexity = rem.complexity});
     }
     auto& functions_complexity = analysis.functions;
-    report::sort_functions(functions_complexity, cli_args.sort);
+    report::sort_functions_stored(functions_complexity);
     for (const auto& fn : functions_complexity) {
       unsigned int line_end = fn.end_row + 1;
       if (fn.name == "<module>") line_end = count_source_lines(source_code);
@@ -324,41 +372,17 @@ int main(int argc, char** argv) {
 
   bool any_exceeds = report::any_exceeds(
     all_rows, cli_args.max_complexity_allowed, cli_args.ignore_complexity);
-  const int exit_code = had_failure ? 1 : (any_exceeds ? 2 : 0);
+  const int exit_code = had_failure ? 1 : (any_exceeds ? 1 : 0);
 
-  if (!has_new_formats) {
-    if (cli_args.quiet) {
-      ts_parser_delete(parser);
-      return exit_code;
-    }
-    if (cli_args.output_json) {
-      std::cout << report::render_json(
-        all_rows, cli_args.sort, cli_args.max_complexity_allowed,
-        cli_args.ignore_complexity, cli_args.detail, cli_args.failed);
-      ts_parser_delete(parser);
-      return exit_code;
-    }
-    if (cli_args.output_csv) {
-      std::cout << report::render_csv(
-        all_rows, cli_args.sort, cli_args.max_complexity_allowed,
-        cli_args.ignore_complexity, cli_args.detail, cli_args.failed);
-      ts_parser_delete(parser);
-      return exit_code;
-    }
-    report::print_table(all_rows, cli_args.sort, cli_args.max_function_width,
-                        cli_args.max_complexity_allowed,
-                        cli_args.ignore_complexity, cli_args.quiet,
-                        cli_args.detail, cli_args.failed, cli_args.plain,
-                        cli_args.top, cli_args.color);
-  } else if (to_stdout) {
+  if (to_stdout) {
     const std::string content =
-      render_format(cli_args.output_formats[0], all_rows, cli_args);
+      render_format(effective_formats[0], all_rows, cli_args);
     std::cout << content;
-  } else {
+  } else if (has_new_formats) {
     std::vector<report::ResolvedOutput> resolved;
     std::string error;
-    if (!report::resolve_output_paths(cli_args.output_formats, cli_args.output,
-                                      ".", resolved, error)) {
+    if (!report::resolve_output_paths(effective_formats, cli_args.output, ".",
+                                      resolved, error)) {
       cli_helpers::print_error(error);
       ts_parser_delete(parser);
       return 1;
@@ -371,7 +395,8 @@ int main(int argc, char** argv) {
         ts_parser_delete(parser);
         return 1;
       }
-      std::cout << "Results saved at " << output.path << '\n';
+      std::cout << "Results saved at " << report::escape_controls(output.path)
+                << '\n';
     }
     if (!suppress_console) {
       report::print_table(all_rows, cli_args.sort, cli_args.max_function_width,
@@ -380,13 +405,18 @@ int main(int argc, char** argv) {
                           cli_args.detail, cli_args.failed, cli_args.plain,
                           cli_args.top, cli_args.color);
     }
+  } else if (!suppress_console) {
+    report::print_table(all_rows, cli_args.sort, cli_args.max_function_width,
+                        cli_args.max_complexity_allowed,
+                        cli_args.ignore_complexity, cli_args.quiet,
+                        cli_args.detail, cli_args.failed, cli_args.plain,
+                        cli_args.top, cli_args.color);
   }
 
   if (cli_args.report_ignored) {
     print_ignored_report(ignored_rows, sourcing_report, cli_args.no_ignore,
                          !suppress_console);
-    if (has_new_formats &&
-        has_format(cli_args.output_formats, OutputFormat::Json)) {
+    if (has_format(effective_formats, OutputFormat::Json)) {
       std::string saved_path;
       std::string error;
       if (!write_ignored_json(ignored_rows, cli_args, ".", saved_path, error)) {
@@ -394,11 +424,12 @@ int main(int argc, char** argv) {
         ts_parser_delete(parser);
         return 1;
       }
-      if (!saved_path.empty() && !cli_args.quiet) {
+      if (!saved_path.empty()) {
+        const std::string message = "Ignored locations saved at " + saved_path;
         if (to_stdout)
-          std::cerr << "Ignored locations saved at " << saved_path << '\n';
+          std::cerr << report::escape_controls(message) << '\n';
         else
-          std::cout << "Ignored locations saved at " << saved_path << '\n';
+          std::cout << report::escape_controls(message) << '\n';
       }
     }
   }
@@ -408,9 +439,10 @@ int main(int argc, char** argv) {
                  "(complexity is within the allowed limit) and can be "
                  "removed:\n";
     for (const auto& row : removable_rows) {
-      std::cout << row.path << ':' << row.line << "  function=" << row.function
-                << " complexity=" << row.complexity << "  " << row.comment
-                << '\n';
+      std::cout << report::escape_controls(row.path) << ':' << row.line
+                << "  function=" << report::escape_controls(row.function)
+                << " complexity=" << row.complexity << "  "
+                << report::escape_controls(row.comment) << '\n';
     }
   }
 

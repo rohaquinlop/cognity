@@ -30,57 +30,6 @@ bool ascii_ieq(std::string_view text, size_t pos, std::string_view word) {
   return true;
 }
 
-size_t skip_hspace(std::string_view text, size_t pos) {
-  while (pos < text.size() &&
-         (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r'))
-    ++pos;
-  return pos;
-}
-
-bool match_word(std::string_view text, size_t& pos, std::string_view word) {
-  if (!ascii_ieq(text, pos, word)) return false;
-  const size_t end = pos + word.size();
-  if (end < text.size() && marker_ident(text[end])) return false;
-  if (pos > 0 && marker_ident(text[pos - 1])) return false;
-  pos = end;
-  return true;
-}
-
-bool valid_rule_list(std::string_view inside) {
-  if (inside.empty()) return true;
-  size_t start = 0;
-  while (start <= inside.size()) {
-    size_t comma = inside.find(',', start);
-    std::string_view tok = inside.substr(start, comma == std::string_view::npos
-                                                  ? std::string_view::npos
-                                                  : comma - start);
-    while (!tok.empty() && (tok.front() == ' ' || tok.front() == '\t'))
-      tok.remove_prefix(1);
-    while (!tok.empty() && (tok.back() == ' ' || tok.back() == '\t'))
-      tok.remove_suffix(1);
-    if (tok.empty()) return false;
-    if (!((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z')))
-      return false;
-    if (tok.size() < 2) return false;
-    for (size_t i = 1; i < tok.size(); ++i)
-      if (tok[i] < '0' || tok[i] > '9') return false;
-    if (comma == std::string_view::npos) break;
-    start = comma + 1;
-  }
-  return true;
-}
-
-bool is_rule_list(std::string_view text, size_t& pos) {
-  const size_t j = skip_hspace(text, pos);
-  if (j >= text.size() || text[j] != '[') return false;
-  const size_t close = text.find(']', j + 1);
-  if (close == std::string_view::npos) return false;
-  const bool valid = valid_rule_list(text.substr(j + 1, close - j - 1));
-  if (!valid) return false;
-  pos = close + 1;
-  return true;
-}
-
 bool has_marker_keyword(std::string_view source) {
   for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
     for (size_t i = 0; i + word.size() <= source.size(); ++i)
@@ -115,57 +64,6 @@ void collect_comments(TSNode root, std::vector<CommentNode>& out) {
   std::ranges::sort(out, {}, &CommentNode::start_byte);
 }
 
-struct MarkerInfo {
-  size_t comment_index{0};
-  unsigned int row{0};
-  std::string text;
-  bool own_line{false};
-  unsigned int comment_end_row{0};
-};
-
-std::optional<unsigned int> marker_row_in_text(
-  std::string_view text, unsigned int start_row,
-  std::string_view& matched_first) {
-  for (size_t i = 0; i < text.size(); ++i) {
-    if (i > 0 && marker_ident(text[i - 1])) continue;
-    for (const std::string_view first : {"noqa", "cognity", "complexipy"}) {
-      size_t pos = i;
-      if (!match_word(text, pos, first)) continue;
-      pos = skip_hspace(text, pos);
-      if (pos >= text.size() || text[pos] != ':') continue;
-      ++pos;
-      pos = skip_hspace(text, pos);
-      const std::string_view second = first == "noqa"
-                                        ? std::string_view("complexipy")
-                                        : std::string_view("ignore");
-      if (!match_word(text, pos, second)) continue;
-      size_t rule_pos = pos;
-      if (is_rule_list(text, rule_pos)) continue;
-      unsigned int row = start_row;
-      for (size_t k = 0; k < i; ++k)
-        if (text[k] == '\n') ++row;
-      matched_first = first;
-      return row;
-    }
-  }
-  return std::nullopt;
-}
-
-std::string normalized_marker_text(std::string_view raw,
-                                   std::string_view first) {
-  std::string marker;
-  if (first == "noqa")
-    marker = "noqa: complexipy";
-  else if (first == "cognity")
-    marker = "cognity: ignore";
-  else
-    marker = "complexipy: ignore";
-  if (raw.starts_with("//")) return "// " + marker;
-  if (raw.starts_with("/*")) return "/* " + marker + " */";
-  if (raw.starts_with('#')) return "# " + marker;
-  return marker;
-}
-
 std::vector<size_t> line_starts(const std::string& source) {
   std::vector<size_t> starts{0};
   for (size_t i = 0; i < source.size(); ++i) {
@@ -183,131 +81,6 @@ unsigned int row_for_byte(const std::vector<size_t>& starts, size_t byte) {
   auto it = std::ranges::upper_bound(starts, byte);
   if (it == starts.begin()) return 0;
   return static_cast<unsigned int>(it - starts.begin() - 1);
-}
-
-std::string_view line_at(const std::string& source,
-                         const std::vector<size_t>& starts, unsigned int row) {
-  if (row >= starts.size()) return {};
-  const size_t begin = starts[row];
-  const size_t end = row + 1 < starts.size() ? starts[row + 1] : source.size();
-  std::string_view line(source.data() + begin, end - begin);
-  while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-    line.remove_suffix(1);
-  return line;
-}
-
-std::string_view trimmed(std::string_view text) {
-  while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
-    text.remove_prefix(1);
-  return text;
-}
-
-bool whitespace_only(std::string_view text) {
-  for (char c : text)
-    if (c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '\f')
-      return false;
-  return true;
-}
-
-unsigned int definition_row(const std::string& source,
-                            const std::vector<size_t>& starts,
-                            unsigned int start_row) {
-  unsigned int row = start_row;
-  const auto count = static_cast<unsigned int>(starts.size());
-  while (row < count) {
-    std::string_view t = trimmed(line_at(source, starts, row));
-    if (t.empty()) {
-      ++row;
-      continue;
-    }
-    if (t.starts_with('@')) {
-      ++row;
-      continue;
-    }
-    return row;
-  }
-  return start_row;
-}
-
-unsigned int header_end_row(const std::string& source,
-                            const std::vector<size_t>& starts,
-                            unsigned int start_row, Language lang) {
-  const unsigned int def_row = definition_row(source, starts, start_row);
-  const auto count = static_cast<unsigned int>(starts.size());
-  if (def_row >= count) return start_row;
-  if (lang == Language::Python) {
-    int depth = 0;
-    char quote = 0;
-    bool triple = false;
-    bool escape = false;
-    unsigned int row = def_row;
-    const size_t begin = starts[def_row];
-    for (size_t i = begin; i < source.size(); ++i) {
-      const char c = source[i];
-      if (c == '\n' || c == '\r') {
-        ++row;
-        if (c == '\r' && i + 1 < source.size() && source[i + 1] == '\n') ++i;
-        if (quote == 0) escape = false;
-        if (row > def_row + 100) break;
-        continue;
-      }
-      if (quote != 0) {
-        if (escape) {
-          escape = false;
-          continue;
-        }
-        if (c == '\\') {
-          escape = true;
-          continue;
-        }
-        if (triple) {
-          if (c == quote && i + 2 < source.size() && source[i + 1] == quote &&
-              source[i + 2] == quote) {
-            i += 2;
-            quote = 0;
-            triple = false;
-          }
-        } else if (c == quote) {
-          quote = 0;
-        }
-        continue;
-      }
-      if (c == '#') {
-        while (i < source.size() && source[i] != '\n' && source[i] != '\r') ++i;
-        if (i < source.size()) {
-          if (source[i] == '\r' && i + 1 < source.size() &&
-              source[i + 1] == '\n')
-            ++i;
-          ++row;
-        }
-        continue;
-      }
-      if (c == '\'' || c == '"') {
-        quote = c;
-        triple =
-          i + 2 < source.size() && source[i + 1] == c && source[i + 2] == c;
-        if (triple) i += 2;
-        continue;
-      }
-      if (c == '(' || c == '[' || c == '{')
-        ++depth;
-      else if (c == ')' || c == ']' || c == '}')
-        depth = std::max(0, depth - 1);
-      else if (c == ':' && depth == 0) {
-        return row;
-      }
-    }
-    return std::min(def_row + 20, count > 0 ? count - 1 : 0);
-  }
-  const unsigned int limit = std::min(def_row + 100, count);
-  for (unsigned int row = def_row; row < limit; ++row) {
-    std::string_view line = line_at(source, starts, row);
-    if (line.find('{') != std::string_view::npos ||
-        line.find("=>") != std::string_view::npos ||
-        line.find(';') != std::string_view::npos)
-      return row;
-  }
-  return std::min(def_row + 20, count > 0 ? count - 1 : 0);
 }
 
 std::string sanitize_marker_comments(const std::string& source,
@@ -334,6 +107,8 @@ struct FunctionSpan {
   unsigned int start_row{0};
   unsigned int end_row{0};
   unsigned int complexity{0};
+  uint32_t start_byte{0};
+  uint32_t end_byte{0};
 };
 
 }  // namespace
@@ -409,6 +184,7 @@ namespace {
 struct ScoredFile {
   std::vector<FunctionComplexity> functions;
   std::vector<FunctionSpan> spans;
+  std::vector<IgnoreHit> ignore_hits;
   unsigned int module_complexity{0};
   unsigned int complexity{0};
 };
@@ -419,6 +195,7 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   ScoredFile scored;
   auto builder = info->make_builder();
   auto func_nodes = builder->build_functions(root_node, source);
+  scored.ignore_hits = builder->ignore_hits();
   GSGNode module_node;
   if (include_module)
     module_node = builder->build_module(root_node, source, check_script);
@@ -447,7 +224,9 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
       FunctionSpan{.name = fn.name,
                    .start_row = fn.loc.row,
                    .end_row = row_for_byte(starts, fn.loc.end_byte),
-                   .complexity = c});
+                   .complexity = c,
+                   .start_byte = fn.loc.start_byte,
+                   .end_byte = fn.loc.end_byte});
     scored.functions.push_back(
       FunctionComplexity{.name = fn.name,
                          .complexity = c,
@@ -507,87 +286,59 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
   std::vector<CommentNode> comments;
   if (inspect_comments) collect_comments(root_node, comments);
 
-  std::vector<MarkerInfo> markers;
-  if (!comments.empty()) {
-    const auto starts = line_starts(source);
-    for (size_t i = 0; i < comments.size(); ++i) {
-      const auto& comment = comments[i];
-      const size_t end = std::min<size_t>(comment.end_byte, source.size());
-      if (comment.start_byte >= end) continue;
-      const std::string_view raw(source.data() + comment.start_byte,
-                                 end - comment.start_byte);
-      std::string_view first;
-      auto row = marker_row_in_text(raw, comment.start_row, first);
-      if (!row.has_value()) continue;
-      bool own_line = comment.start_row == *row;
-      if (own_line) {
-        const size_t line_begin = starts[*row];
-        own_line =
-          comment.start_byte >= line_begin &&
-          whitespace_only(std::string_view(source.data() + line_begin,
-                                           comment.start_byte - line_begin));
-      }
-      markers.push_back(MarkerInfo{.comment_index = i,
-                                   .row = *row,
-                                   .text = normalized_marker_text(raw, first),
-                                   .own_line = own_line,
-                                   .comment_end_row = comment.end_row});
-    }
-  }
-
-  std::string builder_source = source;
-  if (no_ignore && !comments.empty())
-    builder_source = sanitize_marker_comments(source, comments);
+  const std::string sanitized_source =
+    comments.empty() ? source : sanitize_marker_comments(source, comments);
+  const std::string builder_source = no_ignore ? sanitized_source : source;
 
   ScoredFile scored =
     score_file_once(root_node, info, builder_source, check_script, true);
-  analysis.functions = std::move(scored.functions);
-  analysis.module_complexity = scored.module_complexity;
-  analysis.complexity = scored.complexity;
 
-  if (collect_ignores && !markers.empty()) {
-    ScoredFile all_scored = scored;
-    if (!no_ignore) {
-      const std::string sanitized = sanitize_marker_comments(source, comments);
-      all_scored = score_file_once(root_node, info, sanitized, false, false);
-    }
-    const auto starts = line_starts(source);
-    std::vector<bool> used_comment(markers.size(), false);
-    for (size_t m = 0; m < markers.size(); ++m) {
-      if (used_comment[m]) continue;
-      const auto& marker = markers[m];
-      const auto& comment = comments[marker.comment_index];
-      std::optional<size_t> attached_index;
-      unsigned int attached_def_row = 0;
-      for (size_t s = 0; s < all_scored.spans.size(); ++s) {
-        const auto& span = all_scored.spans[s];
-        const unsigned int def_row =
-          definition_row(source, starts, span.start_row);
-        const unsigned int header_end =
-          header_end_row(source, starts, span.start_row, lang);
-        const bool on_header =
-          marker.row >= span.start_row && marker.row <= header_end;
-        const bool above_start =
-          marker.own_line && comment.end_row + 1 == span.start_row;
-        if (!on_header && !above_start) continue;
-        attached_index = s;
-        attached_def_row = def_row;
-        break;
+  if (collect_ignores && !comments.empty()) {
+    std::vector<IgnoreHit> hits;
+    const std::vector<FunctionSpan>* spans = nullptr;
+    ScoredFile all_scored;
+    if (no_ignore) {
+      ScoredFile original =
+        score_file_once(root_node, info, source, false, false);
+      hits = std::move(original.ignore_hits);
+      spans = &scored.spans;
+    } else {
+      hits = scored.ignore_hits;
+      if (!hits.empty()) {
+        all_scored =
+          score_file_once(root_node, info, sanitized_source, false, false);
+        spans = &all_scored.spans;
       }
-      if (!attached_index.has_value()) continue;
-      used_comment[m] = true;
-      const auto& span = all_scored.spans[*attached_index];
-      analysis.ignored_locations.push_back(
-        IgnoredLocation{.line = attached_def_row + 1, .comment = marker.text});
-      if (span.complexity <= max_complexity_allowed) {
-        analysis.removable_ignores.push_back(
-          RemovableIgnore{.line = attached_def_row + 1,
-                          .comment = marker.text,
-                          .function = span.name,
-                          .complexity = span.complexity});
+    }
+    if (spans != nullptr) {
+      for (const auto& hit : hits) {
+        const FunctionSpan* match = nullptr;
+        for (const auto& span : *spans) {
+          if (hit.def_start_byte < span.start_byte ||
+              hit.def_start_byte > span.end_byte)
+            continue;
+          if (match == nullptr || (span.end_byte - span.start_byte) <
+                                    (match->end_byte - match->start_byte))
+            match = &span;
+        }
+        if (match == nullptr) continue;
+        const unsigned int line = hit.def_row + 1;
+        analysis.ignored_locations.push_back(
+          IgnoredLocation{.line = line, .comment = hit.comment});
+        if (match->complexity <= max_complexity_allowed) {
+          analysis.removable_ignores.push_back(
+            RemovableIgnore{.line = line,
+                            .comment = hit.comment,
+                            .function = match->name,
+                            .complexity = match->complexity});
+        }
       }
     }
   }
+
+  analysis.functions = std::move(scored.functions);
+  analysis.module_complexity = scored.module_complexity;
+  analysis.complexity = scored.complexity;
 
   ts_tree_delete(tree);
   return analysis;

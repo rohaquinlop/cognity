@@ -44,6 +44,7 @@ struct LoadedConfig {
   std::optional<std::string> cache_dir;
   std::optional<std::string> diff_branch;
   std::optional<bool> diff_staged;
+  std::vector<std::string> deferred_keys;
 };
 
 enum class ConfigFileKind : std::uint8_t {

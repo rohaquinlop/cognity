@@ -208,21 +208,63 @@ CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
       continue;
     }
 
-    // Short boolean clusters such as -qf match Complexipy's clap behavior.
-    if (token.size() > 2 && !token.starts_with("--") &&
-        token.find('=') == std::string::npos &&
-        !is_old_multichar_short(token) &&
-        std::all_of(token.begin() + 1, token.end(),
-                    [](char c) { return c == 'q' || c == 'i' || c == 'f'; })) {
-      for (size_t k = 1; k < token.size(); ++k) {
-        if (token[k] == 'q') apply_bool_flag("-q", true, res);
-        if (token[k] == 'i') apply_bool_flag("-i", true, res);
-        if (token[k] == 'f') apply_bool_flag("-f", true, res);
-      }
-      continue;
-    }
-
     SplitOption option = split_option(token);
+    if (token.size() >= 2 && token[0] == '-' && token[1] != '-') {
+      if (is_old_multichar_short(option.name)) {
+        // Legacy multi-character aliases take precedence over short clusters.
+      } else if (!option.attached.has_value() && token.size() > 3 &&
+                 (token.starts_with("-mx") || token.starts_with("-fw"))) {
+        option.name = token.substr(0, 3);
+        option.attached = token.substr(3);
+      } else if (option.name.size() > 2) {
+        bool value_option = false;
+        for (size_t k = 1; k < option.name.size(); ++k) {
+          const char c = option.name[k];
+          if (c == 'q') {
+            apply_bool_flag("-q", true, res);
+            continue;
+          }
+          if (c == 'i') {
+            apply_bool_flag("-i", true, res);
+            continue;
+          }
+          if (c == 'f') {
+            apply_bool_flag("-f", true, res);
+            continue;
+          }
+          if (c == 'h') {
+            res.args.show_help = true;
+            res.has_help = true;
+            continue;
+          }
+          if (c == 'V') {
+            res.args.show_version = true;
+            res.has_version = true;
+            continue;
+          }
+          if (c == 'e' || c == 'x' || c == 'l' || c == 'C' || c == 's' ||
+              c == 't' || c == 'd') {
+            std::optional<std::string> value;
+            if (k + 1 < option.name.size())
+              value = option.name.substr(k + 1);
+            else if (option.attached.has_value())
+              value = option.attached;
+            option.name = std::string("-") + c;
+            option.attached = std::move(value);
+            value_option = true;
+            break;
+          }
+          throw std::invalid_argument("Invalid argument: '" + token +
+                                      "' on call, use the valid arguments");
+        }
+        if (!value_option) {
+          if (option.attached.has_value())
+            throw std::invalid_argument("Invalid argument: '" + token +
+                                        "' on call, use the valid arguments");
+          continue;
+        }
+      }
+    }
     const std::string& name = option.name;
 
     if (is_bool_flag_name(name)) {
@@ -410,7 +452,7 @@ CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
   if (res.has_config && res.has_isolated)
     throw std::invalid_argument(
       "The argument '--isolated' cannot be used with '--config'");
-  if (res.args.plain && res.args.quiet)
+  if (res.has_plain && res.has_quiet)
     throw std::invalid_argument(
       "The argument '--plain' cannot be used with '--quiet'");
 

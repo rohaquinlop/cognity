@@ -122,6 +122,7 @@ std::vector<GSGNode> PythonGSGBuilder::build_functions(TSNode root,
   std::vector<GSGNode> funcs;
   IgnoreScanner scanner(root, source);
   collect_functions(root, source, "", funcs, scanner);
+  ignore_hits_ = scanner.hits();
   return funcs;
 }
 
@@ -140,7 +141,7 @@ GSGNode PythonGSGBuilder::build_module(TSNode root, const string& source,
 void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
                                          const string& qual,
                                          std::vector<GSGNode>& out,
-                                         const IgnoreScanner& scanner,
+                                         IgnoreScanner& scanner,
                                          TSNode decorated) {
   static const std::vector<string_view> suites = {
     "module",          "block",         "if_statement",   "for_statement",

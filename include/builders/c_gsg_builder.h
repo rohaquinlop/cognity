@@ -15,6 +15,9 @@ class CLikeGSGBuilder : public StmtBuilderBase {
 
   std::vector<RecursiveDef> recursive_defs(TSNode root,
                                            const std::string& src) override;
+  [[nodiscard]] std::vector<IgnoreHit> ignore_hits() const override {
+    return ignore_hits_;
+  }
 
  protected:
   bool collect_function_like(TSNode n, const std::string& src,
@@ -23,7 +26,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
                              std::vector<GSGNode>& out) override;
 
  private:
-  const IgnoreScanner* scanner_{nullptr};
+  IgnoreScanner* scanner_{nullptr};
   bool cpp_;
 
   static std::string function_name_from_declarator(TSNode decl,
@@ -38,7 +41,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
   void collect_preproc_functions(TSNode n, const std::string& src,
                                  const std::string& qual,
                                  std::vector<GSGNode>& out);
-  [[nodiscard]] bool has_scored_function(TSNode n) const;
+  [[nodiscard]] bool has_scored_function(TSNode n);
   std::vector<GSGNode> build_functions_with_ignored(TSNode root,
                                                     const std::string& src,
                                                     bool include_ignored);
@@ -70,6 +73,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
                             bool score_condition = true,
                             bool suppress_chain = false);
   TSNode module_guard_{};
+  std::vector<IgnoreHit> ignore_hits_;
 };
 
 #endif

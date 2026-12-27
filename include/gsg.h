@@ -62,6 +62,13 @@ struct RecursiveDef {
   SourceLoc call{};
 };
 
+struct IgnoreHit {
+  uint32_t def_start_byte{0};
+  unsigned int def_row{0};
+  unsigned int marker_row{0};
+  std::string comment;
+};
+
 struct GSGNode {
   GSGNodeKind kind{GSGNodeKind::Unknown};
   std::string name{};         // for functions/classes/cases
@@ -81,6 +88,9 @@ struct IBuilder {
                                bool check_script) = 0;
   virtual std::vector<RecursiveDef> recursive_defs(TSNode /*root*/,
                                                    const std::string& /*src*/) {
+    return {};
+  }
+  [[nodiscard]] virtual std::vector<IgnoreHit> ignore_hits() const {
     return {};
   }
 };

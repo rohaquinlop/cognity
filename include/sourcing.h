@@ -22,6 +22,9 @@
 
 struct SourcingReport {
   std::vector<std::string> ignored_files;
+  std::vector<std::string> missing_inputs;
+  bool excluded_explicit_file{false};
+  bool excluded_explicit_python{false};
 };
 
 void collect_source_files(const std::vector<std::string>& inputs,
@@ -302,8 +305,19 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
 
   for (const auto& input : inputs) {
     Path path(input);
+    std::error_code exists_ec;
+    if (!std::filesystem::exists(path, exists_ec)) {
+      if (report != nullptr) report->missing_inputs.push_back(input);
+      continue;
+    }
     std::error_code ec;
     if (std::filesystem::is_directory(path, ec)) {
+      std::error_code iter_ec;
+      std::filesystem::directory_iterator probe(path, iter_ec);
+      if (iter_ec) {
+        if (report != nullptr) report->missing_inputs.push_back(input);
+        continue;
+      }
       Path root_abs = canonical_path(path);
       std::vector<ignore::RulesFile> stack;
       for (const auto& dir : ancestor_dirs(root_abs))
@@ -327,11 +341,20 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
       if (force_exclude) {
         std::error_code root_ec;
         Path root_abs = canonical_path(std::filesystem::current_path(root_ec));
-        if (!root_ec && exclude_matcher.matches(canonical_path(path), root_abs))
+        if (!root_ec &&
+            exclude_matcher.matches(canonical_path(path), root_abs)) {
+          if (report != nullptr) {
+            report->excluded_explicit_file = true;
+            if (lang == Language::Python)
+              report->excluded_explicit_python = true;
+          }
           continue;
+        }
       }
       std::string key = canonical_key(path);
       if (seen.insert(key).second) out.push_back(fpath);
+    } else if (report != nullptr) {
+      report->missing_inputs.push_back(input);
     }
   }
 }

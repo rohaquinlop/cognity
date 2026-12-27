@@ -138,6 +138,11 @@ static bool test_output() {
     std::cerr << "CSV quoting mismatch\n";
     ok = false;
   }
+  if (report::escape_controls("a\x1b\nb\t\xE2\x80\xAE") !=
+      "a\\u{1b}\\u{a}b\t\\u{202e}") {
+    std::cerr << "Control escaping mismatch\n";
+    ok = false;
+  }
 
   const FunctionComplexity fn{
     .name = "f\"x",
@@ -2563,9 +2568,16 @@ static bool run_config_tests() {
     check(result.config.args.sort == DESC, "sort desc should load");
     check(result.config.args.check_script, "check-script should load");
     check(result.config.args.output_json, "output-format json should map");
-    check(result.warnings.size() == 1 &&
-            text_has(result.warnings[0], "cognity.toml"),
+    bool saw_shadow = false;
+    bool saw_deferred = false;
+    for (const auto& warning : result.warnings) {
+      if (text_has(warning, "cognity.toml")) saw_shadow = true;
+      if (text_has(warning, "#52") || text_has(warning, "#53"))
+        saw_deferred = true;
+    }
+    check(saw_shadow,
           "cognity.toml should be reported as shadowed by pyproject.toml");
+    check(saw_deferred, "deferred #52/#53 config keys should produce warnings");
 
     write_config_file(dir.path / "pyproject.toml",
                       "[project]\nkind = \"library\"\n"
@@ -3047,17 +3059,15 @@ static bool run_cli_tests() {
   {
     auto parsed = parse_test_args(
       {"src", "--quiet=false", "--ignore-complexity=false", "--failed=true",
-       "--staged=false", "--plain=false", "--no-ignore=false",
-       "--report-ignored=false", "--force-exclude=false", "--isolated=false",
-       "--check-script=false", "--snapshot-create=false",
-       "--snapshot-ignore=false", "--suggest-refactors=false", "--fix=false",
-       "--dry-run=false"});
+       "--staged=false", "--no-ignore=false", "--report-ignored=false",
+       "--force-exclude=false", "--isolated=false", "--check-script=false",
+       "--snapshot-create=false", "--snapshot-ignore=false",
+       "--suggest-refactors=false", "--fix=false", "--dry-run=false"});
     check(parsed.has_quiet && !parsed.args.quiet, "quiet=false override");
     check(parsed.has_ignore_complexity && !parsed.args.ignore_complexity,
           "ignore-complexity=false override");
     check(parsed.has_failed && parsed.args.failed, "failed=true");
     check(parsed.has_staged && !parsed.args.staged, "staged=false");
-    check(parsed.has_plain && !parsed.args.plain, "plain=false");
     check(parsed.has_no_ignore && !parsed.args.no_ignore, "no-ignore=false");
     check(parsed.has_report_ignored && !parsed.args.report_ignored,
           "report-ignored=false");
@@ -3073,6 +3083,9 @@ static bool run_cli_tests() {
             parsed.has_fix && !parsed.args.fix && parsed.has_dry_run &&
             !parsed.args.dry_run,
           "refactor bool false");
+    auto plain_false = parse_test_args({"src", "--plain=false"});
+    check(plain_false.has_plain && !plain_false.args.plain,
+          "plain=false override");
   }
 
   {
@@ -3089,6 +3102,43 @@ static bool run_cli_tests() {
     check(parsed.args.excludes.size() == 3 && parsed.args.excludes[0] == "a" &&
             parsed.args.excludes[1] == "b" && parsed.args.excludes[2] == "c",
           "exclude aliases and comma lists");
+  }
+
+  {
+    auto parsed = parse_test_args(
+      {"src", "-t5", "-Cno", "-sdesc", "-dmain", "-efoo,bar", "-lpy", "-qif"});
+    check(parsed.args.top == 5, "attached short top value");
+    check(parsed.args.color == ColorMode::No, "attached short color value");
+    check(parsed.args.sort == DESC, "attached short sort value");
+    check(parsed.has_diff && parsed.args.diff == "main",
+          "attached short diff value");
+    check(parsed.args.excludes.size() == 2 &&
+            parsed.args.excludes[0] == "foo" &&
+            parsed.args.excludes[1] == "bar",
+          "attached short exclude value");
+    check(parsed.args.languages.size() == 1 &&
+            parsed.args.languages[0] == Language::Python,
+          "attached short lang value");
+    check(
+      parsed.args.quiet && parsed.args.ignore_complexity && parsed.args.failed,
+      "short bool cluster");
+    parsed =
+      parse_test_args({"src", "-qt5", "-xold", "-mx7", "-fw20", "-json"});
+    check(parsed.args.quiet && parsed.args.top == 5,
+          "cluster bool before attached value");
+    check(parsed.args.excludes.size() == 1 && parsed.args.excludes[0] == "old",
+          "attached old exclude alias");
+    check(parsed.args.max_complexity_allowed == 7, "attached old max alias");
+    check(parsed.args.max_function_width == 20,
+          "attached old max fn width alias");
+    check(parsed.args.output_json, "legacy json alias");
+    parsed = parse_test_args({"src", "-mx", "5", "-fw=20", "-csv=false"});
+    check(parsed.args.max_complexity_allowed == 5 &&
+            parsed.args.max_function_width == 20 && parsed.has_output_csv &&
+            !parsed.args.output_csv,
+          "legacy aliases with equals and separate values");
+    parsed = parse_test_args({"src", "--quiet=false"});
+    check(parsed.has_quiet && !parsed.args.quiet, "quiet false presence flag");
   }
 
   {
@@ -3181,6 +3231,15 @@ static bool run_cli_tests() {
         "invalid bool should throw");
   check(expect_parse_throws({"src", "--plain", "--quiet"}, "plain quiet"),
         "plain and quiet conflict");
+  check(expect_parse_throws({"src", "--plain", "--quiet=false"},
+                            "plain quiet false"),
+        "plain and quiet=false conflict");
+  check(expect_parse_throws({"src", "--plain=false", "--quiet"},
+                            "plain false quiet"),
+        "plain=false and quiet conflict");
+  check(expect_parse_throws({"src", "--plain=false", "--quiet=false"},
+                            "plain false quiet false"),
+        "plain=false and quiet=false conflict");
   check(expect_parse_throws({"src", "--config", "a.toml", "--isolated"},
                             "config isolated"),
         "config and isolated conflict");
@@ -3256,15 +3315,21 @@ static bool run_cli_tests() {
   }
 
   {
-    auto analyze_opts = [](const std::string& code, bool no_ignore,
-                           bool collect, unsigned int max_allowed) {
-      const LanguageInfo* info = language_info(Language::Python);
+    auto analyze_lang = [](const std::string& code, Language lang,
+                           const char* path, bool no_ignore, bool collect,
+                           unsigned int max_allowed) {
+      const LanguageInfo* info = language_info(lang);
       TSParser* parser = ts_parser_new();
-      ts_parser_set_language(parser, info->grammar("a.py"));
-      auto result = analyze_file_complexity(
-        code, parser, Language::Python, false, no_ignore, collect, max_allowed);
+      ts_parser_set_language(parser, info->grammar(path));
+      auto result = analyze_file_complexity(code, parser, lang, false,
+                                            no_ignore, collect, max_allowed);
       ts_parser_delete(parser);
       return result;
+    };
+    auto analyze_opts = [&](const std::string& code, bool no_ignore,
+                            bool collect, unsigned int max_allowed) {
+      return analyze_lang(code, Language::Python, "a.py", no_ignore, collect,
+                          max_allowed);
     };
     const std::string code =
       "# cognity: ignore\n"
@@ -3314,6 +3379,57 @@ static bool run_cli_tests() {
             decorator_marker.ignored_locations.size() == 1 &&
             decorator_marker.ignored_locations[0].line == 3,
           "decorator marker should attach to the def line");
+    auto js_arrow = analyze_lang(
+      "// cognity: ignore\nconst f =\n  (x) => {\n    if (x) return 1;\n  };\n"
+      "const g = (x) => {\n  if (x) return 1;\n};\n",
+      Language::JavaScript, "a.js", false, true, 15);
+    check(js_arrow.functions.size() == 1 && js_arrow.functions[0].name == "g" &&
+            js_arrow.ignored_locations.size() == 1 &&
+            js_arrow.ignored_locations[0].line == 3 &&
+            js_arrow.ignored_locations[0].comment == "// cognity: ignore" &&
+            js_arrow.removable_ignores.size() == 1 &&
+            js_arrow.removable_ignores[0].function == "f" &&
+            js_arrow.removable_ignores[0].complexity == 1,
+          "js declaration arrow marker reporting");
+    auto ts_export = analyze_lang(
+      "// cognity: ignore\n@dec\nexport function f(x: number): number {\n"
+      "  if (x) return 1;\n  return 0;\n}\n"
+      "export function g(x: number): number {\n"
+      "  if (x) return 1;\n  return 0;\n}\n",
+      Language::TypeScript, "a.ts", false, true, 15);
+    check(ts_export.functions.size() == 1 &&
+            ts_export.functions[0].name == "g" &&
+            ts_export.ignored_locations.size() == 1 &&
+            ts_export.ignored_locations[0].line == 3 &&
+            ts_export.ignored_locations[0].comment == "// cognity: ignore" &&
+            ts_export.removable_ignores.size() == 1 &&
+            ts_export.removable_ignores[0].function == "f",
+          "ts export decorator marker reporting");
+    auto ts_decorator = analyze_lang(
+      "class C {\n  // cognity: ignore\n  @dec\n"
+      "  m(x: number): number {\n    if (x) return 1;\n    return 0;\n  }\n"
+      "  n(x: number): number {\n    if (x) return 1;\n    return 0;\n  }\n}\n",
+      Language::TypeScript, "a.ts", false, true, 15);
+    check(ts_decorator.functions.size() == 1 &&
+            ts_decorator.functions[0].name == "C::n" &&
+            ts_decorator.ignored_locations.size() == 1 &&
+            ts_decorator.ignored_locations[0].line == 4 &&
+            ts_decorator.removable_ignores.size() == 1 &&
+            ts_decorator.removable_ignores[0].function == "C::m",
+          "ts method decorator marker reporting");
+    auto cpp_template = analyze_lang(
+      "// cognity: ignore\ntemplate <typename T>\nT f(T x) {\n"
+      "  if (x) return x;\n  return x;\n}\n"
+      "int g(int x) {\n  if (x) return 1;\n  return 0;\n}\n",
+      Language::Cpp, "a.cpp", false, true, 15);
+    check(cpp_template.functions.size() == 1 &&
+            cpp_template.functions[0].name == "g" &&
+            cpp_template.ignored_locations.size() == 1 &&
+            cpp_template.ignored_locations[0].line == 3 &&
+            cpp_template.ignored_locations[0].comment == "// cognity: ignore" &&
+            cpp_template.removable_ignores.size() == 1 &&
+            cpp_template.removable_ignores[0].function == "f",
+          "cpp template marker reporting");
   }
 
   {
@@ -3411,7 +3527,8 @@ static bool run_cli_tests() {
     check(report::resolve_output_paths({OutputFormat::Json}, "", ".", resolved,
                                        error) &&
             resolved.size() == 1 &&
-            resolved[0].path == "./complexipy-results.json",
+            std::filesystem::path(resolved[0].path) ==
+              (std::filesystem::path(".") / "complexipy-results.json"),
           "default output path");
     (void)default_json;
   }
@@ -3442,6 +3559,21 @@ static bool run_cli_tests() {
     check(report.ignored_files.size() == 1 &&
             text_has(report.ignored_files[0], "h.py"),
           "report should list hidden skipped files");
+    files.clear();
+    SourcingReport missing_report;
+    sourcing::collect_source_files_impl({"missing.py"}, {}, {}, files, true,
+                                        &missing_report);
+    check(missing_report.missing_inputs.size() == 1 &&
+            missing_report.missing_inputs[0] == "missing.py",
+          "missing explicit input should be reported");
+    files.clear();
+    SourcingReport excluded_report;
+    sourcing::collect_source_files_impl({"migrations/m.py"}, {},
+                                        {"migrations/**"}, files, true,
+                                        &excluded_report);
+    check(excluded_report.excluded_explicit_file &&
+            excluded_report.excluded_explicit_python,
+          "explicit excluded Python file should be recorded");
     std::filesystem::current_path(original_cwd, cwd_ec);
   }
 

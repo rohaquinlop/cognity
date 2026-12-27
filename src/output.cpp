@@ -124,74 +124,53 @@ static std::string lower_ascii(std::string value) {
   return value;
 }
 
-static inline void sort_rows(std::vector<Row>& rows, SortType sort) {
-  auto rows_cmp_name = [](const Row& a, const Row& b) {
-    if (a.file != b.file) return a.file < b.file;
-    const std::string a_lower = lower_ascii(a.fn.name);
-    const std::string b_lower = lower_ascii(b.fn.name);
-    if (a_lower != b_lower) return a_lower < b_lower;
-    if (a.fn.name != b.fn.name) return a.fn.name < b.fn.name;
-    if (a.fn.row != b.fn.row) return a.fn.row < b.fn.row;
+static void sort_display_rows(std::vector<Row>& rows, SortType sort) {
+  auto by_complexity = [](const Row& a, const Row& b) {
     return a.fn.complexity < b.fn.complexity;
   };
-  auto rows_cmp_asc = [](const Row& a, const Row& b) {
-    if (a.fn.complexity != b.fn.complexity)
-      return a.fn.complexity < b.fn.complexity;
-    if (a.file != b.file) return a.file < b.file;
-    if (a.fn.name != b.fn.name) return a.fn.name < b.fn.name;
-    return a.fn.row < b.fn.row;
-  };
-  auto rows_cmp_desc = [](const Row& a, const Row& b) {
-    if (a.fn.complexity != b.fn.complexity)
-      return a.fn.complexity > b.fn.complexity;
-    if (a.file != b.file) return a.file < b.file;
-    if (a.fn.name != b.fn.name) return a.fn.name < b.fn.name;
-    return a.fn.row < b.fn.row;
-  };
-
   switch (sort) {
     case NAME:
-      std::sort(rows.begin(), rows.end(), rows_cmp_name);
+      std::ranges::stable_sort(rows, [](const Row& a, const Row& b) {
+        return lower_ascii(a.fn.name) < lower_ascii(b.fn.name);
+      });
       break;
     case ASC:
-      std::sort(rows.begin(), rows.end(), rows_cmp_asc);
+      std::ranges::stable_sort(rows, by_complexity);
       break;
     case DESC:
-      std::sort(rows.begin(), rows.end(), rows_cmp_desc);
+      std::ranges::stable_sort(rows, by_complexity);
+      std::ranges::reverse(rows);
       break;
   }
 }
 
-void sort_functions(std::vector<FunctionComplexity>& functions, SortType sort) {
-  auto cmp_name = [](const FunctionComplexity& a, const FunctionComplexity& b) {
-    const std::string a_lower = lower_ascii(a.name);
-    const std::string b_lower = lower_ascii(b.name);
-    if (a_lower != b_lower) return a_lower < b_lower;
-    if (a.name != b.name) return a.name < b.name;
-    if (a.row != b.row) return a.row < b.row;
-    return a.complexity < b.complexity;
-  };
-  auto cmp_asc = [](const FunctionComplexity& a, const FunctionComplexity& b) {
-    if (a.complexity != b.complexity) return a.complexity < b.complexity;
-    if (a.name != b.name) return a.name < b.name;
-    return a.row < b.row;
-  };
-  auto cmp_desc = [](const FunctionComplexity& a, const FunctionComplexity& b) {
-    if (a.complexity != b.complexity) return a.complexity > b.complexity;
-    if (a.name != b.name) return a.name < b.name;
-    return a.row < b.row;
+static void sort_csv_rows(std::vector<Row>& rows, SortType sort) {
+  auto by_complexity = [](const Row& a, const Row& b) {
+    return a.fn.complexity < b.fn.complexity;
   };
   switch (sort) {
     case NAME:
-      std::sort(functions.begin(), functions.end(), cmp_name);
+      std::ranges::stable_sort(rows, [](const Row& a, const Row& b) {
+        if (a.file != b.file) return a.file < b.file;
+        return file_name_for(a.file) < file_name_for(b.file);
+      });
       break;
     case ASC:
-      std::sort(functions.begin(), functions.end(), cmp_asc);
+      std::ranges::stable_sort(rows, by_complexity);
       break;
     case DESC:
-      std::sort(functions.begin(), functions.end(), cmp_desc);
+      std::ranges::stable_sort(rows, by_complexity);
+      std::ranges::reverse(rows);
       break;
   }
+}
+
+void sort_functions_stored(std::vector<FunctionComplexity>& functions) {
+  std::ranges::stable_sort(
+    functions, [](const FunctionComplexity& a, const FunctionComplexity& b) {
+      if (a.complexity != b.complexity) return a.complexity < b.complexity;
+      return a.name < b.name;
+    });
 }
 
 static void filter_rows(std::vector<Row>& rows, int max_complexity_allowed,
@@ -211,11 +190,10 @@ static void filter_rows(std::vector<Row>& rows, int max_complexity_allowed,
   }
 }
 
-std::string render_json(std::vector<Row> rows, SortType sort,
+std::string render_json(std::vector<Row> rows, SortType /*sort*/,
                         int max_complexity_allowed, bool ignore_complexity,
                         DetailType detail, bool failed) {
   filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
-  sort_rows(rows, sort);
   return serialize_json(rows);
 }
 
@@ -223,7 +201,7 @@ std::string render_csv(std::vector<Row> rows, SortType sort,
                        int max_complexity_allowed, bool ignore_complexity,
                        DetailType detail, bool failed) {
   filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
-  sort_rows(rows, sort);
+  sort_csv_rows(rows, sort);
   return serialize_csv(rows);
 }
 
@@ -248,17 +226,30 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   if (quiet) return;
 
   filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
-  if (top > 0) {
-    sort = DESC;
+  const SortType display_sort = top > 0 ? DESC : sort;
+  std::vector<std::vector<Row>> groups;
+  for (auto& row : rows) {
+    if (groups.empty() || groups.back().front().file != row.file)
+      groups.emplace_back();
+    groups.back().push_back(std::move(row));
   }
-  sort_rows(rows, sort);
-  if (top > 0 && static_cast<size_t>(top) < rows.size())
-    rows.resize(static_cast<size_t>(top));
+  rows.clear();
+  for (auto& group : groups) {
+    sort_display_rows(group, display_sort);
+    for (auto& row : group) rows.push_back(std::move(row));
+  }
+  if (top > 0) {
+    std::ranges::stable_sort(rows, [](const Row& a, const Row& b) {
+      return a.fn.complexity > b.fn.complexity;
+    });
+    if (static_cast<size_t>(top) < rows.size())
+      rows.resize(static_cast<size_t>(top));
+  }
 
   if (plain) {
     for (const auto& r : rows)
-      std::cout << r.file << ':' << row_line_start(r) << ' ' << r.fn.name << ' '
-                << r.fn.complexity << '\n';
+      std::cout << escape_controls(r.file) << ':' << row_line_start(r) << ' '
+                << escape_controls(r.fn.name) << ' ' << r.fn.complexity << '\n';
     return;
   }
 
@@ -282,9 +273,10 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   int fn_w = static_cast<int>(func_header.size());
   int cc_w = static_cast<int>(cc_header.size());
   for (const auto& r : rows) {
-    file_w = std::max(file_w, static_cast<int>(r.file.size()));
+    file_w = std::max(file_w, static_cast<int>(escape_controls(r.file).size()));
     std::string suffix = "@" + std::to_string(r.fn.row + 1);
-    fn_w = std::max(fn_w, static_cast<int>(r.fn.name.size() + suffix.size()));
+    fn_w = std::max(fn_w, static_cast<int>(escape_controls(r.fn.name).size() +
+                                           suffix.size()));
     cc_w = std::max(cc_w, digits(r.fn.complexity));
   }
   if (max_fn_width > 0) fn_w = std::max(8, std::min(fn_w, max_fn_width));
@@ -298,7 +290,7 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
 
   for (const auto& r : rows) {
     std::string suffix = " @ " + std::to_string(r.fn.row + 1);
-    std::string base = r.fn.name;
+    std::string base = escape_controls(r.fn.name);
     std::string fn_name = base + suffix;
     if (static_cast<int>(fn_name.size()) > fn_w) {
       int avail = fn_w - static_cast<int>(suffix.size());
@@ -314,8 +306,8 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
       }
     }
 
-    std::cout << std::left << std::setw(file_w) << r.file << "  " << std::left
-              << std::setw(fn_w) << fn_name << "  ";
+    std::cout << std::left << std::setw(file_w) << escape_controls(r.file)
+              << "  " << std::left << std::setw(fn_w) << fn_name << "  ";
     bool exceeds = r.fn.complexity > (unsigned)max_complexity_allowed;
     if (painter.out_enabled) {
       std::cout << term::code(exceeds ? term::Style::red : term::Style::green)

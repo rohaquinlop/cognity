@@ -1037,6 +1037,22 @@ static bool read_string_list_or_csv(const TomlValue& value,
   return read_string_or_list(value, out, error, key);
 }
 
+static void note_deferred_key(LoadedConfig& cfg, const std::string& key) {
+  if (std::ranges::find(cfg.deferred_keys, key) == cfg.deferred_keys.end())
+    cfg.deferred_keys.push_back(key);
+}
+
+static std::string deferred_key_warning(const std::string& key) {
+  const string normalized = normalize_key(key);
+  const bool issue_52 = normalized == "select" || normalized == "ignore" ||
+                        normalized == "suggest_refactors" ||
+                        normalized == "fix" || normalized == "dry_run" ||
+                        normalized == "explain";
+  const std::string issue = issue_52 ? "#52" : "#53";
+  return "Config key '" + key + "' belongs to " + issue +
+         " and is ignored until then.";
+}
+
 static bool apply_top_level_key(const std::string& raw_key,
                                 const TomlValue& value, LoadedConfig& cfg,
                                 std::string& error) {
@@ -1164,12 +1180,31 @@ static bool apply_top_level_key(const std::string& raw_key,
   // Complexipy-compatible keys that are validated now for future CLI use.
   if (key == "select" || key == "ignore") {
     std::vector<string> ignored;
-    return read_string_or_list(value, ignored, error, raw_key);
+    if (!read_string_or_list(value, ignored, error, raw_key)) return false;
+    note_deferred_key(cfg, raw_key);
+    return true;
   }
 
   if (key == "snapshot_create" || key == "snapshot_ignore") {
     bool ignored = false;
-    return read_bool(value, ignored, error, raw_key);
+    if (!read_bool(value, ignored, error, raw_key)) return false;
+    note_deferred_key(cfg, raw_key);
+    return true;
+  }
+
+  if (key == "suggest_refactors" || key == "fix" || key == "dry_run" ||
+      key == "staged") {
+    bool ignored = false;
+    if (!read_bool(value, ignored, error, raw_key)) return false;
+    note_deferred_key(cfg, raw_key);
+    return true;
+  }
+
+  if (key == "diff_only" || key == "explain") {
+    string ignored;
+    if (!read_string(value, ignored, error, raw_key)) return false;
+    note_deferred_key(cfg, raw_key);
+    return true;
   }
 
   if (key == "failed" || key == "no_ignore" || key == "report_ignored" ||
@@ -1255,6 +1290,7 @@ static bool apply_top_level_key(const std::string& raw_key,
     string text;
     if (!read_string(value, text, error, raw_key)) return false;
     cfg.cache_dir = std::move(text);
+    note_deferred_key(cfg, raw_key);
     return true;
   }
 
@@ -1273,6 +1309,7 @@ static bool apply_top_level_key(const std::string& raw_key,
         cfg.diff_staged = parsed;
       }
     }
+    note_deferred_key(cfg, raw_key);
     return true;
   }
 
@@ -1292,11 +1329,13 @@ static bool apply_nested_key(const std::vector<std::string>& effective,
     if (!read_string(value, text, error, effective[0] + "." + effective[1]))
       return false;
     cfg.diff_branch = std::move(text);
+    note_deferred_key(cfg, "diff");
   } else if (key == "staged") {
     bool parsed = false;
     if (!read_bool(value, parsed, error, effective[0] + "." + effective[1]))
       return false;
     cfg.diff_staged = parsed;
+    note_deferred_key(cfg, "diff");
   }
   return true;
 }
@@ -1591,6 +1630,8 @@ ConfigLoadResult load_config(const std::string& invocation_directory,
       return result;
     }
     result.config = std::move(cfg);
+    for (const auto& key : result.config.deferred_keys)
+      result.warnings.push_back(deferred_key_warning(key));
     return result;
   }
 
@@ -1618,6 +1659,8 @@ ConfigLoadResult load_config(const std::string& invocation_directory,
 
   if (found_index == candidates.size()) return result;
 
+  for (const auto& key : result.config.deferred_keys)
+    result.warnings.push_back(deferred_key_warning(key));
   for (size_t i = found_index + 1; i < candidates.size(); ++i) {
     const auto& candidate = candidates[i];
     if (!candidate_holds_settings(fs::path(candidate.path), candidate.kind,
