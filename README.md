@@ -265,4 +265,4 @@ Build
 
 Checks
 - `scripts/check.sh all` runs format, tests, complexity, and lint.
-- `scripts/check.sh complexity` prints the top functions above complexity 15 and fails when a changed function is new or regressed above 15 against the merge-base with `origin/main` (or `CHECK_BASE`). Existing baseline functions are reported but do not fail unless a change introduces or worsens a violation.
+- `scripts/check.sh complexity` reports functions above complexity 15 and fails when any function exceeds 15.
