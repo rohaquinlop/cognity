@@ -110,6 +110,7 @@ struct ConfigResolutionResult {
   std::string error;
   std::string source_path;
   bool loaded = false;
+  LoadedConfig config{};
 };
 
 // Load the config and merge CLI arguments over it. Config values are validated

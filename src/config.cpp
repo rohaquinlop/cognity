@@ -1721,6 +1721,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
   result.warnings = std::move(loaded.warnings);
   result.source_path = loaded.config.source_path;
   result.loaded = loaded.config.loaded;
+  result.config = loaded.config;
   if (!loaded.error.empty()) {
     result.ok = false;
     result.error = loaded.error;

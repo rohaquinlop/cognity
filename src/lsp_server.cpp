@@ -92,9 +92,23 @@ std::optional<fs::path> uri_to_path(const std::string& uri) {
   constexpr std::string_view kPrefix = "file://";
   if (!uri.starts_with(kPrefix)) return std::nullopt;
   std::string rest = uri.substr(kPrefix.size());
-  if (rest.starts_with("localhost/")) rest = rest.substr(9);
   const size_t cut = rest.find_first_of("?#");
   if (cut != std::string::npos) rest.resize(cut);
+#ifdef _WIN32
+  bool unc_authority = false;
+  if (!rest.starts_with('/')) {
+    const bool localhost_drive =
+      rest.starts_with("localhost/") && rest.size() >= 12 &&
+      std::isalpha(static_cast<unsigned char>(rest[10])) && rest[11] == ':';
+    if (localhost_drive) {
+      rest = rest.substr(9);
+    } else {
+      unc_authority = true;
+    }
+  }
+#else
+  if (rest.starts_with("localhost/")) rest = rest.substr(9);
+#endif
   std::string decoded;
   decoded.reserve(rest.size());
   for (size_t i = 0; i < rest.size(); ++i) {
@@ -111,9 +125,11 @@ std::optional<fs::path> uri_to_path(const std::string& uri) {
   }
   if (decoded.empty()) return std::nullopt;
 #ifdef _WIN32
-  if (decoded.size() >= 3 && decoded[0] == '/' &&
-      std::isalpha(static_cast<unsigned char>(decoded[1])) &&
-      decoded[2] == ':') {
+  if (unc_authority) {
+    if (!decoded.starts_with("//")) decoded.insert(0, "//");
+  } else if (decoded.size() >= 3 && decoded[0] == '/' &&
+             std::isalpha(static_cast<unsigned char>(decoded[1])) &&
+             decoded[2] == ':') {
     decoded.erase(0, 1);
   }
 #endif
@@ -526,6 +542,10 @@ class Server {
       }
       return handle_initialize(params, id);
     }
+    if (!initialized_) {
+      send_error(id, -32002, "the server is not initialized");
+      return true;
+    }
     if (method == "shutdown") {
       shutting_down_ = true;
       send_result(id, json(nullptr));
@@ -538,7 +558,7 @@ class Server {
   bool handle_initialize(const json& params, const json& id) {
     if (!params.is_object()) {
       send_error(id, -32602, "invalid parameters");
-      return false;
+      return true;
     }
     std::vector<fs::path> roots;
     std::optional<fs::path> fallback;
@@ -547,13 +567,13 @@ class Server {
       const auto& folders = params["workspaceFolders"];
       if (!folders.is_array()) {
         send_error(id, -32602, "invalid parameters");
-        return false;
+        return true;
       }
       for (const auto& folder : folders) {
         if (!folder.is_object() || !folder.contains("uri") ||
             !folder["uri"].is_string()) {
           send_error(id, -32602, "invalid parameters");
-          return false;
+          return true;
         }
         const auto path = uri_to_path(folder["uri"].get<std::string>());
         if (path.has_value()) roots.push_back(normalize_path(*path));
@@ -562,7 +582,7 @@ class Server {
     if (params.contains("rootUri") && !params["rootUri"].is_null()) {
       if (!params["rootUri"].is_string()) {
         send_error(id, -32602, "invalid parameters");
-        return false;
+        return true;
       }
       const auto path = uri_to_path(params["rootUri"].get<std::string>());
       if (path.has_value()) fallback = normalize_path(*path);
@@ -571,7 +591,7 @@ class Server {
         !params["rootPath"].is_null()) {
       if (!params["rootPath"].is_string()) {
         send_error(id, -32602, "invalid parameters");
-        return false;
+        return true;
       }
       fallback =
         normalize_path(fs::path(params["rootPath"].get<std::string>()));
@@ -609,14 +629,20 @@ class Server {
   FolderState load_folder(const fs::path& root) {
     FolderState state;
     state.root = normalize_path(root);
-    ConfigLoadResult loaded = load_config(state.root.string());
-    for (const auto& warning : loaded.warnings)
+    ConfigResolutionResult resolution =
+      resolve_config(state.root.string(), {}, CLI_PARSE_RESULT{});
+    for (const auto& warning : resolution.warnings)
       std::cerr << kServerName << ": " << warning << '\n';
-    state.config = std::move(loaded.config);
+    if (!resolution.ok) {
+      std::cerr << kServerName << ": " << resolution.error << '\n';
+      return state;
+    }
+    state.config = std::move(resolution.config);
+    state.config.args = std::move(resolution.args);
     return state;
   }
 
-  [[nodiscard]] const FolderState& folder_for_path(const fs::path& path) const {
+  [[nodiscard]] const FolderState* folder_for_path(const fs::path& path) const {
     const FolderState* best = nullptr;
     size_t best_depth = 0;
     for (const auto& folder : folders_) {
@@ -628,8 +654,8 @@ class Server {
         best_depth = depth;
       }
     }
-    if (best == nullptr) return folders_.front();
-    return *best;
+    if (best == nullptr) return folders_.empty() ? nullptr : &folders_.front();
+    return best;
   }
 
   [[nodiscard]] bool is_excluded(const FolderState& folder,
@@ -659,7 +685,8 @@ class Server {
     const std::string& source, const std::string& path, Language lang,
     const LoadedConfig& config) const {
     std::vector<json> diagnostics;
-    if (!config.lsp.diagnostics || lang == Language::Unknown)
+    if (!config.lsp.diagnostics || lang == Language::Unknown ||
+        !sourcing::detail::language_is_selected(lang, config.args.languages))
       return diagnostics;
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr) return diagnostics;
@@ -702,7 +729,9 @@ class Server {
     if (!folder.config.lsp.diagnostics) return {};
     if (is_excluded(folder, path)) return {};
     const Language lang = language_from_path(path.string());
-    if (lang == Language::Unknown) return {};
+    if (lang == Language::Unknown || !sourcing::detail::language_is_selected(
+                                       lang, folder.config.args.languages))
+      return {};
     std::string mutable_path = path.string();
     std::string bytes;
     try {
@@ -733,11 +762,11 @@ class Server {
   void analyze_document(const DocumentState& document) {
     std::vector<json> diagnostics;
     if (document.has_path) {
-      const FolderState& folder = folder_for_path(document.path);
-      if (!is_excluded(folder, document.path)) {
+      const FolderState* folder = folder_for_path(document.path);
+      if (folder != nullptr && !is_excluded(*folder, document.path)) {
         const Language lang = language_from_path(document.path.string());
         diagnostics = diagnostics_for(document.text, document.path.string(),
-                                      lang, folder.config);
+                                      lang, folder->config);
       }
     }
     publish_diagnostics(document.uri, diagnostics, document.version);
@@ -821,10 +850,10 @@ class Server {
     if (closed.has_value() && closed->has_path) {
       const std::string path_id = path_key(closed->path);
       scanned_uris_.erase(path_id);
-      const FolderState& folder = folder_for_path(closed->path);
-      if (folder.config.lsp.diagnostics &&
-          folder.config.lsp.workspace_diagnostics) {
-        const auto diagnostics = diagnostics_for_file(closed->path, folder);
+      const FolderState* folder = folder_for_path(closed->path);
+      if (folder != nullptr && folder->config.lsp.diagnostics &&
+          folder->config.lsp.workspace_diagnostics) {
+        const auto diagnostics = diagnostics_for_file(closed->path, *folder);
         publish_diagnostics(closed->uri, diagnostics, std::nullopt);
         if (!diagnostics.empty()) scanned_uris_[path_id] = closed->uri;
         return;
@@ -940,12 +969,13 @@ class Server {
 
   void handle_notification(const std::string& method, const json& params) {
     if (method == "initialized") {
-      if (!initialized_notified_) {
+      if (initialized_ && !initialized_notified_) {
         initialized_notified_ = true;
         scan_workspace();
       }
       return;
     }
+    if (!initialized_) return;
     if (method == "textDocument/didOpen") {
       handle_initialize_document(params);
       return;
