@@ -4,9 +4,114 @@
 #include "../include/languages.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
+#include <string_view>
+#include <utility>
+
+namespace {
+
+bool marker_ident(char c) {
+  const auto u = static_cast<unsigned char>(c);
+  return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
+         (u >= '0' && u <= '9') || u == '_' || u >= 0x80;
+}
+
+bool ascii_ieq(std::string_view text, size_t pos, std::string_view word) {
+  if (pos + word.size() > text.size()) return false;
+  for (size_t i = 0; i < word.size(); ++i) {
+    const auto a = static_cast<unsigned char>(text[pos + i]);
+    const auto b = static_cast<unsigned char>(word[i]);
+    if (std::tolower(a) != std::tolower(b)) return false;
+  }
+  return true;
+}
+
+bool has_marker_keyword(std::string_view source) {
+  for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
+    for (size_t i = 0; i + word.size() <= source.size(); ++i)
+      if (ascii_ieq(source, i, word)) return true;
+  }
+  return false;
+}
+
+struct CommentNode {
+  uint32_t start_byte{0};
+  uint32_t end_byte{0};
+  unsigned int start_row{0};
+  unsigned int end_row{0};
+};
+
+void collect_comments(TSNode root, std::vector<CommentNode>& out) {
+  std::vector<TSNode> stack{root};
+  while (!stack.empty()) {
+    TSNode node = stack.back();
+    stack.pop_back();
+    if (std::string_view(ts_node_grammar_type(node)) == "comment") {
+      out.push_back(CommentNode{.start_byte = ts_node_start_byte(node),
+                                .end_byte = ts_node_end_byte(node),
+                                .start_row = ts_node_start_point(node).row,
+                                .end_row = ts_node_end_point(node).row});
+      continue;
+    }
+    const uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; ++i)
+      stack.push_back(ts_node_named_child(node, i));
+  }
+  std::ranges::sort(out, {}, &CommentNode::start_byte);
+}
+
+std::vector<size_t> line_starts(const std::string& source) {
+  std::vector<size_t> starts{0};
+  for (size_t i = 0; i < source.size(); ++i) {
+    if (source[i] == '\r') {
+      if (i + 1 < source.size() && source[i + 1] == '\n') ++i;
+      starts.push_back(i + 1);
+    } else if (source[i] == '\n') {
+      starts.push_back(i + 1);
+    }
+  }
+  return starts;
+}
+
+unsigned int row_for_byte(const std::vector<size_t>& starts, size_t byte) {
+  auto it = std::ranges::upper_bound(starts, byte);
+  if (it == starts.begin()) return 0;
+  return static_cast<unsigned int>(it - starts.begin() - 1);
+}
+
+std::string sanitize_marker_comments(const std::string& source,
+                                     const std::vector<CommentNode>& comments) {
+  std::string out = source;
+  for (const auto& comment : comments) {
+    const size_t end = std::min<size_t>(comment.end_byte, source.size());
+    for (size_t i = comment.start_byte; i < end; ++i) {
+      if (i > comment.start_byte && marker_ident(source[i - 1])) continue;
+      for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
+        const size_t word_end = i + word.size();
+        if (word_end > end || !ascii_ieq(source, i, word)) continue;
+        if (word_end < end && marker_ident(source[word_end])) continue;
+        out[i] = 'x';
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+struct FunctionSpan {
+  std::string name;
+  unsigned int start_row{0};
+  unsigned int end_row{0};
+  unsigned int complexity{0};
+  uint32_t start_byte{0};
+  uint32_t end_byte{0};
+};
+
+}  // namespace
 
 static inline LineComplexity build_line_complexity_from_loc(
   const SourceLoc& loc, unsigned int c) {
@@ -74,11 +179,89 @@ compute_cognitive_complexity_gsg(const GSGNode& node, int nesting_level) {
   return {complexity, lines};
 }
 
+namespace {
+
+struct ScoredFile {
+  std::vector<FunctionComplexity> functions;
+  std::vector<FunctionSpan> spans;
+  std::vector<IgnoreHit> ignore_hits;
+  unsigned int module_complexity{0};
+  unsigned int complexity{0};
+};
+
+ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
+                           const std::string& source, bool check_script,
+                           bool include_module) {
+  ScoredFile scored;
+  auto builder = info->make_builder();
+  auto func_nodes = builder->build_functions(root_node, source);
+  scored.ignore_hits = builder->ignore_hits();
+  GSGNode module_node;
+  if (include_module)
+    module_node = builder->build_module(root_node, source, check_script);
+  auto recursive = builder->recursive_defs(root_node, source);
+  std::ranges::sort(recursive, {}, &RecursiveDef::def_start_byte);
+  const auto starts = line_starts(source);
+  unsigned int functions_complexity = 0;
+  for (const auto& fn : func_nodes) {
+    unsigned int c = 0;
+    std::vector<LineComplexity> lines;
+    for (const auto& ch : fn.children) {
+      auto [cc, l] = compute_cognitive_complexity_gsg(ch, 0);
+      c += cc;
+      lines.insert(lines.end(), l.begin(), l.end());
+    }
+    auto first = std::ranges::lower_bound(recursive, fn.loc.start_byte, {},
+                                          &RecursiveDef::def_start_byte);
+    auto last = std::ranges::lower_bound(recursive, fn.loc.end_byte, {},
+                                         &RecursiveDef::def_start_byte);
+    for (const auto& r : std::ranges::subrange(first, last)) {
+      c += 1;
+      lines.push_back(build_line_complexity_from_loc(r.call, 1));
+    }
+    functions_complexity += c;
+    scored.spans.push_back(
+      FunctionSpan{.name = fn.name,
+                   .start_row = fn.loc.row,
+                   .end_row = row_for_byte(starts, fn.loc.end_byte),
+                   .complexity = c,
+                   .start_byte = fn.loc.start_byte,
+                   .end_byte = fn.loc.end_byte});
+    scored.functions.push_back(
+      FunctionComplexity{.name = fn.name,
+                         .complexity = c,
+                         .row = fn.loc.row,
+                         .start_col = fn.loc.start_col,
+                         .end_col = fn.loc.end_col,
+                         .lines = std::move(lines),
+                         .end_row = row_for_byte(starts, fn.loc.end_byte)});
+  }
+  if (include_module) {
+    auto [module_complexity, module_lines] =
+      compute_cognitive_complexity_gsg(module_node, 0);
+    scored.module_complexity = module_complexity;
+    scored.complexity = functions_complexity + module_complexity;
+    if (check_script) {
+      scored.functions.push_back(
+        FunctionComplexity{.name = "<module>",
+                           .complexity = module_complexity,
+                           .row = 0,
+                           .start_col = 0,
+                           .end_col = 0,
+                           .lines = std::move(module_lines)});
+    }
+  }
+  return scored;
+}
+
+}  // namespace
+
 FileAnalysis analyze_file_complexity(const std::string& source_code,
                                      TSParser* parser, Language lang,
-                                     bool check_script) {
+                                     bool check_script, bool no_ignore,
+                                     bool collect_ignores,
+                                     unsigned int max_complexity_allowed) {
   FileAnalysis analysis;
-  std::vector<FunctionComplexity>& functions = analysis.functions;
 
   const std::string source = decode_source(source_code, lang);
   if (source.size() > UINT32_MAX)
@@ -98,48 +281,64 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
     return analysis;
   }
 
-  auto builder = info->make_builder();
-  auto func_nodes = builder->build_functions(root_node, source);
-  auto module_node = builder->build_module(root_node, source, check_script);
-  auto recursive = builder->recursive_defs(root_node, source);
-  std::ranges::sort(recursive, {}, &RecursiveDef::def_start_byte);
-  unsigned int functions_complexity = 0;
-  for (const auto& fn : func_nodes) {
-    unsigned int c = 0;
-    std::vector<LineComplexity> lines;
-    for (const auto& ch : fn.children) {
-      auto [cc, l] = compute_cognitive_complexity_gsg(ch, 0);
-      c += cc;
-      lines.insert(lines.end(), l.begin(), l.end());
+  const bool inspect_comments =
+    (no_ignore || collect_ignores) && has_marker_keyword(source);
+  std::vector<CommentNode> comments;
+  if (inspect_comments) collect_comments(root_node, comments);
+
+  const std::string sanitized_source =
+    comments.empty() ? source : sanitize_marker_comments(source, comments);
+  const std::string builder_source = no_ignore ? sanitized_source : source;
+
+  ScoredFile scored =
+    score_file_once(root_node, info, builder_source, check_script, true);
+
+  if (collect_ignores && !comments.empty()) {
+    std::vector<IgnoreHit> hits;
+    const std::vector<FunctionSpan>* spans = nullptr;
+    ScoredFile all_scored;
+    if (no_ignore) {
+      ScoredFile original =
+        score_file_once(root_node, info, source, false, false);
+      hits = std::move(original.ignore_hits);
+      spans = &scored.spans;
+    } else {
+      hits = scored.ignore_hits;
+      if (!hits.empty()) {
+        all_scored =
+          score_file_once(root_node, info, sanitized_source, false, false);
+        spans = &all_scored.spans;
+      }
     }
-    auto first = std::ranges::lower_bound(recursive, fn.loc.start_byte, {},
-                                          &RecursiveDef::def_start_byte);
-    auto last = std::ranges::lower_bound(recursive, fn.loc.end_byte, {},
-                                         &RecursiveDef::def_start_byte);
-    for (const auto& r : std::ranges::subrange(first, last)) {
-      c += 1;
-      lines.push_back(build_line_complexity_from_loc(r.call, 1));
+    if (spans != nullptr) {
+      for (const auto& hit : hits) {
+        const FunctionSpan* match = nullptr;
+        for (const auto& span : *spans) {
+          if (hit.def_start_byte < span.start_byte ||
+              hit.def_start_byte > span.end_byte)
+            continue;
+          if (match == nullptr || (span.end_byte - span.start_byte) <
+                                    (match->end_byte - match->start_byte))
+            match = &span;
+        }
+        if (match == nullptr) continue;
+        const unsigned int line = hit.def_row + 1;
+        analysis.ignored_locations.push_back(
+          IgnoredLocation{.line = line, .comment = hit.comment});
+        if (match->complexity <= max_complexity_allowed) {
+          analysis.removable_ignores.push_back(
+            RemovableIgnore{.line = line,
+                            .comment = hit.comment,
+                            .function = match->name,
+                            .complexity = match->complexity});
+        }
+      }
     }
-    functions_complexity += c;
-    functions.push_back(FunctionComplexity{.name = fn.name,
-                                           .complexity = c,
-                                           .row = fn.loc.row,
-                                           .start_col = fn.loc.start_col,
-                                           .end_col = fn.loc.end_col,
-                                           .lines = lines});
   }
-  auto [module_complexity, module_lines] =
-    compute_cognitive_complexity_gsg(module_node, 0);
-  analysis.module_complexity = module_complexity;
-  analysis.complexity = functions_complexity + module_complexity;
-  if (check_script) {
-    functions.push_back(FunctionComplexity{.name = "<module>",
-                                           .complexity = module_complexity,
-                                           .row = 0,
-                                           .start_col = 0,
-                                           .end_col = 0,
-                                           .lines = module_lines});
-  }
+
+  analysis.functions = std::move(scored.functions);
+  analysis.module_complexity = scored.module_complexity;
+  analysis.complexity = scored.complexity;
 
   ts_tree_delete(tree);
   return analysis;
@@ -147,7 +346,8 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
 
 std::vector<FunctionComplexity> functions_complexity_file(
   const std::string& source_code, TSParser* parser, Language lang,
-  bool check_script) {
-  return analyze_file_complexity(source_code, parser, lang, check_script)
+  bool check_script, bool no_ignore) {
+  return analyze_file_complexity(source_code, parser, lang, check_script,
+                                 no_ignore)
     .functions;
 }

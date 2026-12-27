@@ -20,10 +20,20 @@
 #include "./gsg.h"
 #include "./languages.h"
 
+struct SourcingReport {
+  std::vector<std::string> ignored_files;
+  std::vector<std::string> missing_inputs;
+  bool excluded_explicit_file{false};
+  bool excluded_explicit_python{false};
+};
+
 void collect_source_files(const std::vector<std::string>& inputs,
                           const std::vector<Language>& filter,
                           const std::vector<std::string>& excludes,
-                          std::vector<std::string>& out);
+                          std::vector<std::string>& out,
+                          bool force_exclude = false,
+                          SourcingReport* report = nullptr,
+                          bool collect_ignored_files = false);
 
 namespace sourcing {
 
@@ -216,12 +226,21 @@ struct Discovered {
   std::string key;
 };
 
+inline bool is_reportable_source(const Path& p,
+                                 const std::vector<Language>& filter) {
+  Language lang = language_from_path(p.string());
+  return lang != Language::Unknown && language_is_selected(lang, filter);
+}
+
 inline void collect_dir(const Path& dir_display, const Path& dir_abs,
                         const Path& root_abs,
                         const std::vector<Language>& filter,
                         const ExcludeMatcher& excludes,
                         std::vector<Discovered>& out,
-                        std::vector<ignore::RulesFile>& stack) {
+                        std::vector<ignore::RulesFile>& stack,
+                        bool force_exclude, SourcingReport* report,
+                        bool inside_ignored, bool collect_ignored_files) {
+  (void)force_exclude;
   size_t stack_size = stack.size();
   push_dir_rules(dir_abs, stack);
 
@@ -239,15 +258,28 @@ inline void collect_dir(const Path& dir_display, const Path& dir_abs,
     bool is_reg = ent.is_regular_file(type_ec);
     if (type_ec) is_reg = false;
 
-    if (is_hidden_name(p)) continue;
+    const bool hidden = is_hidden_name(p);
+    const auto ignored = hidden ? ignore::MatchResult::Ignored
+                                : ignore::match_path(stack, child_abs, is_dir);
+    const bool excluded = excludes.matches(child_abs, root_abs);
 
-    auto ignored = ignore::match_path(stack, child_abs, is_dir);
-    if (ignored == ignore::MatchResult::Ignored) continue;
+    if (inside_ignored || hidden || ignored == ignore::MatchResult::Ignored) {
+      if (collect_ignored_files && report != nullptr && !excluded) {
+        if (is_dir) {
+          collect_dir(p, child_abs, root_abs, filter, excludes, out, stack,
+                      force_exclude, report, true, collect_ignored_files);
+        } else if (is_reg && is_reportable_source(p, filter)) {
+          report->ignored_files.push_back(p.string());
+        }
+      }
+      continue;
+    }
 
-    if (excludes.matches(child_abs, root_abs)) continue;
+    if (excluded) continue;
 
     if (is_dir) {
-      collect_dir(p, child_abs, root_abs, filter, excludes, out, stack);
+      collect_dir(p, child_abs, root_abs, filter, excludes, out, stack,
+                  force_exclude, report, false, collect_ignored_files);
       continue;
     }
     if (!is_reg) continue;
@@ -268,15 +300,29 @@ inline void collect_dir(const Path& dir_display, const Path& dir_abs,
 inline void collect_source_files_impl(const std::vector<std::string>& inputs,
                                       const std::vector<Language>& filter,
                                       const std::vector<std::string>& excludes,
-                                      std::vector<std::string>& out) {
+                                      std::vector<std::string>& out,
+                                      bool force_exclude = false,
+                                      SourcingReport* report = nullptr,
+                                      bool collect_ignored_files = false) {
   using namespace detail;
   ExcludeMatcher exclude_matcher(excludes);
   std::unordered_set<std::string> seen;
 
   for (const auto& input : inputs) {
     Path path(input);
+    std::error_code exists_ec;
+    if (!std::filesystem::exists(path, exists_ec)) {
+      if (report != nullptr) report->missing_inputs.push_back(input);
+      continue;
+    }
     std::error_code ec;
     if (std::filesystem::is_directory(path, ec)) {
+      std::error_code iter_ec;
+      std::filesystem::directory_iterator probe(path, iter_ec);
+      if (iter_ec) {
+        if (report != nullptr) report->missing_inputs.push_back(input);
+        continue;
+      }
       Path root_abs = canonical_path(path);
       std::vector<ignore::RulesFile> stack;
       for (const auto& dir : ancestor_dirs(root_abs))
@@ -284,7 +330,7 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
 
       std::vector<Discovered> local;
       collect_dir(path, root_abs, root_abs, filter, exclude_matcher, local,
-                  stack);
+                  stack, force_exclude, report, false, collect_ignored_files);
       std::ranges::sort(local, [](const Discovered& a, const Discovered& b) {
         if (a.key != b.key) return a.key < b.key;
         return a.display < b.display;
@@ -297,8 +343,23 @@ inline void collect_source_files_impl(const std::vector<std::string>& inputs,
       Language lang = language_from_path(fpath);
       if (lang == Language::Unknown) continue;
       if (!language_is_selected(lang, filter)) continue;
+      if (force_exclude) {
+        std::error_code root_ec;
+        Path root_abs = canonical_path(std::filesystem::current_path(root_ec));
+        if (!root_ec &&
+            exclude_matcher.matches(canonical_path(path), root_abs)) {
+          if (report != nullptr) {
+            report->excluded_explicit_file = true;
+            if (lang == Language::Python)
+              report->excluded_explicit_python = true;
+          }
+          continue;
+        }
+      }
       std::string key = canonical_key(path);
       if (seen.insert(key).second) out.push_back(fpath);
+    } else if (report != nullptr) {
+      report->missing_inputs.push_back(input);
     }
   }
 }

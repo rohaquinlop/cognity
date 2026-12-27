@@ -22,6 +22,12 @@ struct ConfigPresence {
   bool sort = false;
   bool output_csv = false;
   bool output_json = false;
+  bool output_formats = false;
+  bool failed = false;
+  bool color = false;
+  bool no_ignore = false;
+  bool report_ignored = false;
+  bool force_exclude = false;
   bool max_fn_width = false;
   bool languages = false;
   bool check_script = false;
@@ -38,6 +44,7 @@ struct LoadedConfig {
   std::optional<std::string> cache_dir;
   std::optional<std::string> diff_branch;
   std::optional<bool> diff_staged;
+  std::vector<std::string> deferred_keys;
 };
 
 enum class ConfigFileKind : std::uint8_t {

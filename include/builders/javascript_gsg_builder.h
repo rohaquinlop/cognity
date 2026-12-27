@@ -13,6 +13,9 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
 
   std::vector<RecursiveDef> recursive_defs(TSNode root,
                                            const std::string& src) override;
+  [[nodiscard]] std::vector<IgnoreHit> ignore_hits() const override {
+    return ignore_hits_;
+  }
 
  protected:
   bool collect_function_like(TSNode n, const std::string& src,
@@ -47,10 +50,11 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
                             TSNode loc_node);
   bool handle_module_export(TSNode n, const std::string& src,
                             std::vector<GSGNode>& out);
-  const IgnoreScanner* scanner_{nullptr};
+  IgnoreScanner* scanner_{nullptr};
   bool module_mode_{false};
   bool module_check_script_{false};
   bool flatten_nested_functions_{false};
+  std::vector<IgnoreHit> ignore_hits_;
 };
 
 #endif

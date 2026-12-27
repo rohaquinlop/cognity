@@ -83,7 +83,8 @@ bool is_rule_list(std::string_view text, size_t& pos) {
 }
 
 std::optional<unsigned> marker_row(std::string_view text,
-                                   unsigned comment_start_row) {
+                                   unsigned comment_start_row,
+                                   std::string_view& first_word) {
   for (size_t i = 0; i < text.size(); ++i) {
     if (i > 0 && marker_ident(text[i - 1])) continue;
     for (std::string_view first : {"noqa", "cognity", "complexipy"}) {
@@ -101,10 +102,25 @@ std::optional<unsigned> marker_row(std::string_view text,
       unsigned row = comment_start_row;
       for (size_t k = 0; k < i; ++k)
         if (text[k] == '\n') ++row;
+      first_word = first;
       return row;
     }
   }
   return std::nullopt;
+}
+
+std::string marker_text(std::string_view raw, std::string_view first) {
+  std::string marker;
+  if (first == "noqa")
+    marker = "noqa: complexipy";
+  else if (first == "cognity")
+    marker = "cognity: ignore";
+  else
+    marker = "complexipy: ignore";
+  if (raw.starts_with("//")) return "// " + marker;
+  if (raw.starts_with("/*")) return "/* " + marker + " */";
+  if (raw.starts_with('#')) return "# " + marker;
+  return marker;
 }
 
 bool has_marker_keyword(std::string_view source) {
@@ -131,13 +147,15 @@ IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source)
       const uint32_t b = ts_node_end_byte(node);
       const std::string_view text(source.data() + a, b - a);
       const unsigned start_row = ts_node_start_point(node).row;
-      auto row = marker_row(text, start_row);
+      std::string_view first;
+      auto row = marker_row(text, start_row, first);
       if (row.has_value())
         comments_.push_back(
           MarkerComment{.start_byte = a,
                         .end_byte = b,
                         .end_row = ts_node_end_point(node).row,
-                        .marker_row = *row});
+                        .marker_row = *row,
+                        .text = marker_text(text, first)});
       continue;
     }
     const uint32_t m = ts_node_named_child_count(node);
@@ -166,7 +184,7 @@ bool IgnoreScanner::standalone_before(const MarkerComment& comment,
   return true;
 }
 
-bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) const {
+bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
   if (comments_.empty()) return false;
   const unsigned def_start = ts_node_start_point(def).row;
   const unsigned start_row =
@@ -182,11 +200,25 @@ bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) const {
     if (std::string_view(ts_node_grammar_type(ch)) == "comment") continue;
     sig_end = std::max(sig_end, ts_node_end_point(ch).row);
   }
+  bool ignored = false;
+  const uint32_t def_byte = ts_node_start_byte(def);
   for (const auto& c : comments_) {
-    if (c.marker_row >= start_row && c.marker_row <= sig_end) return true;
-    if (start_row > 0 && standalone_before(c, start_row)) return true;
+    const bool on_header = c.marker_row >= start_row && c.marker_row <= sig_end;
+    const bool above = start_row > 0 && standalone_before(c, start_row);
+    if (!on_header && !above) continue;
+    ignored = true;
+    const bool duplicate =
+      std::ranges::any_of(hits_, [&](const IgnoreHit& hit) {
+        return hit.def_start_byte == def_byte &&
+               hit.marker_row == c.marker_row && hit.comment == c.text;
+      });
+    if (!duplicate)
+      hits_.push_back(IgnoreHit{.def_start_byte = def_byte,
+                                .def_row = def_start,
+                                .marker_row = c.marker_row,
+                                .comment = c.text});
   }
-  return false;
+  return ignored;
 }
 
 SourceLoc ExprBuilderBase::loc(TSNode n) {

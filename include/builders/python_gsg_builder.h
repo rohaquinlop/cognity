@@ -13,6 +13,9 @@ class PythonGSGBuilder : public ExprBuilderBase {
 
   std::vector<RecursiveDef> recursive_defs(TSNode root,
                                            const std::string& src) override;
+  [[nodiscard]] std::vector<IgnoreHit> ignore_hits() const override {
+    return ignore_hits_;
+  }
 
  protected:
   bool collect_special(TSNode node, const std::string& source, GSGNode& into,
@@ -21,8 +24,7 @@ class PythonGSGBuilder : public ExprBuilderBase {
  private:
   void collect_functions(TSNode node, const std::string& source,
                          const std::string& qual, std::vector<GSGNode>& out,
-                         const IgnoreScanner& scanner,
-                         TSNode decorated = TSNode{});
+                         IgnoreScanner& scanner, TSNode decorated = TSNode{});
   GSGNode build_function(TSNode node, const std::string& source);
   void build_function_body(TSNode def, const std::string& source,
                            std::vector<GSGNode>& out);
@@ -59,6 +61,7 @@ class PythonGSGBuilder : public ExprBuilderBase {
                              std::vector<GSGNode>& out);
   bool module_mode_{false};
   bool module_check_script_{false};
+  std::vector<IgnoreHit> ignore_hits_;
 };
 
 #endif

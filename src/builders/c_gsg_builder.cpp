@@ -157,6 +157,7 @@ std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
   module_guard_ = find_module_guard(root, src);
   if (include_ignored) {
     scanner_ = nullptr;
+    ignore_hits_.clear();
     collect_functions_in_scope(root, src, /*qual*/ "", funcs);
     module_guard_ = TSNode{};
     return funcs;
@@ -165,11 +166,12 @@ std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
   scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
   scanner_ = nullptr;
+  ignore_hits_ = scanner.hits();
   module_guard_ = TSNode{};
   return funcs;
 }
 
-bool CLikeGSGBuilder::has_scored_function(TSNode n) const {
+bool CLikeGSGBuilder::has_scored_function(TSNode n) {
   if (ts_node_is_null(n)) return false;
   string ty = t(n);
   if (ty == "function_definition")
