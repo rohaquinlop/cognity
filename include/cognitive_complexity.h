@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "./gsg.h"
+#include "./refactor_rules.h"
 
 struct LineComplexity {
   unsigned int row;
@@ -26,6 +27,9 @@ struct FunctionComplexity {
   unsigned int end_col;
   std::vector<LineComplexity> lines;
   unsigned int end_row{0};
+  std::vector<std::string> suppressed_rule_ids;
+  std::vector<RefactorPlan> refactor_plans;
+  unsigned int additional_refactor_plans{0};
 };
 
 struct FileComplexity {

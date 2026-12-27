@@ -250,7 +250,81 @@ inline void append_json_string(std::string& out, const std::string& text) {
   return out;
 }
 
-[[nodiscard]] inline std::string serialize_json(const std::vector<Row>& rows) {
+inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
+  out += "      {\n";
+  out += "        \"applicability\": ";
+  append_json_string(out,
+                     std::string(applicability_wire_name(plan.applicability)));
+  out += ",\n        \"category\": ";
+  append_json_string(out, std::string(rule_category_name(plan.category)));
+  out +=
+    ",\n        \"column_start\": " + std::to_string(plan.column_start) + ",\n";
+  out += "        \"current_complexity\": " +
+         std::to_string(plan.current_complexity) + ",\n";
+  out += "        \"description\": ";
+  append_json_string(out, plan.description);
+  out += ",\n        \"doc_url\": ";
+  append_json_string(out, plan.doc_url);
+  out += ",\n        \"estimated_complexity_after\": " +
+         std::to_string(plan.estimated_complexity_after) + ",\n";
+  out += "        \"estimated_reduction\": " +
+         std::to_string(plan.estimated_reduction) + ",\n";
+  out += "        \"explanation\": ";
+  append_json_string(out, plan.explanation);
+  out += ",\n        \"help\": ";
+  if (plan.help.has_value())
+    append_json_string(out, *plan.help);
+  else
+    out += "null";
+  out += ",\n        \"kind\": ";
+  append_json_string(out, plan.kind);
+  out += ",\n        \"line_end\": " + std::to_string(plan.line_end) + ",\n";
+  out += "        \"line_start\": " + std::to_string(plan.line_start) + ",\n";
+  out += "        \"reduction_is_measured\": ";
+  out += plan.reduction_is_measured ? "true" : "false";
+  out += ",\n        \"references\": [";
+  for (size_t i = 0; i < plan.references.size(); ++i) {
+    if (i > 0) out += ", ";
+    append_json_string(out, plan.references[i]);
+  }
+  out += "],\n        \"rule_id\": ";
+  append_json_string(out, plan.rule_id);
+  out += ",\n        \"suggestion\": ";
+  if (plan.suggestion.has_value()) {
+    const auto& suggestion = *plan.suggestion;
+    out += "{\n          \"applicability\": ";
+    append_json_string(
+      out, std::string(applicability_wire_name(suggestion.applicability)));
+    out += ",\n          \"description\": ";
+    append_json_string(out, suggestion.description);
+    out += ",\n          \"insertions\": [";
+    if (!suggestion.insertions.empty()) {
+      out.push_back('\n');
+      for (size_t i = 0; i < suggestion.insertions.size(); ++i) {
+        if (i > 0) out += ",\n";
+        out += "            {\n              \"before_line\": " +
+               std::to_string(suggestion.insertions[i].before_line) +
+               ",\n              \"text\": ";
+        append_json_string(out, suggestion.insertions[i].text);
+        out += "\n            }";
+      }
+      out += "\n          ";
+    }
+    out += "],\n          \"replacement\": ";
+    append_json_string(out, suggestion.replacement);
+    out += ",\n          \"spliceable\": ";
+    out += suggestion.spliceable ? "true" : "false";
+    out += "\n        }";
+  } else {
+    out += "null";
+  }
+  out += ",\n        \"title\": ";
+  append_json_string(out, plan.title);
+  out += "\n      }";
+}
+
+[[nodiscard]] inline std::string serialize_json(const std::vector<Row>& rows,
+                                                bool include_plans = false) {
   if (rows.empty()) return "[]\n";
   std::string out = "[\n";
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -295,7 +369,17 @@ inline void append_json_string(std::string& out, const std::string& text) {
     out += "    \"path\": ";
     append_json_string(out, row.file);
     out += ",\n";
-    out += "    \"refactor_plans\": []\n";
+    out += "    \"refactor_plans\": ";
+    if (!include_plans || row.fn.refactor_plans.empty()) {
+      out += "[]\n";
+    } else {
+      out += "[\n";
+      for (size_t p = 0; p < row.fn.refactor_plans.size(); ++p) {
+        if (p > 0) out += ",\n";
+        append_plan_json(out, row.fn.refactor_plans[p]);
+      }
+      out += "\n    ]\n";
+    }
     out += "  }";
   }
   out += "\n]\n";
@@ -711,12 +795,13 @@ bool any_exceeds(const std::vector<Row>& rows, int max_complexity_allowed,
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
                  int max_complexity_allowed, bool ignore_complexity, bool quiet,
                  DetailType detail, bool failed = false, bool plain = false,
-                 int top = 0, ColorMode color = ColorMode::Auto);
+                 int top = 0, ColorMode color = ColorMode::Auto,
+                 bool suggest_refactors = false);
 
 [[nodiscard]] std::string render_json(std::vector<Row> rows, SortType sort,
                                       int max_complexity_allowed,
                                       bool ignore_complexity, DetailType detail,
-                                      bool failed);
+                                      bool failed, bool include_plans = false);
 
 [[nodiscard]] std::string render_csv(std::vector<Row> rows, SortType sort,
                                      int max_complexity_allowed,

@@ -47,44 +47,50 @@ bool match_word(std::string_view text, size_t& pos, std::string_view word) {
   return true;
 }
 
-bool valid_rule_list(std::string_view inside) {
-  if (inside.empty()) return true;
-  size_t start = 0;
-  while (start <= inside.size()) {
-    size_t comma = inside.find(',', start);
-    std::string_view tok = inside.substr(start, comma == std::string_view::npos
-                                                  ? std::string_view::npos
-                                                  : comma - start);
-    while (!tok.empty() && (tok.front() == ' ' || tok.front() == '\t'))
-      tok.remove_prefix(1);
-    while (!tok.empty() && (tok.back() == ' ' || tok.back() == '\t'))
-      tok.remove_suffix(1);
-    if (tok.empty()) return false;
-    if (!((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z')))
-      return false;
-    if (tok.size() < 2) return false;
-    for (size_t i = 1; i < tok.size(); ++i)
-      if (tok[i] < '0' || tok[i] > '9') return false;
-    if (comma == std::string_view::npos) break;
-    start = comma + 1;
-  }
-  return true;
-}
-
-bool is_rule_list(std::string_view text, size_t& pos) {
+bool parse_rule_list(std::string_view text, size_t& pos,
+                     std::vector<std::string>& rules) {
   const size_t j = skip_hspace(text, pos);
   if (j >= text.size() || text[j] != '[') return false;
   const size_t close = text.find(']', j + 1);
   if (close == std::string_view::npos) return false;
-  const bool valid = valid_rule_list(text.substr(j + 1, close - j - 1));
-  if (!valid) return false;
+  const std::string_view inside = text.substr(j + 1, close - j - 1);
+  rules.clear();
+  if (!inside.empty()) {
+    size_t start = 0;
+    while (start <= inside.size()) {
+      size_t comma = inside.find(',', start);
+      std::string_view tok = inside.substr(
+        start, comma == std::string_view::npos ? std::string_view::npos
+                                               : comma - start);
+      while (!tok.empty() && (tok.front() == ' ' || tok.front() == '\t'))
+        tok.remove_prefix(1);
+      while (!tok.empty() && (tok.back() == ' ' || tok.back() == '\t'))
+        tok.remove_suffix(1);
+      if (tok.empty()) return false;
+      if (!((tok[0] >= 'a' && tok[0] <= 'z') ||
+            (tok[0] >= 'A' && tok[0] <= 'Z')))
+        return false;
+      if (tok.size() < 2) return false;
+      for (size_t i = 1; i < tok.size(); ++i)
+        if (tok[i] < '0' || tok[i] > '9') return false;
+      std::string upper;
+      for (char c : tok)
+        upper.push_back(
+          static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+      rules.push_back(std::move(upper));
+      if (comma == std::string_view::npos) break;
+      start = comma + 1;
+    }
+  }
   pos = close + 1;
   return true;
 }
 
 std::optional<unsigned> marker_row(std::string_view text,
                                    unsigned comment_start_row,
-                                   std::string_view& first_word) {
+                                   std::string_view& first_word,
+                                   std::vector<std::string>& rules,
+                                   bool& has_rule_list) {
   for (size_t i = 0; i < text.size(); ++i) {
     if (i > 0 && marker_ident(text[i - 1])) continue;
     for (std::string_view first : {"noqa", "cognity", "complexipy"}) {
@@ -98,7 +104,11 @@ std::optional<unsigned> marker_row(std::string_view text,
                                         ? std::string_view("complexipy")
                                         : std::string_view("ignore");
       if (!match_word(text, pos, second)) continue;
-      if (is_rule_list(text, pos)) continue;
+      std::vector<std::string> parsed_rules;
+      size_t after = pos;
+      const bool list = parse_rule_list(text, after, parsed_rules);
+      rules = list ? std::move(parsed_rules) : std::vector<std::string>{};
+      has_rule_list = list;
       unsigned row = comment_start_row;
       for (size_t k = 0; k < i; ++k)
         if (text[k] == '\n') ++row;
@@ -109,7 +119,9 @@ std::optional<unsigned> marker_row(std::string_view text,
   return std::nullopt;
 }
 
-std::string marker_text(std::string_view raw, std::string_view first) {
+std::string marker_text(std::string_view raw, std::string_view first,
+                        const std::vector<std::string>& rules,
+                        bool has_rule_list) {
   std::string marker;
   if (first == "noqa")
     marker = "noqa: complexipy";
@@ -117,6 +129,14 @@ std::string marker_text(std::string_view raw, std::string_view first) {
     marker = "cognity: ignore";
   else
     marker = "complexipy: ignore";
+  if (has_rule_list) {
+    marker.push_back('[');
+    for (size_t i = 0; i < rules.size(); ++i) {
+      if (i > 0) marker.push_back(',');
+      marker += rules[i];
+    }
+    marker.push_back(']');
+  }
   if (raw.starts_with("//")) return "// " + marker;
   if (raw.starts_with("/*")) return "/* " + marker + " */";
   if (raw.starts_with('#')) return "# " + marker;
@@ -148,14 +168,19 @@ IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source)
       const std::string_view text(source.data() + a, b - a);
       const unsigned start_row = ts_node_start_point(node).row;
       std::string_view first;
-      auto row = marker_row(text, start_row, first);
+      std::vector<std::string> rules;
+      bool has_rule_list = false;
+      auto row = marker_row(text, start_row, first, rules, has_rule_list);
       if (row.has_value())
         comments_.push_back(
           MarkerComment{.start_byte = a,
                         .end_byte = b,
                         .end_row = ts_node_end_point(node).row,
                         .marker_row = *row,
-                        .text = marker_text(text, first)});
+                        .text = marker_text(text, first, rules, has_rule_list),
+                        .rules = has_rule_list ? std::move(rules)
+                                               : std::vector<std::string>{},
+                        .whole_function = !has_rule_list});
       continue;
     }
     const uint32_t m = ts_node_named_child_count(node);
@@ -206,7 +231,7 @@ bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
     const bool on_header = c.marker_row >= start_row && c.marker_row <= sig_end;
     const bool above = start_row > 0 && standalone_before(c, start_row);
     if (!on_header && !above) continue;
-    ignored = true;
+    if (c.whole_function) ignored = true;
     const bool duplicate =
       std::ranges::any_of(hits_, [&](const IgnoreHit& hit) {
         return hit.def_start_byte == def_byte &&
@@ -216,7 +241,9 @@ bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
       hits_.push_back(IgnoreHit{.def_start_byte = def_byte,
                                 .def_row = def_start,
                                 .marker_row = c.marker_row,
-                                .comment = c.text});
+                                .comment = c.text,
+                                .rules = c.rules,
+                                .whole_function = c.whole_function});
   }
   return ignored;
 }

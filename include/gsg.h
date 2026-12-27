@@ -67,6 +67,8 @@ struct IgnoreHit {
   unsigned int def_row{0};
   unsigned int marker_row{0};
   std::string comment;
+  std::vector<std::string> rules{};
+  bool whole_function{true};
 };
 
 struct GSGNode {

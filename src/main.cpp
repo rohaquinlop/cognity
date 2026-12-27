@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -22,9 +23,11 @@
 #include "../include/config.h"
 #include "../include/diff.h"
 #include "../include/file_operations.h"
+#include "../include/fix_engine.h"
 #include "../include/function_identity.h"
 #include "../include/languages.h"
 #include "../include/output.h"
+#include "../include/refactor_rules.h"
 #include "../include/snapshot.h"
 #include "../include/sourcing.h"
 
@@ -66,6 +69,13 @@ std::string signed_delta(long long delta) {
   return std::to_string(delta);
 }
 
+struct FileState {
+  std::string path;
+  Language lang{Language::Unknown};
+  std::string decoded;
+  FileAnalysis analysis;
+};
+
 bool write_text_file(const std::string& path, const std::string& content) {
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out.is_open()) return false;
@@ -73,10 +83,54 @@ bool write_text_file(const std::string& path, const std::string& content) {
   return out.good();
 }
 
+void attach_plans_to_functions(Language lang, const std::string& path,
+                               const std::string& source,
+                               std::vector<FunctionComplexity>& functions,
+                               const RuleSet& rules) {
+  for (auto& fn : functions) {
+    fn.refactor_plans.clear();
+    fn.additional_refactor_plans = 0;
+  }
+  RuleFileRequest request;
+  request.language = lang;
+  request.path = path;
+  request.source = &source;
+  for (const auto& fn : functions) {
+    RuleFunctionTarget target;
+    target.name = fn.name;
+    target.is_module = fn.name == "<module>";
+    target.line_start = target.is_module ? 1u : fn.row + 1;
+    target.line_end = target.is_module ? 1u : fn.end_row + 1;
+    target.column_start = fn.start_col + 1;
+    target.complexity = fn.complexity;
+    target.suppressed_rule_ids = fn.suppressed_rule_ids;
+    request.functions.push_back(std::move(target));
+  }
+  auto results = default_rule_registry().build_plans(request, rules);
+  for (auto& result : results) {
+    if (result.target_index >= functions.size()) continue;
+    auto& fn = functions[result.target_index];
+    fn.refactor_plans = std::move(result.plans);
+    fn.additional_refactor_plans = result.additional_plans;
+  }
+}
+
+std::vector<RefactorPlan> plans_above_threshold(
+  const std::vector<FunctionComplexity>& functions, unsigned int max_allowed) {
+  std::vector<RefactorPlan> plans;
+  for (const auto& fn : functions) {
+    if (fn.complexity <= max_allowed) continue;
+    plans.insert(plans.end(), fn.refactor_plans.begin(),
+                 fn.refactor_plans.end());
+  }
+  return plans;
+}
+
 std::string render_format(OutputFormat format,
                           const std::vector<report::Row>& rows,
                           const CLI_ARGUMENTS& args,
-                          const report::DiffBaseline* baseline) {
+                          const report::DiffBaseline* baseline,
+                          bool include_plans) {
   switch (format) {
     case OutputFormat::Csv:
       return report::render_csv(rows, args.sort, args.max_complexity_allowed,
@@ -85,7 +139,7 @@ std::string render_format(OutputFormat format,
     case OutputFormat::Json:
       return report::render_json(rows, args.sort, args.max_complexity_allowed,
                                  args.ignore_complexity, args.detail,
-                                 args.failed);
+                                 args.failed, include_plans);
     case OutputFormat::Gitlab:
       return report::serialize_gitlab(rows, args.max_complexity_allowed,
                                       baseline);
@@ -139,7 +193,7 @@ void print_ignored_report(const std::vector<IgnoredRow>& ignored,
   std::vector<std::string> skipped = sourcing_report.ignored_files;
   std::ranges::sort(skipped);
   auto tail = std::ranges::unique(skipped);
-  skipped.erase(tail.begin(), skipped.end());
+  skipped.erase(tail.begin(), tail.end());
   std::cout << skipped.size()
             << " Python file(s) were skipped by .gitignore, .ignore, or "
                "hidden-path rules:\n";
@@ -180,6 +234,72 @@ bool write_ignored_json(const std::vector<IgnoredRow>& ignored,
   return true;
 }
 
+std::optional<int> run_explain(const std::string& rule_id) {
+  const auto& registry = default_rule_registry();
+  const auto metadata = registry.metadata(rule_id);
+  if (!metadata.has_value()) {
+    std::vector<std::string> ids = registry.registered_rule_ids();
+    std::ranges::sort(ids);
+    std::string valid;
+    for (size_t i = 0; i < ids.size(); ++i) {
+      if (i > 0) valid += ", ";
+      valid += ids[i];
+    }
+    cli_helpers::print_error("Unknown rule id '" +
+                             report::escape_controls(rule_id) +
+                             "'; valid rule ids: " + valid);
+    return 1;
+  }
+  std::cout << metadata->id << ": " << metadata->name << '\n'
+            << "Category: " << rule_category_name(metadata->category) << '\n'
+            << "Applicability: " << applicability_name(metadata->applicability)
+            << '\n'
+            << "Description: " << metadata->description << '\n'
+            << "Documentation: " << metadata->doc_url << '\n';
+  return 0;
+}
+
+struct FixTarget {
+  size_t state_index{0};
+  std::string display;
+  Language lang{Language::Unknown};
+  std::string text;
+  std::vector<RefactorPlan> plans;
+  bool changed{false};
+  bool wrote{false};
+  LineMap line_map{0};
+  std::set<std::tuple<std::string, unsigned int, unsigned int>> reported_skips;
+};
+
+void register_report_line_map(LineMap& map, const FixReport& report) {
+  struct EditInfo {
+    unsigned int line_start;
+    unsigned int removed;
+    unsigned int added;
+  };
+  std::vector<EditInfo> edits;
+  for (const auto& fix : report.applied) {
+    for (const auto& insertion : fix.insertions) {
+      edits.push_back(EditInfo{
+        .line_start = insertion.before_line,
+        .removed = 0,
+        .added = insertion.text.empty() ? 0u : line_count_of(insertion.text),
+      });
+    }
+    edits.push_back(EditInfo{
+      .line_start = fix.line_start,
+      .removed = fix.line_end - fix.line_start + 1,
+      .added = fix.replacement.empty() ? 0u : line_count_of(fix.replacement),
+    });
+  }
+  std::ranges::stable_sort(edits, [](const EditInfo& a, const EditInfo& b) {
+    if (a.line_start != b.line_start) return a.line_start < b.line_start;
+    return a.removed < b.removed;
+  });
+  for (auto& edit : std::views::reverse(edits))
+    map.register_edit(edit.line_start, edit.removed, edit.added);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -206,9 +326,8 @@ int main(int argc, char** argv) {
   }
 
   if (parsed.has_explain) {
-    cli_helpers::print_error(
-      "--explain is not implemented yet (tracked in #52)");
-    return 1;
+    const auto code = run_explain(parsed.args.explain);
+    if (code.has_value()) return *code;
   }
   ConfigLoadOptions load_options;
   load_options.isolated = parsed.has_isolated && parsed.args.isolated;
@@ -224,6 +343,11 @@ int main(int argc, char** argv) {
     return 1;
   }
   CLI_ARGUMENTS cli_args = resolution.args;
+
+  if (!cli_args.explain.empty()) {
+    const auto code = run_explain(cli_args.explain);
+    if (code.has_value()) return *code;
+  }
 
   if (cli_args.paths.empty()) {
     cli_helpers::print_error(
@@ -253,6 +377,19 @@ int main(int argc, char** argv) {
                          legacy_stdout;
   const bool suppress_console = cli_args.quiet || to_stdout;
   const bool collect_ignores = cli_args.report_ignored || !suppress_console;
+  const bool do_fix = cli_args.fix || cli_args.dry_run;
+
+  const auto& rule_registry = default_rule_registry();
+  const auto known_rules = rule_registry.registered_rules();
+  auto [rule_set, unknown_rules] =
+    RuleSet::resolve(cli_args.select, cli_args.ignore, known_rules);
+  for (const auto& unknown : unknown_rules)
+    std::cerr << "Warning: "
+              << report::escape_controls(unknown_rule_warning(unknown)) << '\n';
+  if (!rule_set.has_active_rule(rule_registry.registered_rule_ids()))
+    std::cerr << "Warning: "
+              << report::escape_controls(std::string(no_active_rule_warning()))
+              << '\n';
 
   SourcingReport sourcing_report;
   std::vector<std::string> files;
@@ -280,37 +417,11 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  {
-    std::vector<std::string> requested;
-    if (parsed.has_select) requested.emplace_back("--select");
-    if (parsed.has_ignore) requested.emplace_back("--ignore");
-    if (parsed.has_suggest_refactors && cli_args.suggest_refactors)
-      requested.emplace_back("--suggest-refactors");
-    if (parsed.has_fix && cli_args.fix) requested.emplace_back("--fix");
-    if (parsed.has_dry_run && cli_args.dry_run)
-      requested.emplace_back("--dry-run");
-    if (!requested.empty()) {
-      const bool touches_python =
-        std::ranges::any_of(files,
-                            [](const auto& f) {
-                              return language_from_path(f) == Language::Python;
-                            }) ||
-        sourcing_report.excluded_explicit_python;
-      if (touches_python) {
-        cli_helpers::print_error(requested.front() +
-                                 " is not implemented yet (tracked in #52)");
-        return 1;
-      }
-    }
-  }
-
   for (auto& path : files) path = normalize_report_path(path);
 
   TSParser* parser = ts_parser_new();
   std::string source_code;
-
-  std::vector<report::Row> all_rows;
-  std::vector<FileComplexity> file_entries;
+  std::vector<FileState> file_states;
   std::vector<IgnoredRow> ignored_rows;
   std::vector<RemovableRow> removable_rows;
   const unsigned int max_allowed =
@@ -349,17 +460,162 @@ int main(int argc, char** argv) {
                                               .function = rem.function,
                                               .complexity = rem.complexity});
     }
-    auto& functions_complexity = analysis.functions;
+    std::string decoded;
+    try {
+      decoded = decode_source(source_code, lang);
+    } catch (const std::runtime_error&) {
+      decoded = source_code;
+    }
+    if (cli_args.suggest_refactors || do_fix)
+      attach_plans_to_functions(lang, path, decoded, analysis.functions,
+                                rule_set);
+    file_states.push_back(FileState{.path = path,
+                                    .lang = lang,
+                                    .decoded = std::move(decoded),
+                                    .analysis = std::move(analysis)});
+  }
+
+  std::string fix_console;
+  const bool has_rule_provider = std::ranges::any_of(
+    file_states,
+    [&](const FileState& state) { return rule_registry.supports(state.lang); });
+  if (do_fix && has_rule_provider) {
+    const bool dry_run = cli_args.dry_run;
+    const bool fix_color =
+      cli_args.color == ColorMode::Yes && !cli_args.plain && !cli_args.quiet;
+    std::vector<FixTarget> targets;
+    for (size_t i = 0; i < file_states.size(); ++i) {
+      auto& state = file_states[i];
+      auto plans = plans_above_threshold(state.analysis.functions, max_allowed);
+      if (plans.empty()) continue;
+      FixTarget target;
+      target.state_index = i;
+      target.display = state.path;
+      target.lang = state.lang;
+      target.text = state.decoded;
+      target.plans = std::move(plans);
+      target.line_map = LineMap(line_count_of(target.text));
+      targets.push_back(std::move(target));
+    }
+
+    std::vector<std::string> parts;
+    bool applied_any = false;
+    for (unsigned int pass = 0; pass < 8; ++pass) {
+      bool changed = false;
+      for (auto& target : targets) {
+        if (target.plans.empty()) continue;
+        const std::string before = target.text;
+        SourceValidator validator = [&](const std::string& patched) {
+          return source_parses(patched, target.lang);
+        };
+        FixReport report = apply_fixes(target.text, target.plans, validator);
+        std::vector<SkippedFix> filtered_skips;
+        for (const auto& skipped : report.skipped) {
+          const auto span =
+            target.line_map.original_span(skipped.line_start, skipped.line_end);
+          const auto key =
+            std::make_tuple(skipped.rule_id, span.first, span.second);
+          if (target.reported_skips.insert(key).second)
+            filtered_skips.push_back(skipped);
+        }
+        report.skipped = std::move(filtered_skips);
+
+        if (report.applied.empty()) {
+          if (!dry_run) {
+            const std::string summary = format_fix_summary(
+              target.display, report, fix_color, target.line_map);
+            if (!summary.empty()) parts.push_back(summary);
+          }
+          target.plans.clear();
+          continue;
+        }
+        applied_any = true;
+        changed = true;
+        target.changed = true;
+        if (!dry_run) {
+          if (!write_text_file(target.display, report.patched)) {
+            cli_helpers::print_error("Failed to write " + target.display);
+            had_failure = true;
+            target.plans.clear();
+            target.changed = false;
+            continue;
+          }
+          target.wrote = true;
+        }
+        if (pass > 0) parts.push_back(fix_pass_label(pass + 1, fix_color));
+        parts.push_back(
+          format_fix_diff(target.display, target.text, report, fix_color));
+        if (!dry_run) {
+          const std::string summary = format_fix_summary(
+            target.display, report, fix_color, target.line_map);
+          if (!summary.empty()) parts.push_back(summary);
+        }
+        register_report_line_map(target.line_map, report);
+        target.text = report.patched;
+        (void)before;
+      }
+      if (!changed) break;
+      for (auto& target : targets) {
+        if (!target.changed) continue;
+        try {
+          ts_parser_set_language(
+            parser, language_info(target.lang)->grammar(target.display));
+          FileAnalysis fresh = analyze_file_complexity(
+            target.text, parser, target.lang, cli_args.check_script,
+            cli_args.no_ignore, false, max_allowed);
+          attach_plans_to_functions(target.lang, target.display, target.text,
+                                    fresh.functions, rule_set);
+          target.plans = plans_above_threshold(fresh.functions, max_allowed);
+        } catch (const std::runtime_error&) {
+          target.plans.clear();
+        }
+        target.changed = false;
+      }
+    }
+    if (!applied_any) parts.emplace_back(no_fixes_output());
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (i > 0) fix_console.push_back('\n');
+      fix_console += parts[i];
+    }
+
+    if (!dry_run) {
+      for (auto& target : targets) {
+        if (!target.wrote) continue;
+        auto& state = file_states[target.state_index];
+        state.decoded = target.text;
+        try {
+          ts_parser_set_language(
+            parser, language_info(state.lang)->grammar(state.path));
+          FileAnalysis fresh = analyze_file_complexity(
+            state.decoded, parser, state.lang, cli_args.check_script,
+            cli_args.no_ignore, false, max_allowed);
+          if (cli_args.suggest_refactors)
+            attach_plans_to_functions(state.lang, state.path, state.decoded,
+                                      fresh.functions, rule_set);
+          state.analysis = std::move(fresh);
+        } catch (const std::runtime_error& e) {
+          cli_helpers::print_error("Failed to process " + state.path + ": " +
+                                   e.what());
+          had_failure = true;
+        }
+      }
+    }
+  }
+
+  std::vector<report::Row> all_rows;
+  std::vector<FileComplexity> file_entries;
+  for (auto& state : file_states) {
+    auto& functions_complexity = state.analysis.functions;
     report::sort_functions_stored(functions_complexity);
     for (const auto& fn : functions_complexity) {
       unsigned int line_end = fn.end_row + 1;
-      if (fn.name == "<module>") line_end = count_source_lines(source_code);
+      if (fn.name == "<module>") line_end = count_source_lines(state.decoded);
       all_rows.push_back(
-        report::Row{.file = path, .fn = fn, .line_end = line_end});
+        report::Row{.file = state.path, .fn = fn, .line_end = line_end});
     }
     FileComplexity file_entry;
-    file_entry.path = path;
-    file_entry.file_name = report::file_name_for(path);
+    file_entry.path = state.path;
+    file_entry.file_name = report::file_name_for(state.path);
     file_entry.functions = functions_complexity;
     file_entries.push_back(std::move(file_entry));
   }
@@ -547,9 +803,12 @@ int main(int argc, char** argv) {
         : 1;
   }
 
+  const bool show_plans = cli_args.suggest_refactors && !cli_args.dry_run;
+
   if (to_stdout) {
-    const std::string content =
-      render_format(effective_formats[0], all_rows, cli_args, baseline_ptr);
+    const std::string content = render_format(effective_formats[0], all_rows,
+                                              cli_args, baseline_ptr,
+                                              show_plans);
     std::cout << content;
   } else if (has_new_formats) {
     std::vector<report::ResolvedOutput> resolved;
@@ -561,8 +820,8 @@ int main(int argc, char** argv) {
       return 1;
     }
     for (const auto& output : resolved) {
-      const std::string content =
-        render_format(output.format, all_rows, cli_args, baseline_ptr);
+      const std::string content = render_format(
+        output.format, all_rows, cli_args, baseline_ptr, show_plans);
       if (!write_text_file(output.path, content)) {
         cli_helpers::print_error("Failed to write report to " + output.path);
         ts_parser_delete(parser);
@@ -576,14 +835,18 @@ int main(int argc, char** argv) {
                           cli_args.max_complexity_allowed,
                           cli_args.ignore_complexity, cli_args.quiet,
                           cli_args.detail, cli_args.failed, cli_args.plain,
-                          cli_args.top, cli_args.color);
+                          cli_args.top, cli_args.color, show_plans);
     }
   } else if (!suppress_console) {
     report::print_table(all_rows, cli_args.sort, cli_args.max_function_width,
                         cli_args.max_complexity_allowed,
                         cli_args.ignore_complexity, cli_args.quiet,
                         cli_args.detail, cli_args.failed, cli_args.plain,
-                        cli_args.top, cli_args.color);
+                        cli_args.top, cli_args.color, show_plans);
+  }
+
+  if (!suppress_console && !fix_console.empty()) {
+    std::cout << fix_console << '\n';
   }
 
   if (cli_args.report_ignored) {

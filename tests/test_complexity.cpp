@@ -2578,7 +2578,8 @@ static bool run_config_tests() {
     }
     check(saw_shadow,
           "cognity.toml should be reported as shadowed by pyproject.toml");
-    check(saw_deferred, "deferred #52/#53 config keys should produce warnings");
+    check(!saw_deferred,
+          "implemented #52/#53 config keys should not warn as deferred");
 
     write_config_file(dir.path / "pyproject.toml",
                       "[project]\nkind = \"library\"\n"

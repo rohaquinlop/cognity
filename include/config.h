@@ -33,6 +33,12 @@ struct ConfigPresence {
   bool check_script = false;
   bool snapshot_create = false;
   bool snapshot_ignore = false;
+  bool select = false;
+  bool ignore = false;
+  bool suggest_refactors = false;
+  bool fix = false;
+  bool dry_run = false;
+  bool explain = false;
 };
 
 struct LoadedConfig {

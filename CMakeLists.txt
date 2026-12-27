@@ -139,6 +139,9 @@ set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/refactor_rules.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/fix_engine.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/rules/python_rules.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/languages.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/gsg_builder_base.cpp"
@@ -169,6 +172,9 @@ target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 add_executable(cognity_tests
   tests/test_complexity.cpp
   src/cognitive_complexity.cpp
+  src/refactor_rules.cpp
+  src/fix_engine.cpp
+  src/rules/python_rules.cpp
   src/recursion.cpp
   src/languages.cpp
   src/builders/gsg_builder_base.cpp
@@ -223,4 +229,10 @@ add_test(
   COMMAND ${CMAKE_COMMAND}
     -DCOGNITY=$<TARGET_FILE:cognity>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_workflows.cmake
+)
+add_test(
+  NAME cognity_cli_rules
+  COMMAND ${CMAKE_COMMAND}
+    -DCOGNITY=$<TARGET_FILE:cognity>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_rules.cmake
 )
