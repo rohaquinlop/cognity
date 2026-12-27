@@ -178,6 +178,8 @@ add_executable(cognity_lsp
   "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/refactor_rules.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/rules/python_rules.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/languages.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/gsg_builder_base.cpp"
