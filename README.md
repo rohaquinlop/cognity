@@ -53,6 +53,15 @@ cognity src/generated.py --exclude 'src/generated/**' --force-exclude
 cognity src --report-ignored
 cognity src --no-ignore
 
+# Compare against a git reference, staged changes, or a snapshot baseline
+cognity src --diff HEAD~1
+cognity src --diff-only main
+cognity src --staged
+cognity src --snapshot-create --max-complexity-allowed 15
+
+# Store per-function history in a custom cache directory
+cognity src --cache-dir .cache/cognity
+
 # Quiet mode (no output, exit code only)
 cognity . -mx 10 -q
 
@@ -88,6 +97,20 @@ Inline ignore markers follow #41: `cognity: ignore` is canonical, and
 `--no-ignore` analyzes suppressed functions. `--report-ignored` lists marker
 locations. Cognity also reports ignore comments that are no longer necessary
 because their function is within the allowed complexity.
+
+Diff and snapshot workflows follow Complexipy 9.0.0. `--diff <ref>` compares
+the working tree against a git reference and exits 1 for a NEW or REGRESSED
+function above the threshold. A file move or function rename passes when the
+body is unchanged and the removed function is at least as complex.
+`--diff-only <ref>` shows the same report without the diff gate. `--staged`
+compares the git index against `HEAD` or the selected reference. Without git,
+or with a missing reference, Cognity prints a warning and treats the affected
+functions as NEW. `--snapshot-create` writes `complexipy-snapshot.json`;
+`--snapshot-ignore` skips snapshot checks. Snapshots keep entries for files
+outside the run and key duplicate function names as `name#2`, `name#3`.
+`--cache-dir` selects the per-function cache directory; previous complexity
+appears in console output as a delta note. All supported languages use the
+same function identity rules.
 
 See [docs/cli-parity.md](docs/cli-parity.md) for the full Complexipy 9.0.0
 option table and deferred issue ownership.
@@ -131,14 +154,27 @@ no-ignore = false
 report-ignored = false
 force-exclude = false
 check-script = false # include module scope and <module> row
+snapshot-create = false # rewrite complexipy-snapshot.json on each run
+snapshot-ignore = false # skip snapshot checks
+cache-dir = ".complexipy_cache"
 ```
 
 `cognity.toml` accepts the same keys and also snake_case names such as
-`max_complexity`. Keys owned by #52 and #53 (`select`, `ignore`,
-`snapshot-create`, `snapshot-ignore`, `cache-dir`, `[diff]`, and related
-workflow keys) are validated and produce a warning because they are ignored
-until those features land. Their CLI flags are parsed and rejected with a
-clear error until #52/#53 implement their behavior.
+`max_complexity`. `[diff]` sets the default comparison policy:
+
+```toml
+[diff]
+branch = "main" # default reference for --diff and --diff-only
+staged = true # compare staged changes by default
+```
+
+`branch = ""` disables the section, including `staged`. CLI flags override
+config values. Config values that change the exit-code gate print a warning
+unless the matching CLI flag or `--isolated` pins the run. Config `paths`,
+`output`, and `cache-dir` must stay inside the invocation directory; pass
+paths outside it on the command line. Keys owned by #52 (`select`, `ignore`,
+`explain`, and the fix flags) are validated and produce a warning because they
+are ignored until #52 lands.
 
 ## Supported Languages
 

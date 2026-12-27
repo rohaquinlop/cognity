@@ -14,19 +14,19 @@ ported). Deferred behavior names its owning issue.
 | `--select <SELECT>` | adapt | Parsed into `CLI_ARGUMENTS.select`. Rule behavior is deferred to #52; rejected on Python until #52, inert on non-Python languages. |
 | `--ignore <IGNORE>` | adapt | Parsed into `CLI_ARGUMENTS.ignore`. Rule behavior is deferred to #52; rejected on Python until #52, inert on non-Python languages. |
 | `--max-complexity-allowed <N>` | port | Cognity keeps `--max-complexity` and `-mx` as old aliases. |
-| `--snapshot-create[=bool]` | adapt | Parsed and rejected until #53 lands snapshot workflows. |
-| `--snapshot-ignore[=bool]` | adapt | Parsed and rejected until #53 lands snapshot workflows. |
+| `--snapshot-create[=bool]` | port | Writes `complexipy-snapshot.json` with functions above the threshold. Preserves entries for files outside the run, drops deleted files on rewrite, and keys duplicate names as `name#2`, `name#3`. |
+| `--snapshot-ignore[=bool]` | port | Skips snapshot comparison and rewriting, falling back to the absolute threshold. |
 | `-q, --quiet[=bool]` | port | Supports `--quiet=false` and short boolean forms. |
 | `-i, --ignore-complexity[=bool]` | port | Supports equals-form boolean overrides. |
 | `-f, --failed[=bool]` | port | Filters console, JSON, and CSV output to functions over the threshold. |
 | `-C, --color <auto|yes|no>` | port | Controls ANSI output; `--plain` disables color. |
 | `-s, --sort <asc|desc|file_name>` | adapt | Cognity accepts the old `name` alias for `file_name` and defaults to `asc`. JSON, GitLab, and SARIF keep stored order. CSV sorts by complexity; `asc` keeps stable tie order and `desc` reverses tie order. `file_name` sorts by path and file name. Console and plain sort within each file and keep file order. `--top` sorts descending with stable tie order. |
 | `--output <OUTPUT>` | port | File, directory, or `-` for stdout with one format. |
-| `--cache-dir <CACHE_DIR>` | adapt | Parsed and rejected until #53 lands cache workflows. |
+| `--cache-dir <CACHE_DIR>` | port | Stores per-function cache data in `<dir>/v/cache/functions` with `.gitignore`, `CACHEDIR.TAG`, and `README.md`. Defaults to `.complexipy_cache`; config `cache-dir` must stay inside the invocation directory. |
 | `--output-format <csv|json|gitlab|sarif>` | port | Comma-separated and repeatable. Writes default `complexipy-results.*` files when `--output` is absent. |
-| `-d, --diff <DIFF>` | adapt | Short `-d` now means diff. Parsed and rejected until #53. Cognity detail is long-only `--detail`. |
-| `--diff-only <DIFF>` | adapt | Parsed and rejected until #53. |
-| `--staged[=bool]` | adapt | Parsed and rejected until #53. |
+| `-d, --diff <DIFF>` | port | Short `-d` means diff; Cognity detail is long-only `--detail`. Compares the working tree with a git reference and fails NEW or REGRESSED functions above the threshold. Unchanged bodies that move or rename pass. Outside git or with a missing reference, functions report as NEW with a warning. Applies to every supported language with the same function keys. |
+| `--diff-only <DIFF>` | port | Shows the diff table without the diff gate; the normal threshold still decides the exit code. |
+| `--staged[=bool]` | port | Compares the git index against `HEAD` or the selected reference. Outside a git repository it warns and the staged diff does not decide the exit code. |
 | `-t, --top <TOP>` | port | Positive count; forces descending display order and truncates console output. |
 | `--plain[=bool]` | port | Prints `path:line function complexity` lines and suppresses banners/table output. Conflicts with `--quiet` on presence, even with `=false`. Escapes control and bidirectional characters. |
 | `--suggest-refactors[=bool]` | adapt | Parsed; behavior is deferred to #52. Rejected on Python until #52, inert on non-Python languages. |
@@ -75,8 +75,22 @@ Complexipy. Console output escapes control and bidirectional characters.
 
 Exit codes match Complexipy 9.0.0: `0` success, `1` threshold failure or run
 error, and `2` CLI usage or parse error. `scripts/check.sh` keeps its own exit
-codes. Config keys owned by #52 and #53 are validated and warn that they are
-ignored until those features land.
+codes. Config keys owned by #52 are validated and warn that they are ignored
+until #52 lands. The #53 keys (`snapshot-create`, `snapshot-ignore`,
+`cache-dir`, and `[diff]`) apply; config values that change the gate print a
+warning unless a CLI flag or `--isolated` pins the run.
+
+## Diff, snapshot, and cache
+
+`--diff` and `--staged` use the function keys `name`, `name#2`, `name#3` in
+source order for duplicate names, including property getters and setters.
+`--failed` lists only functions the active gate fails, and console rows mark
+functions above the threshold that pass a gate as `ALLOWED`. `--plain` and
+`--quiet` keep their #39 behavior. Diff runs add `baselineState` to SARIF
+results; when the diff decides the exit code, SARIF levels and GitLab
+severities mark failing and allowed findings. JSON and CSV keep the #47
+schema. `--diff` and `--diff-only` compare every supported language; git
+warnings for unresolved files and missing references go to stderr.
 
 ## Stale ignore reporting
 

@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -14,13 +15,17 @@
 #include <io.h>
 #endif
 
+#include "../include/cache.h"
 #include "../include/cli_arguments.h"
 #include "../include/cli_helpers.h"
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
+#include "../include/diff.h"
 #include "../include/file_operations.h"
+#include "../include/function_identity.h"
 #include "../include/languages.h"
 #include "../include/output.h"
+#include "../include/snapshot.h"
 #include "../include/sourcing.h"
 
 static unsigned int count_source_lines(const std::string& code) {
@@ -56,6 +61,11 @@ struct RemovableRow {
   unsigned int complexity{0};
 };
 
+std::string signed_delta(long long delta) {
+  if (delta > 0) return "+" + std::to_string(delta);
+  return std::to_string(delta);
+}
+
 bool write_text_file(const std::string& path, const std::string& content) {
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out.is_open()) return false;
@@ -65,7 +75,8 @@ bool write_text_file(const std::string& path, const std::string& content) {
 
 std::string render_format(OutputFormat format,
                           const std::vector<report::Row>& rows,
-                          const CLI_ARGUMENTS& args) {
+                          const CLI_ARGUMENTS& args,
+                          const report::DiffBaseline* baseline) {
   switch (format) {
     case OutputFormat::Csv:
       return report::render_csv(rows, args.sort, args.max_complexity_allowed,
@@ -76,9 +87,11 @@ std::string render_format(OutputFormat format,
                                  args.ignore_complexity, args.detail,
                                  args.failed);
     case OutputFormat::Gitlab:
-      return report::serialize_gitlab(rows, args.max_complexity_allowed);
+      return report::serialize_gitlab(rows, args.max_complexity_allowed,
+                                      baseline);
     case OutputFormat::Sarif:
-      return report::serialize_sarif(rows, args.max_complexity_allowed);
+      return report::serialize_sarif(rows, args.max_complexity_allowed,
+                                     baseline);
   }
   return {};
 }
@@ -197,26 +210,6 @@ int main(int argc, char** argv) {
       "--explain is not implemented yet (tracked in #52)");
     return 1;
   }
-  if (parsed.has_diff || parsed.has_diff_only || parsed.has_cache_dir ||
-      (parsed.has_staged && parsed.args.staged) ||
-      (parsed.has_snapshot_create && parsed.args.snapshot_create) ||
-      (parsed.has_snapshot_ignore && parsed.args.snapshot_ignore)) {
-    std::string option = "--diff";
-    if (parsed.has_diff_only)
-      option = "--diff-only";
-    else if (parsed.has_cache_dir)
-      option = "--cache-dir";
-    else if (parsed.has_staged)
-      option = "--staged";
-    else if (parsed.has_snapshot_create)
-      option = "--snapshot-create";
-    else if (parsed.has_snapshot_ignore)
-      option = "--snapshot-ignore";
-    cli_helpers::print_error(option +
-                             " is not implemented yet (tracked in #53)");
-    return 1;
-  }
-
   ConfigLoadOptions load_options;
   load_options.isolated = parsed.has_isolated && parsed.args.isolated;
   if (parsed.has_config) load_options.config_path = parsed.args.config_path;
@@ -313,6 +306,7 @@ int main(int argc, char** argv) {
   std::string source_code;
 
   std::vector<report::Row> all_rows;
+  std::vector<FileComplexity> file_entries;
   std::vector<IgnoredRow> ignored_rows;
   std::vector<RemovableRow> removable_rows;
   const unsigned int max_allowed =
@@ -359,6 +353,11 @@ int main(int argc, char** argv) {
       all_rows.push_back(
         report::Row{.file = path, .fn = fn, .line_end = line_end});
     }
+    FileComplexity file_entry;
+    file_entry.path = path;
+    file_entry.file_name = report::file_name_for(path);
+    file_entry.functions = functions_complexity;
+    file_entries.push_back(std::move(file_entry));
   }
 
   std::ranges::sort(ignored_rows, [](const IgnoredRow& a, const IgnoredRow& b) {
@@ -371,13 +370,178 @@ int main(int argc, char** argv) {
                       return a.line < b.line;
                     });
 
-  bool any_exceeds = report::any_exceeds(
-    all_rows, cli_args.max_complexity_allowed, cli_args.ignore_complexity);
-  const int exit_code = had_failure ? 1 : (any_exceeds ? 1 : 0);
+  const std::string snapshot_path = "./complexipy-snapshot.json";
+  SnapshotEvaluation snap = evaluate_snapshot(
+    cli_args.snapshot_create, cli_args.snapshot_ignore, !cli_args.dry_run,
+    snapshot_path, max_allowed, file_entries);
+  if (!snap.error.empty()) {
+    cli_helpers::print_error(snap.error);
+    ts_parser_delete(parser);
+    return 1;
+  }
+
+  std::string diff_ref = cli_args.diff;
+  std::string diff_only_ref = cli_args.diff_only;
+  if (!diff_ref.empty() && !diff_only_ref.empty()) {
+    std::cerr << "Warning: --diff and --diff-only both set. Using --diff-only "
+                 "(visual only, no enforcement).\n";
+  }
+  if (cli_args.staged && diff_ref.empty() && diff_only_ref.empty())
+    diff_ref = "HEAD";
+  if (!diff_only_ref.empty() && !diff_ref.empty()) diff_ref.clear();
+  const bool enforce_diff = !diff_ref.empty();
+  const bool has_diff = !diff_ref.empty() || !diff_only_ref.empty();
+  DiffResult diff_result;
+  if (has_diff) {
+    DiffOptions options;
+    options.invocation_path = ".";
+    options.git_ref = !diff_ref.empty() ? diff_ref : diff_only_ref;
+    options.staged = cli_args.staged;
+    options.enforce = enforce_diff;
+    options.max_complexity_allowed = max_allowed;
+    options.no_ignore = cli_args.no_ignore;
+    options.paths = cli_args.paths;
+    options.excludes = cli_args.excludes;
+    options.languages = cli_args.languages;
+    diff_result = compute_run_diff(file_entries, options);
+    for (const auto& warning : diff_result.warnings)
+      std::cerr << "Warning: " << report::escape_controls(warning) << '\n';
+    if (diff_result.staged_unavailable) {
+      std::cerr
+        << "Warning: --staged requires a git repository; skipping the staged "
+           "diff, so the threshold does not decide the exit code.\n";
+    }
+  }
+
+  std::map<std::tuple<std::string, std::string, unsigned int>, std::string>
+    row_keys;
+  for (const auto& file : file_entries) {
+    const auto keys = identity::function_keys(file.functions);
+    for (std::size_t i = 0; i < file.functions.size(); ++i) {
+      row_keys[{file.path, file.functions[i].name, file.functions[i].row}] =
+        keys[i];
+    }
+  }
+  std::optional<std::set<std::pair<std::string, std::string>>> diff_failures;
+  if (diff_result.has_verdicts &&
+      diff_result.verdicts.size() == diff_result.report.entries.size()) {
+    std::set<std::pair<std::string, std::string>> failures;
+    for (std::size_t i = 0; i < diff_result.verdicts.size(); ++i) {
+      if (diff_result.verdicts[i].kind == VerdictKind::Fails) {
+        failures.insert({diff_result.report.entries[i].file_path,
+                         diff_result.report.entries[i].func_name});
+      }
+    }
+    diff_failures = std::move(failures);
+  }
+  std::optional<SnapshotMap> active_snapshot;
+  if (snap.should_run && snap.active_map.has_value())
+    active_snapshot = snap.active_map;
+
+  std::optional<PreviousFunctions> previous_functions;
+  if (!cli_args.dry_run && !file_entries.empty()) {
+    std::optional<std::string> cache_dir;
+    if (!cli_args.cache_dir.empty()) cache_dir = cli_args.cache_dir;
+    previous_functions =
+      remember_previous_functions(".", cli_args.paths, file_entries, cache_dir);
+  }
+
+  bool display_ok = true;
+  for (auto& row : all_rows) {
+    const auto key_it = row_keys.find({row.file, row.fn.name, row.fn.row});
+    const std::string key =
+      key_it == row_keys.end() ? row.fn.name : key_it->second;
+    row.identity_key = key;
+    const std::string file_name = report::file_name_for(row.file);
+    const bool over =
+      std::cmp_greater(row.fn.complexity, cli_args.max_complexity_allowed);
+    bool passes = false;
+    if (diff_failures.has_value()) {
+      if (diff_failures->contains({row.file, key})) {
+        passes = false;
+      } else if (!active_snapshot.has_value() || !over) {
+        passes = true;
+      } else {
+        const auto it =
+          active_snapshot->find(SnapshotKey{row.file, file_name, key});
+        passes =
+          it != active_snapshot->end() && row.fn.complexity <= it->second;
+      }
+    } else if (!over) {
+      passes = true;
+    } else if (active_snapshot.has_value()) {
+      const auto it =
+        active_snapshot->find(SnapshotKey{row.file, file_name, key});
+      passes = it != active_snapshot->end() && row.fn.complexity <= it->second;
+    }
+    row.passing = passes;
+    if (!passes) display_ok = false;
+    if (previous_functions.has_value() && over) {
+      const PreviousFunctions& previous = *previous_functions;
+      const auto it = previous.find({row.file, file_name, row.fn.name});
+      if (it == previous.end()) {
+        row.delta_note =
+          " (new, \xCE\x94 = +" + std::to_string(row.fn.complexity) + ")";
+      } else if (it->second != row.fn.complexity) {
+        const long long delta = static_cast<long long>(row.fn.complexity) -
+                                static_cast<long long>(it->second);
+        row.delta_note = " (last: " + std::to_string(it->second) +
+                         ", \xCE\x94 = " + signed_delta(delta) + ")";
+      }
+    }
+  }
+
+  std::optional<report::DiffBaseline> diff_baseline;
+  if (diff_result.report_available && has_diff) {
+    report::DiffBaseline baseline;
+    if (diff_result.has_verdicts &&
+        diff_result.verdicts.size() == diff_result.report.entries.size()) {
+      for (std::size_t i = 0; i < diff_result.report.entries.size(); ++i) {
+        const auto& entry = diff_result.report.entries[i];
+        if (!entry.new_complexity.has_value()) continue;
+        std::optional<unsigned int> previous = entry.old_complexity;
+        if (diff_result.verdicts[i].kind == VerdictKind::Replaces)
+          previous =
+            diff_result.report.entries[diff_result.verdicts[i].replaces_index]
+              .old_complexity;
+        baseline.complexities[{entry.file_path, entry.func_name}] = previous;
+      }
+    } else if (diff_result.report_available) {
+      for (const auto& entry : diff_result.report.entries) {
+        if (!entry.new_complexity.has_value()) continue;
+        baseline.complexities[{entry.file_path, entry.func_name}] =
+          entry.old_complexity;
+      }
+    }
+    if (enforce_diff) {
+      std::set<std::pair<std::string, std::string>> failing;
+      for (const auto& row : all_rows) {
+        if (row.passing.has_value() && !*row.passing)
+          failing.insert({row.file, row.identity_key});
+      }
+      baseline.failing = std::move(failing);
+    }
+    diff_baseline = std::move(baseline);
+  }
+  const report::DiffBaseline* baseline_ptr =
+    diff_baseline.has_value() ? &*diff_baseline : nullptr;
+
+  const bool paths_ok = !had_failure;
+  const bool snapshot_ok = snap.snapshot_ok;
+  const bool diff_ok = !diff_result.has_verdicts || diff_result.diff_ok;
+  int exit_code = 0;
+  if (enforce_diff) {
+    exit_code = (diff_ok && paths_ok && snapshot_ok) ? 0 : 1;
+  } else {
+    exit_code =
+      ((display_ok || cli_args.ignore_complexity) && snapshot_ok && paths_ok)
+        ? 0
+        : 1;
+  }
 
   if (to_stdout) {
     const std::string content =
-      render_format(effective_formats[0], all_rows, cli_args);
+      render_format(effective_formats[0], all_rows, cli_args, baseline_ptr);
     std::cout << content;
   } else if (has_new_formats) {
     std::vector<report::ResolvedOutput> resolved;
@@ -390,7 +554,7 @@ int main(int argc, char** argv) {
     }
     for (const auto& output : resolved) {
       const std::string content =
-        render_format(output.format, all_rows, cli_args);
+        render_format(output.format, all_rows, cli_args, baseline_ptr);
       if (!write_text_file(output.path, content)) {
         cli_helpers::print_error("Failed to write report to " + output.path);
         ts_parser_delete(parser);
@@ -445,6 +609,21 @@ int main(int argc, char** argv) {
                 << " complexity=" << row.complexity << "  "
                 << report::escape_controls(row.comment) << '\n';
     }
+  }
+
+  if (!suppress_console && snap.should_run) {
+    if (snap.messages.empty()) {
+      std::cout << "Snapshot watermark passed. Baseline stored at "
+                << report::escape_controls(snapshot_path) << '\n';
+    } else {
+      for (const auto& message : snap.messages) {
+        std::cout << "Snapshot watermark: " << report::escape_controls(message)
+                  << '\n';
+      }
+    }
+  }
+  if (!suppress_console && diff_result.report_available) {
+    std::cout << render_diff(diff_result) << '\n';
   }
 
   ts_parser_delete(parser);

@@ -50,23 +50,25 @@ inline void print_usage() {
        "printing\n"
        "       --check-script[=true|false]\n"
        "                                Include module scope and <module> row\n"
+       "       --snapshot-create[=true|false]\n"
+       "                                Save violations to "
+       "complexipy-snapshot.json\n"
+       "       --snapshot-ignore[=true|false]\n"
+       "                                Skip snapshot comparison\n"
+       "  -d,  --diff <ref>             Compare against a git ref\n"
+       "       --diff-only <ref>        Show a git diff without enforcement\n"
+       "       --staged[=true|false]    Compare staged changes\n"
+       "       --cache-dir <path>       Analysis cache directory\n"
        "  -h,  --help                   Show this help and exit\n"
        "  -V,  --version                Show version and exit\n"
        "\n"
-       "Reserved options (parsed; behavior lands with #52/#53):\n"
+       "Reserved options (parsed; behavior lands with #52):\n"
        "       --select <list>          Refactoring rule selection (#52)\n"
        "       --ignore <list>          Refactoring rule ignore list (#52)\n"
        "       --suggest-refactors[=true|false] (#52)\n"
        "       --fix[=true|false]       Apply safe fixes (#52)\n"
        "       --dry-run[=true|false]   Show fixes without writing (#52)\n"
        "       --explain <RULE>         Explain a refactoring rule (#52)\n"
-       "       --snapshot-create[=true|false] (#53)\n"
-       "       --snapshot-ignore[=true|false] (#53)\n"
-       "  -d,  --diff <ref>             Compare against a git ref (#53)\n"
-       "       --diff-only <ref>        Show a git diff without enforcement "
-       "(#53)\n"
-       "       --staged[=true|false]    Compare staged changes (#53)\n"
-       "       --cache-dir <path>       Analysis cache directory (#53)\n"
        "\n"
        "Note: place options after paths; directories are scanned recursively.\n"
        "\n"
@@ -128,6 +130,22 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
     if (file_cfg.present.excludes) cli_args.excludes = file_cfg.args.excludes;
     if (file_cfg.present.check_script)
       cli_args.check_script = file_cfg.args.check_script;
+    if (file_cfg.present.snapshot_create)
+      cli_args.snapshot_create = file_cfg.args.snapshot_create;
+    if (file_cfg.present.snapshot_ignore)
+      cli_args.snapshot_ignore = file_cfg.args.snapshot_ignore;
+    if (file_cfg.cache_dir.has_value())
+      cli_args.cache_dir = *file_cfg.cache_dir;
+    if (file_cfg.diff_only.has_value())
+      cli_args.diff_only = *file_cfg.diff_only;
+    const bool section_active =
+      !(file_cfg.diff_branch.has_value() && file_cfg.diff_branch->empty());
+    if (section_active) {
+      if (file_cfg.diff_branch.has_value() && cli_args.diff_only.empty())
+        cli_args.diff = *file_cfg.diff_branch;
+      if (file_cfg.diff_staged.has_value())
+        cli_args.staged = *file_cfg.diff_staged;
+    }
   }
 
   // Apply CLI overrides where present.
@@ -166,8 +184,14 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
     cli_args.snapshot_create = parsed.args.snapshot_create;
   if (parsed.has_snapshot_ignore)
     cli_args.snapshot_ignore = parsed.args.snapshot_ignore;
-  if (parsed.has_diff) cli_args.diff = parsed.args.diff;
-  if (parsed.has_diff_only) cli_args.diff_only = parsed.args.diff_only;
+  if (parsed.has_diff) {
+    cli_args.diff = parsed.args.diff;
+    if (!parsed.has_diff_only) cli_args.diff_only.clear();
+  }
+  if (parsed.has_diff_only) {
+    cli_args.diff_only = parsed.args.diff_only;
+    cli_args.diff.clear();
+  }
   if (parsed.has_staged) cli_args.staged = parsed.args.staged;
   if (parsed.has_cache_dir) cli_args.cache_dir = parsed.args.cache_dir;
   if (parsed.has_suggest_refactors)

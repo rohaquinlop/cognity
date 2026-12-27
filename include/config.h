@@ -31,6 +31,8 @@ struct ConfigPresence {
   bool max_fn_width = false;
   bool languages = false;
   bool check_script = false;
+  bool snapshot_create = false;
+  bool snapshot_ignore = false;
 };
 
 struct LoadedConfig {
@@ -42,8 +44,10 @@ struct LoadedConfig {
   // Complexipy-compatible path and diff settings, validated before use.
   std::optional<std::string> output;
   std::optional<std::string> cache_dir;
+  bool cache_dir_not_string = false;
   std::optional<std::string> diff_branch;
   std::optional<bool> diff_staged;
+  std::optional<std::string> diff_only;
   std::vector<std::string> deferred_keys;
 };
 

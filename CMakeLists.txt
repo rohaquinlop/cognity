@@ -134,6 +134,9 @@ set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/snapshot.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
@@ -157,6 +160,7 @@ target_link_libraries(cognity PRIVATE
   ts_c
   ts_cpp
   tree_sitter
+  nlohmann_json::nlohmann_json
 )
 
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
@@ -178,6 +182,9 @@ add_executable(cognity_tests
   src/file_operations.cpp
   src/cli_arguments.cpp
   src/config.cpp
+  src/diff.cpp
+  src/snapshot.cpp
+  src/cache.cpp
 )
 target_link_libraries(cognity_tests PRIVATE
   ts_python

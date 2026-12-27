@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -124,6 +126,30 @@ struct Row {
   std::string file;
   FunctionComplexity fn;
   unsigned int line_end = 0;
+  std::optional<bool> passing;
+  std::string delta_note;
+  std::string identity_key;
+};
+
+struct DiffBaseline {
+  std::map<std::pair<std::string, std::string>, std::optional<unsigned int>>
+    complexities;
+  std::optional<std::set<std::pair<std::string, std::string>>> failing;
+
+  [[nodiscard]] std::string_view state(std::string_view path,
+                                       std::string_view key,
+                                       unsigned int complexity) const {
+    const auto it = complexities.find({std::string(path), std::string(key)});
+    if (it == complexities.end()) return "unchanged";
+    if (!it->second.has_value()) return "new";
+    return *it->second != complexity ? "updated" : "unchanged";
+  }
+
+  [[nodiscard]] std::optional<bool> fails(std::string_view path,
+                                          std::string_view key) const {
+    if (!failing.has_value()) return std::nullopt;
+    return failing->contains({std::string(path), std::string(key)});
+  }
 };
 
 [[nodiscard]] inline unsigned int row_line_start(const Row& row) {
@@ -419,8 +445,9 @@ inline void append_json_string(std::string& out, const std::string& text) {
   return out;
 }
 
-[[nodiscard]] inline std::string serialize_gitlab(const std::vector<Row>& rows,
-                                                  int max_complexity_allowed) {
+[[nodiscard]] inline std::string serialize_gitlab(
+  const std::vector<Row>& rows, int max_complexity_allowed,
+  const DiffBaseline* baseline = nullptr) {
   std::string out = "[";
   bool first = true;
   for (const auto& row : rows) {
@@ -444,15 +471,22 @@ inline void append_json_string(std::string& out, const std::string& text) {
     out += ",\n    \"location\": {\n      \"lines\": {\n        \"begin\": " +
            std::to_string(row_line_start(row)) + "\n      },\n      \"path\": ";
     append_json_string(out, path);
-    out += "\n    },\n    \"severity\": \"minor\"\n  }";
+    out += "\n    },\n    \"severity\": \"";
+    const std::string key =
+      row.identity_key.empty() ? row.fn.name : row.identity_key;
+    const auto fails =
+      baseline == nullptr ? std::nullopt : baseline->fails(row.file, key);
+    out += !fails.has_value() ? "minor" : (*fails ? "major" : "info");
+    out += "\"\n  }";
   }
   if (first) return "[]\n";
   out += "\n]\n";
   return out;
 }
 
-[[nodiscard]] inline std::string serialize_sarif(const std::vector<Row>& rows,
-                                                 int max_complexity_allowed) {
+[[nodiscard]] inline std::string serialize_sarif(
+  const std::vector<Row>& rows, int max_complexity_allowed,
+  const DiffBaseline* baseline = nullptr) {
   std::string results;
   bool first = true;
   for (const auto& row : rows) {
@@ -460,11 +494,20 @@ inline void append_json_string(std::string& out, const std::string& text) {
       continue;
     if (!first) results.push_back(',');
     first = false;
+    const std::string key =
+      row.identity_key.empty() ? row.fn.name : row.identity_key;
+    const auto fails =
+      baseline == nullptr ? std::nullopt : baseline->fails(row.file, key);
+    const std::string level =
+      !fails.has_value() ? "warning" : (*fails ? "error" : "note");
     const std::string fingerprint =
       sha256_hex("CC001:" + row.file + ":" + row.fn.name + ":" +
                  std::to_string(function_rank_in_file(rows, row)) + ":0");
     results += "\n        {\n";
-    results += "          \"level\": \"warning\",\n";
+    results += R"(          "level": ")";
+    results += level;
+    results.push_back('"');
+    results += ",\n";
     results += "          \"locations\": [\n            {\n";
     results += "              \"logicalLocations\": [\n                {\n";
     results += "                  \"kind\": \"function\",\n";
@@ -496,7 +539,14 @@ inline void append_json_string(std::string& out, const std::string& text) {
     results += "            \"complexipyFindingHash/v1\": ";
     append_json_string(results, fingerprint);
     results += "\n          },\n";
-    results += "          \"ruleId\": \"CC001\"\n        }";
+    results += R"(          "ruleId": "CC001")";
+    if (baseline != nullptr) {
+      results += R"(,
+          "baselineState": ")";
+      results += baseline->state(row.file, key, row.fn.complexity);
+      results.push_back('"');
+    }
+    results += "\n        }";
   }
   std::string out = "{\n";
   out +=
