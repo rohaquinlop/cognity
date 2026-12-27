@@ -229,6 +229,7 @@ void CLikeGSGBuilder::collect_default_args(TSNode n, const string& src,
 
 void CLikeGSGBuilder::emit_default_header(TSNode n, const string& src,
                                           std::vector<GSGNode>& out) {
+  if (ts_node_is_null(n)) return;
   GSGNode header;
   header.kind = GSGNodeKind::Header;
   header.loc = loc(n);

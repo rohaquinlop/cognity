@@ -4378,6 +4378,16 @@ int main() {
       "};\n";
     expect_module(cpp_class, Language::Cpp, 1, false, "cpp class fields off");
     expect_module(cpp_class, Language::Cpp, 2, true, "cpp class fields on");
+    const std::string cpp_nested_struct =
+      "struct Outer {\n"
+      "  struct Inner {\n"
+      "    int x = a ? b : c;\n"
+      "  };\n"
+      "};\n";
+    expect_module(cpp_nested_struct, Language::Cpp, 0, false,
+                  "cpp nested struct declaration off");
+    expect_module(cpp_nested_struct, Language::Cpp, 1, true,
+                  "cpp nested struct declaration on");
     const std::string cpp_class_template =
       "struct S {\n"
       "  template <class T> static constexpr int h = a ? b : c;\n"
