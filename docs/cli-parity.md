@@ -49,7 +49,7 @@ Refactoring rules use the language-neutral rule and plan model in
 no Python syntax belongs in shared rule types. Python is the only registered
 provider now and implements rules compatible with Complexipy 9.0.0. Rule flags
 are inert on languages without a provider. Inline bracketed markers such as
-`# complexipy: ignore[C007]` suppress specific rules or groups.
+`# complexipy: ignore[C007]` suppress specific rule IDs only.
 
 ## Cognity extensions kept
 
@@ -84,11 +84,12 @@ Complexipy. Console output escapes control and bidirectional characters.
 
 Exit codes match Complexipy 9.0.0: `0` success, `1` threshold failure or run
 error, and `2` CLI usage or parse error. `scripts/check.sh` keeps its own exit
-codes. Config keys `select`, `ignore`, `suggest-refactors`, `fix`, `dry-run`,
-and `explain` configure the Python rule provider. The #53 keys
-(`snapshot-create`, `snapshot-ignore`, `cache-dir`, and `[diff]`) apply; config
-values that change the gate print a warning unless a CLI flag or `--isolated`
-pins the run.
+codes. Config keys `select` and `ignore` configure rule selection for the
+Python rule provider. `--suggest-refactors`, `--fix`, `--dry-run`, and
+`--explain` are CLI-only; config keys with those names are ignored. The #53
+keys (`snapshot-create`, `snapshot-ignore`, `cache-dir`, and `[diff]`) apply;
+config values that change the gate print a warning unless a CLI flag or
+`--isolated` pins the run.
 
 ## Diff, snapshot, and cache
 

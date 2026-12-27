@@ -1174,30 +1174,6 @@ static bool apply_top_level_key(const std::string& raw_key,
     return true;
   }
 
-  if (key == "suggest_refactors" || key == "fix" || key == "dry_run") {
-    bool parsed = false;
-    if (!read_bool(value, parsed, error, raw_key)) return false;
-    if (key == "suggest_refactors") {
-      cfg.args.suggest_refactors = parsed;
-      cfg.present.suggest_refactors = true;
-    } else if (key == "fix") {
-      cfg.args.fix = parsed;
-      cfg.present.fix = true;
-    } else {
-      cfg.args.dry_run = parsed;
-      cfg.present.dry_run = true;
-    }
-    return true;
-  }
-
-  if (key == "explain") {
-    string parsed;
-    if (!read_string(value, parsed, error, raw_key)) return false;
-    cfg.args.explain = std::move(parsed);
-    cfg.present.explain = true;
-    return true;
-  }
-
   // Complexipy-compatible keys that are validated now for future CLI use.
   if (key == "snapshot_create" || key == "snapshot_ignore") {
     bool parsed = false;

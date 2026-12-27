@@ -105,6 +105,36 @@ if(NOT COG_RC EQUAL 0)
 endif()
 require_contains("${COG_OUT}" "C002 Flatten loop body with continue guards" "C002 plan")
 
+# C003 extract_helper and C011 flatten_try plan shape.
+file(WRITE "${rule_dir}/extract_helper.py"
+  "def extract(items):\n    for item in items:\n        if item == 1:\n            a = 1\n        if item == 2:\n            b = 2\n        if item == 3:\n            c = 3\n    return 0\n"
+)
+run_cog("${rule_dir}" extract_helper.py --suggest-refactors --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "C003 plan failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"rule_id\": \"C003\"" "C003 id")
+require_contains("${COG_OUT}" "\"kind\": \"extract_helper\"" "C003 kind")
+require_contains("${COG_OUT}" "\"title\": \"Extract complex block into helper function\"" "C003 title")
+require_contains("${COG_OUT}" "\"line_start\": 2," "C003 line start")
+require_contains("${COG_OUT}" "\"line_end\": 8," "C003 line end")
+require_contains("${COG_OUT}" "\"help\": \"Extract lines 2-8 into a named helper function." "C003 help")
+require_contains("${COG_OUT}" "\"suggestion\": null" "C003 has help not suggestion")
+file(WRITE "${rule_dir}/flatten_try.py"
+  "def nested(a):\n    try:\n        try:\n            x = a\n        except ValueError:\n            x = 1\n    except TypeError:\n        x = 2\n    return x\n"
+)
+run_cog("${rule_dir}" flatten_try.py --suggest-refactors --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "C011 plan failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"rule_id\": \"C011\"" "C011 id")
+require_contains("${COG_OUT}" "\"kind\": \"flatten_try\"" "C011 kind")
+require_contains("${COG_OUT}" "\"title\": \"Flatten nested try/except blocks\"" "C011 title")
+require_contains("${COG_OUT}" "\"line_start\": 2," "C011 line start")
+require_contains("${COG_OUT}" "\"line_end\": 8," "C011 line end")
+require_contains("${COG_OUT}" "\"help\": \"Review if inner try/except can be merged with outer." "C011 help")
+require_contains("${COG_OUT}" "\"suggestion\": null" "C011 has help not suggestion")
+
 # Explain output, case-insensitivity, and unknown ids.
 run_cog("${rule_dir}" --explain C007)
 if(NOT COG_RC EQUAL 0)
@@ -140,6 +170,67 @@ require_contains("${COG_OUT}" "C001" "group complexity")
 require_absent("${COG_OUT}" "C007" "group complexity")
 require_contains("${COG_OUT}" "C001 Flatten nested condition block" "group complexity C007 absent")
 require_absent("${COG_OUT}" "C005" "group complexity")
+
+# Conditional-expression bool counting, column-1 line-2 nodes, module plans,
+# and repeated match subjects/guard columns.
+file(WRITE "${rule_dir}/ternary.py"
+  "def ternary(a, b, c, d):\n    if (a if b and c else d):\n        return 1\n    return 0\n"
+)
+run_cog("${rule_dir}" ternary.py --suggest-refactors --select C005 --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "ternary C005 failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"rule_id\": \"C005\"" "ternary C005 plan")
+require_contains("${COG_OUT}" "\"line_start\": 2," "ternary C005 line")
+require_contains("${COG_OUT}" "\"column_start\": 5," "ternary C005 column")
+
+file(WRITE "${rule_dir}/column.py"
+  "# leading comment\nif a:\n    if b:\n        x = 1\n"
+)
+run_cog("${rule_dir}" column.py --check-script --suggest-refactors --select C007 --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "column plan failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"line_start\": 2," "column-1 line-2 plan")
+require_contains("${COG_OUT}" "\"column_start\": 1," "column-1 line-2 column")
+
+file(WRITE "${rule_dir}/module_plans.py"
+  "class C:\n    if a:\n        if b:\n            x = 1\n\nif flag:\n    def f(a, b, c):\n        if a and b or c:\n            return 1\n"
+)
+run_cog("${rule_dir}" module_plans.py --check-script --suggest-refactors --select C007 --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "module plan failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"function_name\": \"<module>\"" "module plan row")
+require_contains("${COG_OUT}" "\"rule_id\": \"C007\"" "module class body plan")
+require_contains("${COG_OUT}" "\"line_start\": 2," "module class body plan line")
+require_contains("${COG_OUT}" "\"line_end\": 4," "module class body plan end")
+run_cog("${rule_dir}" module_plans.py --check-script --suggest-refactors --select C005 --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "module def stripping failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"function_name\": \"f\"" "nested def function row")
+string(REGEX MATCHALL "\"rule_id\": \"C005\"" module_c005_matches "${COG_OUT}")
+list(LENGTH module_c005_matches module_c005_count)
+if(NOT module_c005_count EQUAL 1)
+  message(FATAL_ERROR "nested def body should not add module C005 plan, got ${module_c005_count}:\n${COG_OUT}")
+endif()
+
+file(WRITE "${rule_dir}/match.py"
+  "def choose(a, b, c, d, e, f):\n    match a and b, c and d:\n        case (1, 2) if e and f or e:\n            return 1\n    return 0\n"
+)
+run_cog("${rule_dir}" match.py --suggest-refactors --select C005 --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "match C005 failed: ${COG_ERR}")
+endif()
+string(REGEX MATCHALL "\"rule_id\": \"C005\"" match_matches "${COG_OUT}")
+list(LENGTH match_matches match_count)
+if(NOT match_count EQUAL 2)
+  message(FATAL_ERROR "match should report subject and guard plans, got ${match_count}:\n${COG_OUT}")
+endif()
+require_contains("${COG_OUT}" "\"line_start\": 2," "match subject plan")
+require_contains("${COG_OUT}" "\"line_start\": 3," "match guard plan")
+require_contains("${COG_OUT}" "\"column_start\": 24," "match guard expression column")
 run_cog("${rule_dir}" order.py --suggest-refactors --plain --color no --select C007 --ignore c007)
 if(NOT COG_RC EQUAL 0)
   message(FATAL_ERROR "ignore wins should exit 0, got ${COG_RC}")
@@ -243,6 +334,69 @@ require_contains("${info_text}" "elif x == 4:" "informational plan not applied")
 require_contains("${COG_OUT}" "Skipped C004" "informational plan skipped")
 require_contains("${COG_OUT}" "No fixes to apply." "no fixes output")
 
+# --fix keeps raw bytes: encoding cookie/latin-1 bytes and Python 3.15 syntax.
+set(raw_dir "${work_dir}/raw_fix")
+file(MAKE_DIRECTORY "${raw_dir}")
+string(ASCII 233 latin_e)
+file(WRITE "${raw_dir}/encoded.py"
+  "# -*- coding: latin-1 -*-\ndef caf${latin_e}(a, b, c):\n    if a and b or a:\n        return 1\n    return 0\n"
+)
+run_cog("${raw_dir}" encoded.py --fix --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "encoded fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+file(READ "${raw_dir}/encoded.py" encoded_hex HEX)
+require_contains("${encoded_hex}" "23202d2a2d20636f64696e673a206c6174696e2d31202d2a2d" "encoding cookie preserved")
+require_contains("${encoded_hex}" "636166e9" "latin-1 bytes preserved")
+require_absent("${encoded_hex}" "636166c3a9" "latin-1 bytes not converted to UTF-8")
+file(READ "${raw_dir}/encoded.py" encoded_text)
+require_contains("${encoded_text}" "def _check_condition_L3(a, b):" "encoded fix applied")
+
+file(WRITE "${raw_dir}/normalized.py"
+  "def f[T = int](a, b, c):\n    if a and b or a:\n        return 1\n    return 0\n"
+)
+run_cog("${raw_dir}" normalized.py --dry-run --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 1)
+  message(FATAL_ERROR "normalized dry-run should keep threshold failure, got ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "def f[T = int](" "dry-run raw syntax context")
+require_absent("${COG_OUT}" "T : int" "dry-run not normalized")
+run_cog("${raw_dir}" normalized.py --fix --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "normalized fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+file(READ "${raw_dir}/normalized.py" normalized_text)
+require_contains("${normalized_text}" "def f[T = int](" "fix preserves raw syntax")
+require_absent("${normalized_text}" "T : int" "fix does not rewrite normalized syntax")
+require_contains("${normalized_text}" "def _check_condition_L2(a, b):" "normalized fix applied")
+
+# --fix refuses symlinks and paths outside the invocation root.
+set(guard_dir "${work_dir}/fix_guards")
+file(MAKE_DIRECTORY "${guard_dir}/root")
+file(WRITE "${guard_dir}/root/real.py"
+  "def real(a, b):\n    if a:\n        if b:\n            return 1\n    return 0\n"
+)
+if(UNIX)
+  file(CREATE_LINK "${guard_dir}/root/real.py" "${guard_dir}/root/link.py" SYMBOLIC)
+  run_cog("${guard_dir}/root" link.py --fix --max-complexity-allowed 0 --color no)
+  if(COG_RC EQUAL 0)
+    message(FATAL_ERROR "symlink fix should be refused")
+  endif()
+  require_contains("${COG_ERR}" "symlink" "symlink fix refusal")
+  file(READ "${guard_dir}/root/real.py" real_after)
+  require_contains("${real_after}" "if a:" "symlink target unchanged")
+endif()
+file(WRITE "${guard_dir}/outside.py"
+  "def outside(a, b):\n    if a:\n        if b:\n            return 1\n    return 0\n"
+)
+run_cog("${guard_dir}/root" ../outside.py --fix --max-complexity-allowed 0 --color no)
+if(COG_RC EQUAL 0)
+  message(FATAL_ERROR "outside-root fix should be refused")
+endif()
+require_contains("${COG_ERR}" "outside the directory" "outside-root fix refusal")
+file(READ "${guard_dir}/outside.py" outside_after)
+require_contains("${outside_after}" "if a:" "outside-root file unchanged")
+
 # Config select/ignore apply without deferred #52 warnings.
 set(config_dir "${work_dir}/config")
 file(MAKE_DIRECTORY "${config_dir}")
@@ -257,6 +411,26 @@ endif()
 require_contains("${COG_OUT}" "C005 Extract complex condition" "config select ignore")
 require_absent("${COG_OUT}" "C007" "config ignore")
 require_absent("${COG_ERR}" "#52" "no deferred #52 config warning")
+
+# Rule CLI flags stay inactive when they appear only in config.
+set(config_cli_dir "${work_dir}/config_cli_only")
+file(MAKE_DIRECTORY "${config_cli_dir}")
+file(COPY "${rule_dir}/order.py" DESTINATION "${config_cli_dir}")
+file(WRITE "${config_cli_dir}/complexipy.toml"
+  "fix = true\ndry-run = true\nsuggest-refactors = true\nexplain = \"C007\"\n"
+)
+file(READ "${config_cli_dir}/order.py" config_cli_before)
+run_cog("${config_cli_dir}" order.py --plain --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "config rule CLI keys should be ignored: ${COG_ERR}")
+endif()
+require_absent("${COG_OUT}" "Refactor Suggestions" "config suggest ignored")
+require_absent("${COG_OUT}" "C007: collapsible_if" "config explain ignored")
+require_absent("${COG_OUT}" "--- a/order.py" "config fix ignored")
+file(READ "${config_cli_dir}/order.py" config_cli_after)
+if(NOT config_cli_before STREQUAL config_cli_after)
+  message(FATAL_ERROR "config fix/dry-run keys must not modify files")
+endif()
 
 # Non-Python rule flags stay inert.
 set(nonpy_dir "${work_dir}/nonpy")

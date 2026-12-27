@@ -83,4 +83,20 @@ class LineMap {
 [[nodiscard]] unsigned int line_count_of(const std::string& text);
 [[nodiscard]] std::string_view line_ending_of(const std::string& source);
 
+// Reads a file `--fix` may rewrite: a regular file, not a symlink, inside the
+// invocation root. Returns raw bytes in `content`.
+[[nodiscard]] bool read_fix_target_file(const std::string& path,
+                                        const std::string& root,
+                                        std::string& content,
+                                        std::string& error);
+
+// Replaces `path` with `patched` only when it is a regular non-symlink file
+// inside `root` and still holds `original`. The write goes through a temporary
+// file in the same directory and a rename, keeping the permission bits.
+[[nodiscard]] bool write_fix_target_file(const std::string& path,
+                                         const std::string& root,
+                                         const std::string& original,
+                                         const std::string& patched,
+                                         std::string& error);
+
 #endif

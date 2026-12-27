@@ -140,8 +140,6 @@ string_view node_text(const string& source, TSNode node) {
   return string_view(source).substr(start, end - start);
 }
 
-bool is_named_extra(TSNode node) { return ts_node_is_extra(node); }
-
 bool is_private_name(string_view name) {
   return name.starts_with("__") && !name.ends_with("__");
 }
@@ -205,7 +203,7 @@ struct LineIndex {
   [[nodiscard]] unsigned int column_of(size_t byte) const {
     size_t line_start = 0;
     if (byte > 0) {
-      const auto it = std::ranges::lower_bound(starts, byte);
+      const auto it = std::ranges::upper_bound(starts, byte);
       if (it != starts.begin()) line_start = *(it - 1);
     }
     unsigned int columns = 1;
@@ -273,14 +271,17 @@ TSNode unwrap_paren_node(TSNode node) {
   return node;
 }
 
-unsigned int bool_count_node(TSNode node, const string& source);
+unsigned int bool_count_node(TSNode node, const string& source,
+                             unsigned int nesting);
 
-unsigned int bool_count_operand(TSNode node, const string& source) {
+unsigned int bool_count_operand(TSNode node, const string& source,
+                                unsigned int nesting) {
   if (ts_node_is_null(node)) return 0;
-  return bool_count_node(node, source);
+  return bool_count_node(node, source, nesting);
 }
 
-unsigned int bool_count_boolop(TSNode root, const string& source) {
+unsigned int bool_count_boolop(TSNode root, const string& source,
+                               unsigned int nesting) {
   unsigned int total = 0;
   std::optional<char> previous;
   auto flatten = [&](auto&& self, TSNode raw) -> void {
@@ -298,27 +299,36 @@ unsigned int bool_count_boolop(TSNode root, const string& source) {
       self(self, right);
       return;
     }
-    total += bool_count_operand(node, source);
+    total += bool_count_operand(node, source, nesting);
   };
   flatten(flatten, root);
   return total;
 }
 
-unsigned int bool_count_node(TSNode node, const string& source) {
+unsigned int bool_count_node(TSNode node, const string& source,
+                             unsigned int nesting) {
   if (ts_node_is_null(node)) return 0;
   node = unwrap_paren_node(node);
   const string type = node_type(node);
-  if (type == "boolean_operator") return bool_count_boolop(node, source);
+  if (type == "boolean_operator")
+    return bool_count_boolop(node, source, nesting);
   if (type == "conditional_expression") {
-    unsigned int count = 1;
-    for (const char* name : {"condition", "consequence", "alternative"}) {
-      TSNode child = field(node, name);
-      if (!ts_node_is_null(child)) count += bool_count_node(child, source);
+    std::vector<TSNode> children;
+    const uint32_t named = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < named; ++i) {
+      TSNode child = ts_node_named_child(node, i);
+      if (!ts_node_is_extra(child)) children.push_back(child);
     }
-    return count;
+    if (children.size() == 3) {
+      unsigned int count = 1 + nesting;
+      count += bool_count_node(children[0], source, nesting + 1);
+      count += bool_count_node(children[1], source, nesting);
+      count += bool_count_node(children[2], source, nesting + 1);
+      return count;
+    }
   }
   if (type == "unary_operator") {
-    return bool_count_node(field(node, "argument"), source);
+    return bool_count_node(field(node, "argument"), source, nesting);
   }
   if (type == "comment") return 0;
   unsigned int total = 0;
@@ -326,21 +336,35 @@ unsigned int bool_count_node(TSNode node, const string& source) {
   for (uint32_t i = 0; i < count; ++i) {
     TSNode child = ts_node_named_child(node, i);
     if (ts_node_is_extra(child)) continue;
-    total += bool_count_node(child, source);
+    total += bool_count_node(child, source, nesting);
   }
   return total;
 }
 
 unsigned int bool_count_field(TSNode node, const char* name,
-                              const string& source) {
+                              const string& source, unsigned int nesting) {
   TSNode expr = field(node, name);
   if (ts_node_is_null(expr)) return 0;
-  return bool_count_node(expr, source);
+  return bool_count_node(expr, source, nesting);
+}
+
+unsigned int bool_count_repeated_field(TSNode node, const char* name,
+                                       const string& source,
+                                       unsigned int nesting) {
+  unsigned int total = 0;
+  const uint32_t count = ts_node_named_child_count(node);
+  for (uint32_t i = 0; i < count; ++i) {
+    const char* field_name = ts_node_field_name_for_named_child(node, i);
+    if (field_name == nullptr || strcmp(field_name, name) != 0) continue;
+    total += bool_count_node(ts_node_named_child(node, i), source, nesting);
+  }
+  return total;
 }
 
 // Counts boolean-operator sequences in a condition string, by parsing it as a
 // tiny Python if header.
-unsigned int bool_count_text(TSParser* parser, const string& condition) {
+unsigned int bool_count_text(TSParser* parser, const string& condition,
+                             unsigned int nesting) {
   if (parser == nullptr) return 0;
   const string snippet = "if " + condition + ":\n    pass\n";
   TSTree* tree = ts_parser_parse_string(parser, nullptr, snippet.data(),
@@ -359,7 +383,7 @@ unsigned int bool_count_text(TSParser* parser, const string& condition) {
   unsigned int total = 0;
   if (!ts_node_is_null(if_node)) {
     const string& source = snippet;
-    total = bool_count_field(if_node, "condition", source);
+    total = bool_count_field(if_node, "condition", source, nesting);
   }
   ts_tree_delete(tree);
   return total;
@@ -435,10 +459,12 @@ TSNode clause_body(TSNode clause) {
 }
 
 void visit_suite(TSNode block, unsigned int nesting, const string& source,
-                 const LineIndex& index, std::vector<PyRegion>& out);
+                 const LineIndex& index, std::vector<PyRegion>& out,
+                 bool strip_functions);
 
 void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
-                     const LineIndex& index, std::vector<PyRegion>& out) {
+                     const LineIndex& index, std::vector<PyRegion>& out,
+                     bool strip_functions) {
   const string type = node_type(stmt);
   if (type == "comment" || type == "string" || type == "expression_statement")
     return;
@@ -448,7 +474,8 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     region.line_start = node_line_start(stmt);
     region.line_end = node_line_end(stmt);
     region.column_start = node_column_start(index, stmt);
-    const unsigned int boolean = bool_count_field(stmt, "condition", source);
+    const unsigned int boolean =
+      bool_count_field(stmt, "condition", source, nesting);
     const unsigned int own = 1 + nesting + boolean;
     region.structural = 1;
     region.nesting = nesting;
@@ -458,7 +485,7 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     push_bool_region(region.children, region.line_start, region.column_start,
                      boolean);
     visit_suite(field(stmt, "consequence"), nesting + 1, source, index,
-                region.children);
+                region.children, strip_functions);
     const uint32_t count = ts_node_named_child_count(stmt);
     for (uint32_t i = 0; i < count; ++i) {
       TSNode child = ts_node_named_child(stmt, i);
@@ -469,14 +496,14 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
         const unsigned int line = node_line_start(child);
         const unsigned int col = node_column_start(index, child);
         const unsigned int clause_bool =
-          bool_count_field(child, "condition", source);
+          bool_count_field(child, "condition", source, nesting);
         push_bool_region(region.children, line, col, clause_bool);
         visit_suite(field(child, "consequence"), nesting + 1, source, index,
-                    region.children);
+                    region.children, strip_functions);
       } else if (child_type == "else_clause") {
         region.has_else = true;
         visit_suite(clause_body(child), nesting + 1, source, index,
-                    region.children);
+                    region.children, strip_functions);
       }
     }
     if (region.elif_count > 0) region.kind = PyRegionKind::ElifChain;
@@ -492,14 +519,14 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     region.column_start = node_column_start(index, stmt);
     unsigned int boolean = 0;
     if (type == "for_statement") {
-      boolean += bool_count_field(stmt, "left", source);
-      boolean += bool_count_field(stmt, "right", source);
+      boolean += bool_count_field(stmt, "left", source, nesting);
+      boolean += bool_count_field(stmt, "right", source, nesting);
       if (boolean == 0) {
-        boolean += bool_count_field(stmt, "iter", source);
-        boolean += bool_count_field(stmt, "target", source);
+        boolean += bool_count_field(stmt, "iter", source, nesting);
+        boolean += bool_count_field(stmt, "target", source, nesting);
       }
     } else {
-      boolean = bool_count_field(stmt, "condition", source);
+      boolean = bool_count_field(stmt, "condition", source, nesting);
     }
     const unsigned int own = 1 + nesting + boolean;
     region.structural = 1;
@@ -510,12 +537,12 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     push_bool_region(region.children, region.line_start, region.column_start,
                      boolean);
     visit_suite(field(stmt, "body"), nesting + 1, source, index,
-                region.children);
+                region.children, strip_functions);
     TSNode alternative = field(stmt, "alternative");
     if (!ts_node_is_null(alternative)) {
       region.has_else = true;
       visit_suite(clause_body(alternative), nesting + 1, source, index,
-                  region.children);
+                  region.children, strip_functions);
     }
     finalize_region(region);
     out.push_back(std::move(region));
@@ -528,7 +555,8 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     region.line_end = node_line_end(stmt);
     region.column_start = node_column_start(index, stmt);
     region.nesting = nesting;
-    visit_suite(field(stmt, "body"), nesting, source, index, region.children);
+    visit_suite(field(stmt, "body"), nesting, source, index, region.children,
+                strip_functions);
     const uint32_t count = ts_node_named_child_count(stmt);
     for (uint32_t i = 0; i < count; ++i) {
       TSNode child = ts_node_named_child(stmt, i);
@@ -543,7 +571,7 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
           TSNode part = ts_node_named_child(child, k);
           if (ts_node_eq(part, body) || ts_node_is_extra(part)) continue;
           if (node_type(part) == "comment") continue;
-          handler_bool += bool_count_node(part, source);
+          handler_bool += bool_count_node(part, source, nesting);
         }
         region.boolean += handler_bool;
         const unsigned int own = 1 + nesting + handler_bool;
@@ -551,14 +579,15 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
         const unsigned int line = node_line_start(child);
         const unsigned int col = node_column_start(index, child);
         push_bool_region(region.children, line, col, handler_bool);
-        visit_suite(body, nesting + 1, source, index, region.children);
+        visit_suite(body, nesting + 1, source, index, region.children,
+                    strip_functions);
       } else if (child_type == "else_clause") {
         region.has_else = true;
         visit_suite(clause_body(child), nesting + 1, source, index,
-                    region.children);
+                    region.children, strip_functions);
       } else if (child_type == "finally_clause") {
-        visit_suite(clause_body(child), nesting, source, index,
-                    region.children);
+        visit_suite(clause_body(child), nesting, source, index, region.children,
+                    strip_functions);
       }
     }
     region.bool_op_count = region.boolean;
@@ -572,7 +601,8 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     region.line_start = node_line_start(stmt);
     region.line_end = node_line_end(stmt);
     region.column_start = node_column_start(index, stmt);
-    const unsigned int boolean = bool_count_field(stmt, "subject", source);
+    const unsigned int boolean =
+      bool_count_repeated_field(stmt, "subject", source, nesting);
     region.structural = 1;
     region.nesting = nesting;
     region.boolean = boolean;
@@ -586,13 +616,25 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
       for (uint32_t i = 0; i < count; ++i) {
         TSNode cs = ts_node_named_child(body, i);
         if (node_type(cs) != "case_clause") continue;
-        const unsigned int guard_bool = bool_count_field(cs, "guard", source);
+        TSNode guard = field(cs, "guard");
+        if (!ts_node_is_null(guard) && node_type(guard) == "if_clause") {
+          const uint32_t guard_children = ts_node_named_child_count(guard);
+          for (uint32_t g = 0; g < guard_children; ++g) {
+            TSNode child = ts_node_named_child(guard, g);
+            if (!ts_node_is_extra(child)) {
+              guard = child;
+              break;
+            }
+          }
+        }
+        const unsigned int guard_bool =
+          ts_node_is_null(guard) ? 0 : bool_count_node(guard, source, nesting);
         if (guard_bool >= 2) {
-          push_bool_region(region.children, node_line_start(cs),
-                           node_column_start(index, cs), guard_bool);
+          push_bool_region(region.children, node_line_start(guard),
+                           node_column_start(index, guard), guard_bool);
         }
         visit_suite(field(cs, "consequence"), nesting + 1, source, index,
-                    region.children);
+                    region.children, strip_functions);
       }
     }
     finalize_region(region);
@@ -610,53 +652,125 @@ void visit_statement(TSNode stmt, unsigned int nesting, const string& source,
     for (uint32_t i = 0; i < count; ++i) {
       TSNode child = ts_node_named_child(stmt, i);
       if (node_type(child) == "with_clause") {
-        boolean += bool_count_node(child, source);
+        boolean += bool_count_node(child, source, nesting);
         break;
       }
     }
     region.boolean = boolean;
     region.total = boolean;
     region.bool_op_count = boolean;
-    visit_suite(field(stmt, "body"), nesting, source, index, region.children);
+    visit_suite(field(stmt, "body"), nesting, source, index, region.children,
+                strip_functions);
     finalize_region(region);
     out.push_back(std::move(region));
     return;
   }
   if (type == "function_definition") {
-    visit_suite(field(stmt, "body"), nesting + 1, source, index, out);
+    if (strip_functions) return;
+    visit_suite(field(stmt, "body"), nesting + 1, source, index, out,
+                strip_functions);
     return;
   }
   if (type == "decorated_definition") {
     TSNode def = field(stmt, "definition");
-    if (!ts_node_is_null(def))
-      visit_statement(def, nesting, source, index, out);
+    if (ts_node_is_null(def)) return;
+    if (strip_functions && node_type(def) != "class_definition") return;
+    visit_statement(def, nesting, source, index, out, strip_functions);
     return;
   }
   if (type == "class_definition") {
-    visit_suite(field(stmt, "body"), nesting, source, index, out);
+    visit_suite(field(stmt, "body"), nesting, source, index, out,
+                strip_functions);
     return;
   }
   if (type == "block") {
-    visit_suite(stmt, nesting, source, index, out);
+    visit_suite(stmt, nesting, source, index, out, strip_functions);
     return;
   }
   if (type == "elif_clause" || type == "else_clause" ||
       type == "except_clause" || type == "finally_clause" ||
       type == "case_clause") {
-    visit_suite(clause_body(stmt), nesting, source, index, out);
+    visit_suite(clause_body(stmt), nesting, source, index, out,
+                strip_functions);
     return;
   }
 }
 
 void visit_suite(TSNode block, unsigned int nesting, const string& source,
-                 const LineIndex& index, std::vector<PyRegion>& out) {
+                 const LineIndex& index, std::vector<PyRegion>& out,
+                 bool strip_functions) {
   if (ts_node_is_null(block)) return;
   const uint32_t count = ts_node_named_child_count(block);
   for (uint32_t i = 0; i < count; ++i) {
     TSNode child = ts_node_named_child(block, i);
     if (ts_node_is_extra(child)) continue;
-    visit_statement(child, nesting, source, index, out);
+    visit_statement(child, nesting, source, index, out, strip_functions);
   }
+}
+
+std::vector<TSNode> statement_nodes(TSNode block) {
+  std::vector<TSNode> out;
+  if (ts_node_is_null(block)) return out;
+  const uint32_t count = ts_node_named_child_count(block);
+  for (uint32_t i = 0; i < count; ++i) {
+    TSNode child = ts_node_named_child(block, i);
+    if (!ts_node_is_extra(child) && node_type(child) != "comment")
+      out.push_back(child);
+  }
+  return out;
+}
+
+TSNode definition_of_statement(TSNode stmt) {
+  if (node_type(stmt) == "decorated_definition")
+    return field(stmt, "definition");
+  return stmt;
+}
+
+bool expression_is_string(TSNode node) {
+  if (ts_node_is_null(node)) return false;
+  const string type = node_type(node);
+  return type == "string" || type == "concatenated_string";
+}
+
+bool return_returns_inner(TSNode ret, string_view inner, const string& source) {
+  auto is_inner = [&](TSNode node) {
+    return !ts_node_is_null(node) && node_type(node) == "identifier" &&
+           node_text(source, node) == inner;
+  };
+  const auto parts = statement_nodes(ret);
+  if (parts.size() != 1) return false;
+  TSNode value = parts[0];
+  if (node_type(value) != "call") return is_inner(value);
+  if (is_inner(field(value, "function"))) return false;
+  TSNode args = field(value, "arguments");
+  if (ts_node_is_null(args) || node_type(args) != "argument_list") return false;
+  for (TSNode arg : statement_nodes(args)) {
+    if (node_type(arg) == "keyword_argument" ? is_inner(field(arg, "value"))
+                                             : is_inner(arg))
+      return true;
+  }
+  return false;
+}
+
+std::optional<TSNode> decorator_inner_body(TSNode def, const string& source) {
+  if (ts_node_is_null(def) || node_type(def) != "function_definition")
+    return std::nullopt;
+  const auto stmts = statement_nodes(field(def, "body"));
+  size_t first = 0;
+  if (!stmts.empty() && node_type(stmts[0]) == "expression_statement") {
+    const auto parts = statement_nodes(stmts[0]);
+    if (parts.size() == 1 && expression_is_string(parts[0])) first = 1;
+  }
+  if (stmts.size() != first + 2) return std::nullopt;
+  TSNode inner = definition_of_statement(stmts[first]);
+  TSNode returned = stmts[first + 1];
+  if (ts_node_is_null(inner) || node_type(inner) != "function_definition" ||
+      node_type(returned) != "return_statement")
+    return std::nullopt;
+  const string_view inner_name = node_text(source, field(inner, "name"));
+  if (inner_name.empty() || !return_returns_inner(returned, inner_name, source))
+    return std::nullopt;
+  return field(inner, "body");
 }
 
 // ---------------------------------------------------------------------------
@@ -1932,11 +2046,6 @@ unsigned int detect_indent_step(const LineIndex& index,
   return 4;
 }
 
-bool all_rule_ids_in_cache(const string& condition) {
-  (void)condition;
-  return false;
-}
-
 std::set<string> collect_def_names(const string& source) {
   std::set<string> names;
   for (const auto& line : split_lines(source)) {
@@ -2765,7 +2874,7 @@ std::optional<RefactorPlan> check_c007(const PyRegion& region,
   unsigned int boolean_count = 0;
   if (conditions_extracted) {
     const string combined = combine_conditions_chain(conditions);
-    boolean_count = bool_count_text(parser, combined);
+    boolean_count = bool_count_text(parser, combined, region.nesting);
   } else {
     for (const PyRegion* member : chain) boolean_count += member->bool_op_count;
     boolean_count += static_cast<unsigned int>(chain.size()) - 1;
@@ -2842,6 +2951,33 @@ void collect_plans(const std::vector<PyRegion>& regions, const string& source,
   }
 }
 
+std::string analysis_source_for_measurement(const string& decoded) {
+  string out = decoded;
+  size_t pos = out.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
+  for (int line_no = 0; line_no < 2 && pos < out.size(); ++line_no) {
+    size_t end = pos;
+    while (end < out.size() && out[end] != '\n' && out[end] != '\r') ++end;
+    size_t p = pos;
+    while (p < end && (out[p] == ' ' || out[p] == '\t' || out[p] == '\f')) ++p;
+    if (p < end && out[p] == '#') {
+      for (size_t i = p + 1; i + 6 <= end; ++i) {
+        if (out.compare(i, 6, "coding") != 0) continue;
+        size_t q = i + 6;
+        while (q < end && (out[q] == ' ' || out[q] == '\t')) ++q;
+        if (q < end && (out[q] == ':' || out[q] == '=')) {
+          out[i] = 'x';
+          break;
+        }
+      }
+    }
+    if (end >= out.size()) break;
+    pos = (out[end] == '\r' && end + 1 < out.size() && out[end + 1] == '\n')
+            ? end + 2
+            : end + 1;
+  }
+  return out;
+}
+
 std::optional<unsigned int> measure_reduction(const RefactorPlan& plan,
                                               const CodeSuggestion& suggestion,
                                               const string& source,
@@ -2895,7 +3031,8 @@ std::optional<unsigned int> measure_reduction(const RefactorPlan& plan,
   spliced.append(source, end, source.size() - end);
   try {
     FileAnalysis analysis = analyze_file_complexity(
-      spliced, parser, Language::Python, target.is_module, true, false, 0);
+      analysis_source_for_measurement(spliced), parser, Language::Python,
+      target.is_module, true, false, 0);
     if (target.is_module) {
       for (const auto& fn : analysis.functions)
         if (fn.name == "<module>")
@@ -3030,15 +3167,13 @@ class PythonRuleProvider final : public ILanguageRuleProvider {
       std::vector<PyRegion> regions;
       const FunctionContext* context = nullptr;
       if (target.is_module || target.name == "<module>") {
-        // Module regions: top-level control statements only.
+        // Module regions mirror Complexipy's without_definitions(node, true):
+        // class bodies stay, and function bodies (including nested ones) are
+        // stripped to pass.
         for (uint32_t i = 0; i < top_count; ++i) {
           TSNode child = ts_node_named_child(root, i);
           if (ts_node_is_extra(child)) continue;
-          const string type = node_type(child);
-          if (type == "function_definition" || type == "decorated_definition" ||
-              type == "class_definition")
-            continue;
-          visit_statement(child, 0, source, index, regions);
+          visit_statement(child, 0, source, index, regions, true);
         }
       } else {
         auto it = contexts.find(target.line_start);
@@ -3056,8 +3191,13 @@ class PythonRuleProvider final : public ILanguageRuleProvider {
           }
         }
         if (context != nullptr) {
-          TSNode body = field(context->def, "body");
-          visit_suite(body, 0, source, index, regions);
+          if (auto inner = decorator_inner_body(context->def, source);
+              inner.has_value()) {
+            visit_suite(*inner, 0, source, index, regions, false);
+          } else {
+            TSNode body = field(context->def, "body");
+            visit_suite(body, 0, source, index, regions, false);
+          }
         }
       }
       auto [plans, additional] = analyze_regions(

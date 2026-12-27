@@ -1,7 +1,11 @@
 #include "../include/fix_engine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -602,7 +606,7 @@ std::string format_fix_summary(const std::string& path, const FixReport& report,
   std::vector<std::string> lines;
   for (const auto& applied : report.applied) {
     const auto span = map.original_span(applied.line_start, applied.line_end);
-    const std::string qualifier = applied.reduction_is_measured ? "" : "~";
+    const std::string qualifier = applied.reduction_is_measured ? "" : " ~";
     lines.push_back(
       colored
         ? "\x1b[32m\x1b[1mFixed\x1b[0m " + applied.rule_id + " at " +
@@ -640,3 +644,150 @@ std::string fix_pass_label(unsigned int pass, bool colored) {
 }
 
 std::string_view no_fixes_output() { return "No fixes to apply."; }
+
+namespace {
+
+namespace fs = std::filesystem;
+
+bool path_within_root(const fs::path& path, const fs::path& root,
+                      std::string& error) {
+  std::error_code ec;
+  const fs::path canonical_root = fs::canonical(root, ec);
+  if (ec) {
+    error = "cannot resolve the invocation directory";
+    return false;
+  }
+  ec.clear();
+  const fs::path canonical_path = fs::canonical(path, ec);
+  if (ec) {
+    error = "cannot resolve path";
+    return false;
+  }
+  const fs::path relative = canonical_path.lexically_relative(canonical_root);
+  if (relative.empty() || relative.is_absolute()) {
+    error = "is outside the directory cognity runs from";
+    return false;
+  }
+  const auto first = relative.begin();
+  if (first != relative.end() && *first == "..") {
+    error = "is outside the directory cognity runs from";
+    return false;
+  }
+  return true;
+}
+
+bool is_regular_not_symlink(const fs::path& path, std::string& error) {
+  std::error_code ec;
+  const fs::file_status status = fs::symlink_status(path, ec);
+  if (ec || !fs::exists(status)) {
+    error = "cannot be read";
+    return false;
+  }
+  if (!fs::is_regular_file(status)) {
+    error =
+      "is a symlink or not a regular file, and --fix rewrites only "
+      "regular files";
+    return false;
+  }
+  return true;
+}
+
+bool read_target(const std::string& path_text, const std::string& root_text,
+                 std::string& content, std::string& error) {
+  const fs::path path(path_text);
+  if (!is_regular_not_symlink(path, error)) return false;
+  if (!path_within_root(path, fs::path(root_text), error)) return false;
+  std::ifstream in(path, std::ios::binary);
+  if (!in.is_open()) {
+    error = "cannot be opened";
+    return false;
+  }
+  std::error_code ec;
+  const auto size = fs::file_size(path, ec);
+  if (!ec && size <= static_cast<std::uintmax_t>(std::string().max_size()))
+    content.reserve(static_cast<size_t>(size));
+  content.assign(std::istreambuf_iterator<char>(in),
+                 std::istreambuf_iterator<char>());
+  if (in.bad()) {
+    error = "cannot be read";
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+bool read_fix_target_file(const std::string& path, const std::string& root,
+                          std::string& content, std::string& error) {
+  error.clear();
+  content.clear();
+  return read_target(path, root, content, error);
+}
+
+bool write_fix_target_file(const std::string& path_text,
+                           const std::string& root_text,
+                           const std::string& original,
+                           const std::string& patched, std::string& error) {
+  error.clear();
+  std::string current;
+  if (!read_target(path_text, root_text, current, error)) return false;
+  if (current != original) {
+    error = "the file changed on disk since cognity read it";
+    return false;
+  }
+  const fs::path path(path_text);
+  fs::path parent = path.parent_path();
+  if (parent.empty()) parent = ".";
+  const std::string name = path.filename().string();
+  std::error_code ec;
+  const fs::file_status previous = fs::status(path, ec);
+  const bool had_permissions = !ec && fs::is_regular_file(previous);
+  const fs::perms permissions = previous.permissions();
+  const fs::perms kept =
+    permissions &
+    (fs::perms::owner_all | fs::perms::group_all | fs::perms::others_all);
+
+  auto stamp = static_cast<unsigned long long>(
+    std::chrono::steady_clock::now().time_since_epoch().count());
+  for (int attempt = 0; attempt < 16; ++attempt) {
+    const std::string temp_name =
+      "." + name + "." + std::to_string(stamp + attempt) + ".tmp";
+    const fs::path temp = parent / temp_name;
+    std::error_code exists_ec;
+    if (fs::exists(fs::symlink_status(temp, exists_ec))) continue;
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+      error = "cannot be written";
+      return false;
+    }
+    out.write(patched.data(), static_cast<std::streamsize>(patched.size()));
+    out.close();
+    if (!out.good()) {
+      std::error_code remove_ec;
+      fs::remove(temp, remove_ec);
+      error = "cannot be written";
+      return false;
+    }
+    if (had_permissions) {
+      std::error_code perm_ec;
+      fs::permissions(temp, kept, fs::perm_options::replace, perm_ec);
+      if (perm_ec) {
+        std::error_code remove_ec;
+        fs::remove(temp, remove_ec);
+        error = "cannot preserve file permissions";
+        return false;
+      }
+    }
+    std::error_code rename_ec;
+    fs::rename(temp, path, rename_ec);
+    if (rename_ec) {
+      std::error_code remove_ec;
+      fs::remove(temp, remove_ec);
+      error = "cannot replace file";
+      return false;
+    }
+    return true;
+  }
+  error = "cannot create a temporary file";
+  return false;
+}

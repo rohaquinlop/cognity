@@ -104,7 +104,7 @@ Inline ignore markers follow #41: `cognity: ignore` is canonical, and
 `--no-ignore` analyzes suppressed functions. `--report-ignored` lists marker
 locations. Cognity also reports ignore comments that are no longer necessary
 because their function is within the allowed complexity. Bracketed markers
-such as `# complexipy: ignore[C007]` suppress specific rules or rule groups.
+such as `# complexipy: ignore[C007]` suppress specific rule IDs only.
 
 Refactoring rules use a language-neutral rule and plan model. Rule providers
 plug into the registry per language; Python is the only provider now and
@@ -184,8 +184,9 @@ cache-dir = ".complexipy_cache"
 ```
 
 `cognity.toml` accepts the same keys and also snake_case names such as
-`max_complexity`. Config keys `select`, `ignore`, `suggest-refactors`, `fix`,
-`dry-run`, and `explain` configure the Python rule provider.
+`max_complexity`. Config keys `select` and `ignore` configure rule selection
+for the Python rule provider. `--suggest-refactors`, `--fix`, `--dry-run`, and
+`--explain` are CLI-only; config keys with those names are ignored.
 
 `[diff]` sets the default comparison policy:
 

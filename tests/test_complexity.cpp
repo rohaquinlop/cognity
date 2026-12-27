@@ -19,6 +19,7 @@
 #include "../include/cache.h"
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
+#include "../include/fix_engine.h"
 #include "../include/gitignore.h"
 #include "../include/languages.h"
 #include "../include/output.h"
@@ -2569,6 +2570,12 @@ static bool run_config_tests() {
     check(result.config.args.sort == DESC, "sort desc should load");
     check(result.config.args.check_script, "check-script should load");
     check(result.config.args.output_json, "output-format json should map");
+    check(result.config.args.select.size() == 1 &&
+            result.config.args.select[0] == "C001",
+          "[tool.complexipy] select should load");
+    check(result.config.args.ignore.size() == 1 &&
+            result.config.args.ignore[0] == "C007",
+          "[tool.complexipy] ignore should load");
     bool saw_shadow = false;
     bool saw_deferred = false;
     for (const auto& warning : result.warnings) {
@@ -2596,6 +2603,30 @@ static bool run_config_tests() {
     check(!result.config.loaded, "no config should load without a section");
     check(result.warnings.empty(),
           "pyproject without a section should not warn");
+  }
+
+  {
+    ConfigTempDir dir("rules_cli_only");
+    write_config_file(dir.path / "complexipy.toml",
+                      "select = [\"C001\"]\nfix = true\ndry-run = true\n"
+                      "suggest-refactors = true\nexplain = \"C007\"\n");
+    auto loaded = load_config(dir.path.string());
+    check(loaded.config.loaded, "CLI-only rule keys should still load config");
+    check(loaded.config.args.select.size() == 1 &&
+            loaded.config.args.select[0] == "C001",
+          "config select should apply");
+    check(!loaded.config.present.fix && !loaded.config.args.fix &&
+            !loaded.config.present.dry_run && !loaded.config.args.dry_run &&
+            !loaded.config.present.suggest_refactors &&
+            !loaded.config.args.suggest_refactors &&
+            !loaded.config.present.explain &&
+            loaded.config.args.explain.empty(),
+          "config fix/dry-run/suggest-refactors/explain stay inactive");
+    auto resolved =
+      resolve_config(dir.path.string(), {}, cli_with_paths({"a.py"}));
+    check(resolved.ok && !resolved.args.fix && !resolved.args.dry_run &&
+            !resolved.args.suggest_refactors && resolved.args.explain.empty(),
+          "CLI-only rule options require flags");
   }
 
   {
@@ -3594,6 +3625,121 @@ static bool run_cli_tests() {
           "explicit excluded Python file should be recorded");
     std::filesystem::current_path(original_cwd, cwd_ec);
   }
+
+  return ok;
+}
+
+static bool run_fix_file_tests() {
+  bool ok = true;
+  auto check = [&](bool condition, const std::string& message) {
+    if (condition) return;
+    std::cerr << "Fix file test: " << message << "\n";
+    ok = false;
+  };
+  const std::string original = "def a():\n    return 1\n";
+  const std::string patched = "def a():\n    return 2\n";
+
+  {
+    ConfigTempDir dir("fix_atomic");
+    const auto file = dir.path / "a.py";
+    write_config_file(file, original);
+#ifndef _WIN32
+    std::error_code perm_ec;
+    std::filesystem::permissions(
+      file,
+      std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+        std::filesystem::perms::group_read,
+      std::filesystem::perm_options::replace, perm_ec);
+    check(!perm_ec, "permission setup should succeed");
+#endif
+    std::string content;
+    std::string error;
+    check(
+      read_fix_target_file(file.string(), dir.path.string(), content, error) &&
+        content == original,
+      "regular target should read raw bytes");
+    check(write_fix_target_file(file.string(), dir.path.string(), original,
+                                patched, error),
+          "atomic replace should succeed");
+    check(read_file(file) == patched, "atomic replace should update content");
+    size_t entries = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir.path)) {
+      (void)entry;
+      ++entries;
+    }
+    check(entries == 1, "atomic replace should leave no temporary file");
+#ifndef _WIN32
+    const auto perms = std::filesystem::status(file).permissions();
+    check((perms & std::filesystem::perms::owner_read) !=
+              std::filesystem::perms::none &&
+            (perms & std::filesystem::perms::owner_write) !=
+              std::filesystem::perms::none &&
+            (perms & std::filesystem::perms::group_read) !=
+              std::filesystem::perms::none &&
+            (perms & std::filesystem::perms::others_read) ==
+              std::filesystem::perms::none,
+          "atomic replace should preserve permissions");
+#endif
+  }
+
+  {
+    ConfigTempDir dir("fix_changed");
+    const auto file = dir.path / "a.py";
+    const std::string changed = "def a():\n    return 3\n";
+    write_config_file(file, changed);
+    std::string error;
+    check(!write_fix_target_file(file.string(), dir.path.string(), original,
+                                 patched, error),
+          "changed disk file should be refused");
+    check(text_has(error, "changed on disk"),
+          "changed disk file error should name the change");
+    check(read_file(file) == changed,
+          "changed disk file should stay unchanged");
+  }
+
+  {
+    ConfigTempDir dir("fix_outside");
+    ConfigTempDir outside("fix_outside_victim");
+    const auto root = dir.path / "root";
+    std::filesystem::create_directories(root);
+    const auto victim = outside.path / "victim.py";
+    write_config_file(victim, original);
+    std::string content;
+    std::string error;
+    check(!read_fix_target_file(victim.string(), root.string(), content, error),
+          "outside-root target should be refused");
+    check(text_has(error, "outside the directory"),
+          "outside-root error should name the directory");
+    check(!write_fix_target_file(victim.string(), root.string(), original,
+                                 patched, error),
+          "outside-root write should be refused");
+    check(read_file(victim) == original,
+          "outside-root file should stay unchanged");
+  }
+
+#ifndef _WIN32
+  {
+    ConfigTempDir dir("fix_symlink");
+    const auto victim = dir.path / "real.py";
+    const auto link = dir.path / "link.py";
+    write_config_file(victim, original);
+    std::error_code symlink_ec;
+    std::filesystem::create_symlink(victim, link, symlink_ec);
+    check(!symlink_ec, "symlink setup should succeed");
+    std::string content;
+    std::string error;
+    check(
+      !read_fix_target_file(link.string(), dir.path.string(), content, error),
+      "symlink target should be refused");
+    check(text_has(error, "symlink"),
+          "symlink refusal should name the symlink");
+    check(!write_fix_target_file(link.string(), dir.path.string(), original,
+                                 patched, error),
+          "symlink write should be refused");
+    check(read_file(victim) == original,
+          "symlink victim should stay unchanged");
+  }
+#endif
 
   return ok;
 }
@@ -5000,6 +5146,7 @@ int main() {
 
   if (!run_config_tests()) ok = false;
   if (!run_cli_tests()) ok = false;
+  if (!run_fix_file_tests()) ok = false;
 
   const std::vector<std::pair<std::string_view, Language>> tokens = {
     {"py", Language::Python},

@@ -71,10 +71,43 @@ std::string signed_delta(long long delta) {
 
 struct FileState {
   std::string path;
+  std::string original_path;
   Language lang{Language::Unknown};
+  std::string raw;
   std::string decoded;
   FileAnalysis analysis;
 };
+
+// Analysis runs on decoded UTF-8 text. Python source may keep a PEP 263
+// coding cookie naming the original byte encoding; neutralize that cookie in
+// the analysis copy so decode_source does not decode the UTF-8 text again.
+std::string analysis_source_for(const std::string& decoded, Language lang) {
+  if (lang != Language::Python) return decoded;
+  std::string out = decoded;
+  size_t pos = out.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
+  for (int line_no = 0; line_no < 2 && pos < out.size(); ++line_no) {
+    size_t end = pos;
+    while (end < out.size() && out[end] != '\n' && out[end] != '\r') ++end;
+    size_t p = pos;
+    while (p < end && (out[p] == ' ' || out[p] == '\t' || out[p] == '\f')) ++p;
+    if (p < end && out[p] == '#') {
+      for (size_t i = p + 1; i + 6 <= end; ++i) {
+        if (out.compare(i, 6, "coding") != 0) continue;
+        size_t q = i + 6;
+        while (q < end && (out[q] == ' ' || out[q] == '\t')) ++q;
+        if (q < end && (out[q] == ':' || out[q] == '=')) {
+          out[i] = 'x';
+          break;
+        }
+      }
+    }
+    if (end >= out.size()) break;
+    pos = (out[end] == '\r' && end + 1 < out.size() && out[end + 1] == '\n')
+            ? end + 2
+            : end + 1;
+  }
+  return out;
+}
 
 bool write_text_file(const std::string& path, const std::string& content) {
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -262,6 +295,7 @@ std::optional<int> run_explain(const std::string& rule_id) {
 struct FixTarget {
   size_t state_index{0};
   std::string display;
+  std::string path;
   Language lang{Language::Unknown};
   std::string text;
   std::vector<RefactorPlan> plans;
@@ -417,7 +451,9 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  for (auto& path : files) path = normalize_report_path(path);
+  std::vector<std::string> original_files = files;
+  for (size_t i = 0; i < files.size(); ++i)
+    files[i] = normalize_report_path(original_files[i]);
 
   TSParser* parser = ts_parser_new();
   std::string source_code;
@@ -427,7 +463,9 @@ int main(int argc, char** argv) {
   const unsigned int max_allowed =
     static_cast<unsigned int>(std::max(0, cli_args.max_complexity_allowed));
 
-  for (std::string& path : files) {
+  for (size_t file_index = 0; file_index < files.size(); ++file_index) {
+    std::string& path = files[file_index];
+    const std::string& original_path = original_files[file_index];
     Language lang = language_from_path(path);
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr) continue;
@@ -439,11 +477,19 @@ int main(int argc, char** argv) {
       had_failure = true;
       continue;
     }
+    std::string decoded;
+    try {
+      decoded = decode_source(source_code, lang);
+    } catch (const std::runtime_error& e) {
+      cli_helpers::print_error("Failed to process " + path + ": " + e.what());
+      had_failure = true;
+      continue;
+    }
     FileAnalysis analysis;
     try {
       analysis = analyze_file_complexity(
-        source_code, parser, lang, cli_args.check_script, cli_args.no_ignore,
-        collect_ignores, max_allowed);
+        analysis_source_for(decoded, lang), parser, lang, cli_args.check_script,
+        cli_args.no_ignore, collect_ignores, max_allowed);
     } catch (const std::runtime_error& e) {
       cli_helpers::print_error("Failed to process " + path + ": " + e.what());
       had_failure = true;
@@ -460,17 +506,13 @@ int main(int argc, char** argv) {
                                               .function = rem.function,
                                               .complexity = rem.complexity});
     }
-    std::string decoded;
-    try {
-      decoded = decode_source(source_code, lang);
-    } catch (const std::runtime_error&) {
-      decoded = source_code;
-    }
     if (cli_args.suggest_refactors || do_fix)
       attach_plans_to_functions(lang, path, decoded, analysis.functions,
                                 rule_set);
     file_states.push_back(FileState{.path = path,
+                                    .original_path = original_path,
                                     .lang = lang,
+                                    .raw = source_code,
                                     .decoded = std::move(decoded),
                                     .analysis = std::move(analysis)});
   }
@@ -483,16 +525,36 @@ int main(int argc, char** argv) {
     const bool dry_run = cli_args.dry_run;
     const bool fix_color =
       cli_args.color == ColorMode::Yes && !cli_args.plain && !cli_args.quiet;
+    std::error_code root_ec;
+    const std::string invocation_root =
+      std::filesystem::current_path(root_ec).string();
     std::vector<FixTarget> targets;
     for (size_t i = 0; i < file_states.size(); ++i) {
       auto& state = file_states[i];
       auto plans = plans_above_threshold(state.analysis.functions, max_allowed);
       if (plans.empty()) continue;
+      std::string raw_text;
+      std::string read_error;
+      if (!read_fix_target_file(state.original_path, invocation_root, raw_text,
+                                read_error)) {
+        cli_helpers::print_error("Failed to read " + state.path + ": " +
+                                 read_error);
+        had_failure = true;
+        continue;
+      }
+      if (raw_text != state.raw) {
+        cli_helpers::print_error(
+          "Failed to read " + state.path +
+          ": the file changed on disk since cognity read it");
+        had_failure = true;
+        continue;
+      }
       FixTarget target;
       target.state_index = i;
       target.display = state.path;
+      target.path = state.original_path;
       target.lang = state.lang;
-      target.text = state.decoded;
+      target.text = std::move(raw_text);
       target.plans = std::move(plans);
       target.line_map = LineMap(line_count_of(target.text));
       targets.push_back(std::move(target));
@@ -506,7 +568,12 @@ int main(int argc, char** argv) {
         if (target.plans.empty()) continue;
         const std::string before = target.text;
         SourceValidator validator = [&](const std::string& patched) {
-          return source_parses(patched, target.lang);
+          try {
+            return source_parses(decode_source(patched, target.lang),
+                                 target.lang);
+          } catch (const std::runtime_error&) {
+            return false;
+          }
         };
         FixReport report = apply_fixes(target.text, target.plans, validator);
         std::vector<SkippedFix> filtered_skips;
@@ -529,19 +596,21 @@ int main(int argc, char** argv) {
           target.plans.clear();
           continue;
         }
-        applied_any = true;
-        changed = true;
-        target.changed = true;
         if (!dry_run) {
-          if (!write_text_file(target.display, report.patched)) {
-            cli_helpers::print_error("Failed to write " + target.display);
+          std::string write_error;
+          if (!write_fix_target_file(target.path, invocation_root, target.text,
+                                     report.patched, write_error)) {
+            cli_helpers::print_error("Failed to write " + target.display +
+                                     ": " + write_error);
             had_failure = true;
             target.plans.clear();
-            target.changed = false;
             continue;
           }
           target.wrote = true;
         }
+        applied_any = true;
+        changed = true;
+        target.changed = true;
         if (pass > 0) parts.push_back(fix_pass_label(pass + 1, fix_color));
         parts.push_back(
           format_fix_diff(target.display, target.text, report, fix_color));
@@ -560,10 +629,12 @@ int main(int argc, char** argv) {
         try {
           ts_parser_set_language(
             parser, language_info(target.lang)->grammar(target.display));
+          const std::string decoded_text =
+            decode_source(target.text, target.lang);
           FileAnalysis fresh = analyze_file_complexity(
-            target.text, parser, target.lang, cli_args.check_script,
-            cli_args.no_ignore, false, max_allowed);
-          attach_plans_to_functions(target.lang, target.display, target.text,
+            analysis_source_for(decoded_text, target.lang), parser, target.lang,
+            cli_args.check_script, cli_args.no_ignore, false, max_allowed);
+          attach_plans_to_functions(target.lang, target.display, decoded_text,
                                     fresh.functions, rule_set);
           target.plans = plans_above_threshold(fresh.functions, max_allowed);
         } catch (const std::runtime_error&) {
@@ -582,16 +653,37 @@ int main(int argc, char** argv) {
       for (auto& target : targets) {
         if (!target.wrote) continue;
         auto& state = file_states[target.state_index];
-        state.decoded = target.text;
+        state.raw = target.text;
         try {
+          state.decoded = decode_source(state.raw, state.lang);
           ts_parser_set_language(
             parser, language_info(state.lang)->grammar(state.path));
           FileAnalysis fresh = analyze_file_complexity(
-            state.decoded, parser, state.lang, cli_args.check_script,
-            cli_args.no_ignore, false, max_allowed);
+            analysis_source_for(state.decoded, state.lang), parser, state.lang,
+            cli_args.check_script, cli_args.no_ignore, collect_ignores,
+            max_allowed);
           if (cli_args.suggest_refactors)
             attach_plans_to_functions(state.lang, state.path, state.decoded,
                                       fresh.functions, rule_set);
+          if (collect_ignores) {
+            auto erase_path = [&](auto& rows) {
+              auto tail = std::ranges::remove_if(
+                rows, [&](const auto& row) { return row.path == state.path; });
+              rows.erase(tail.begin(), tail.end());
+            };
+            erase_path(ignored_rows);
+            erase_path(removable_rows);
+            for (const auto& loc : fresh.ignored_locations)
+              ignored_rows.push_back(IgnoredRow{
+                .path = state.path, .line = loc.line, .comment = loc.comment});
+            for (const auto& rem : fresh.removable_ignores)
+              removable_rows.push_back(
+                RemovableRow{.path = state.path,
+                             .line = rem.line,
+                             .comment = rem.comment,
+                             .function = rem.function,
+                             .complexity = rem.complexity});
+          }
           state.analysis = std::move(fresh);
         } catch (const std::runtime_error& e) {
           cli_helpers::print_error("Failed to process " + state.path + ": " +
@@ -609,7 +701,7 @@ int main(int argc, char** argv) {
     report::sort_functions_stored(functions_complexity);
     for (const auto& fn : functions_complexity) {
       unsigned int line_end = fn.end_row + 1;
-      if (fn.name == "<module>") line_end = count_source_lines(state.decoded);
+      if (fn.name == "<module>") line_end = count_source_lines(state.raw);
       all_rows.push_back(
         report::Row{.file = state.path, .fn = fn, .line_end = line_end});
     }

@@ -75,9 +75,10 @@ struct RefactorPlan {
   std::string doc_url;
 };
 
-// A rule selection over a registry: `allowed` empty means every registered
-// rule is active; `denied` always wins over `allowed`. Ids and group names are
-// trimmed and compared case-insensitively.
+// A rule selection over a registry: an empty select list means every
+// registered rule is active; a non-empty select list with no matching rule
+// selects nothing. `denied` always wins over `allowed`. Ids and group names
+// are trimmed and compared case-insensitively; comma-separated ids are split.
 class RuleSet {
  public:
   RuleSet() = default;
