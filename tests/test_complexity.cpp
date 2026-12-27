@@ -3030,6 +3030,78 @@ static bool run_config_tests() {
           "directory config warning should name the reason");
   }
 
+  {
+    ConfigTempDir dir("lsp");
+    auto result = load_config(dir.path.string());
+    check(result.config.lsp.diagnostics,
+          "lsp diagnostics should default to true");
+    check(result.config.lsp.diagnostic_range == LspDiagnosticRange::Name,
+          "lsp diagnostic range should default to name");
+    check(!result.config.lsp.workspace_diagnostics,
+          "lsp workspace diagnostics should default to false");
+    check(result.config.args.max_complexity_allowed == 15,
+          "lsp threshold should default to 15");
+
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 8\n");
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 9\n"
+                      "[lsp]\n"
+                      "diagnostics = true\n"
+                      "diagnostic-range = \"function\"\n"
+                      "workspace-diagnostics = true\n"
+                      "inlay-hints = \"never\"\n"
+                      "per-line-hints = false\n"
+                      "hover = \"never\"\n");
+    result = load_config(dir.path.string());
+    check(result.config.loaded, "lsp config should load");
+    check(result.config.lsp.diagnostics, "lsp diagnostics should load");
+    check(result.config.lsp.diagnostic_range == LspDiagnosticRange::Function,
+          "lsp diagnostic range should load");
+    check(result.config.lsp.workspace_diagnostics,
+          "lsp workspace diagnostics should load");
+    check(result.config.args.max_complexity_allowed == 9,
+          "lsp config should share the threshold setting");
+
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 7\n"
+                      "[lsp]\n"
+                      "diagnostic-range = \"sideways\"\n");
+    result = load_config(dir.path.string());
+    check(
+      result.config.loaded && result.config.args.max_complexity_allowed == 8,
+      "invalid lsp diagnostic-range should fall through");
+    check(result.warnings.size() == 1 &&
+            text_has(result.warnings[0], "lsp.diagnostic-range"),
+          "invalid lsp diagnostic-range should name the key");
+
+    remove_config_file(dir.path / "complexipy.toml");
+    remove_config_file(dir.path / ".complexipy.toml");
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool.complexipy]\n"
+                      "max-complexity-allowed = 2\n"
+                      "[tool.complexipy.lsp]\n"
+                      "diagnostics = false\n"
+                      "diagnostic-range = \"function\"\n");
+    result = load_config(dir.path.string());
+    check(result.config.loaded, "pyproject lsp config should load");
+    check(!result.config.lsp.diagnostics,
+          "pyproject lsp diagnostics should load");
+    check(result.config.lsp.diagnostic_range == LspDiagnosticRange::Function,
+          "pyproject lsp diagnostic range should load");
+    check(result.config.args.max_complexity_allowed == 2,
+          "pyproject lsp threshold should load");
+
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool.complexipy]\n"
+                      "lsp = { diagnostics = false, "
+                      "diagnostic-range = \"function\" }\n");
+    result = load_config(dir.path.string());
+    check(result.config.loaded && !result.config.lsp.diagnostics &&
+            result.config.lsp.diagnostic_range == LspDiagnosticRange::Function,
+          "inline lsp table should load");
+  }
+
   return ok;
 }
 

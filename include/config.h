@@ -12,6 +12,14 @@
 constexpr std::size_t kMaxConfigBytes =
   static_cast<std::size_t>(4 * 1024 * 1024);
 
+enum class LspDiagnosticRange : std::uint8_t { Name, Function };
+
+struct LspSettings {
+  bool diagnostics = true;
+  LspDiagnosticRange diagnostic_range = LspDiagnosticRange::Name;
+  bool workspace_diagnostics = false;
+};
+
 struct ConfigPresence {
   bool paths = false;
   bool excludes = false;
@@ -47,6 +55,7 @@ struct LoadedConfig {
   CLI_ARGUMENTS
   args{};  // values parsed (only meaningful where present.* = true)
   ConfigPresence present{};  // which keys were explicitly provided
+  LspSettings lsp{};
   // Complexipy-compatible path and diff settings, validated before use.
   std::optional<std::string> output;
   std::optional<std::string> cache_dir;

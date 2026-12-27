@@ -39,6 +39,7 @@ ported). Deferred behavior names its owning issue.
 | `--isolated[=bool]` | port | Skips config loading; conflicts with `--config`. |
 | `--config <PATH>` | port | Loads only the named config file using #48 validation. |
 | `--explain <RULE>` | port | Prints rule metadata. Unknown IDs exit 1 and list valid rule IDs. |
+| `lsp` | adapt | Starts the stdio language server. Cognity also ships a `cognity-lsp` binary. All supported languages use one threshold diagnostics model; `[lsp]` diagnostics settings match Complexipy where practical. Inlay hints and hover are deferred. Use `cognity -- lsp` to analyze a path named `lsp`. |
 | `-h, --help` | port | Lists implemented and reserved options. |
 | `-V, --version` | port | Cognity keeps long `--version` and adds `-V`. |
 
@@ -108,6 +109,23 @@ resolved commit, not the current index: untracked or index-removed nested
 repositories use the outer gitlink pin or warn as unpinned. Only `[diff] branch`
 and `[diff] staged` apply from config; top-level `staged` and `diff_only` keys
 are ignored.
+
+## Language server
+
+`cognity lsp` and `cognity-lsp` serve all supported languages with the same
+analyzer and threshold as the CLI. The server implements `initialize`,
+`initialized`, `textDocument/didOpen`, `textDocument/didChange`,
+`textDocument/didClose`, `textDocument/publishDiagnostics`, `shutdown`, and
+`exit`. It uses full document sync. The `workspace/didChangeConfiguration`
+notification reloads `[lsp]` settings and reanalyzes open files. Diagnostics
+carry severity, range, code `cognitive-complexity`, source `cognity`, and the
+message `cognitive complexity N exceeds the allowed M`. Functions equal to the
+threshold pass. `[lsp]` supports `diagnostics`, `diagnostic-range` (`name` or
+`function`), and `workspace-diagnostics`. The server accepts `inlay-hints`,
+`per-line-hints`, and `hover` for Complexipy compatibility and defers those
+features. Defaults are the same for Python, JavaScript, TypeScript, C, and
+C++: threshold `15`, diagnostics on, range `name`, workspace diagnostics off.
+See [docs/editors.md](editors.md).
 
 ## Stale ignore reporting
 

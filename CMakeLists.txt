@@ -152,6 +152,7 @@ set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_gsg_builder.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
 )
 
 add_executable(cognity ${SOURCES})
@@ -167,6 +168,39 @@ target_link_libraries(cognity PRIVATE
 )
 
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
+
+add_executable(cognity_lsp
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/languages.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/gsg_builder_base.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/python_gsg_builder.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/python_recursion.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/javascript_gsg_builder.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/javascript_recursion.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_gsg_builder.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_recursion.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
+)
+target_link_libraries(cognity_lsp PRIVATE
+  ts_python
+  ts_javascript
+  ts_typescript
+  ts_tsx
+  ts_c
+  ts_cpp
+  tree_sitter
+  nlohmann_json::nlohmann_json
+)
+target_compile_definitions(cognity_lsp PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
+set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 
 # Test runner mirroring complexipy's expectations for sample Python files
 add_executable(cognity_tests
@@ -235,4 +269,11 @@ add_test(
   COMMAND ${CMAKE_COMMAND}
     -DCOGNITY=$<TARGET_FILE:cognity>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_rules.cmake
+)
+add_test(
+  NAME cognity_cli_lsp
+  COMMAND ${CMAKE_COMMAND}
+    -DCOGNITY=$<TARGET_FILE:cognity>
+    -DCOGNITY_LSP=$<TARGET_FILE:cognity_lsp>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_lsp.cmake
 )

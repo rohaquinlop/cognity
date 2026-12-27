@@ -1037,6 +1037,57 @@ static bool read_string_list_or_csv(const TomlValue& value,
   return read_string_or_list(value, out, error, key);
 }
 
+static bool apply_lsp_entry(const std::string& raw_key, const TomlValue& value,
+                            LspSettings& lsp, std::string& error) {
+  const string key = normalize_key(raw_key);
+  const std::string label = "lsp." + raw_key;
+  if (key == "diagnostics") {
+    bool parsed = false;
+    if (!read_bool(value, parsed, error, label)) return false;
+    lsp.diagnostics = parsed;
+    return true;
+  }
+  if (key == "diagnostic_range") {
+    string text;
+    if (!read_string(value, text, error, label)) return false;
+    const string lower = to_lower(text);
+    if (lower == "name")
+      lsp.diagnostic_range = LspDiagnosticRange::Name;
+    else if (lower == "function")
+      lsp.diagnostic_range = LspDiagnosticRange::Function;
+    else
+      return invalid_value(error, label, value.loc);
+    return true;
+  }
+  if (key == "workspace_diagnostics") {
+    bool parsed = false;
+    if (!read_bool(value, parsed, error, label)) return false;
+    lsp.workspace_diagnostics = parsed;
+    return true;
+  }
+  if (key == "inlay_hints") {
+    string text;
+    if (!read_string(value, text, error, label)) return false;
+    const string lower = to_lower(text);
+    if (lower != "always" && lower != "threshold" && lower != "never")
+      return invalid_value(error, label, value.loc);
+    return true;
+  }
+  if (key == "per_line_hints") {
+    bool ignored = false;
+    return read_bool(value, ignored, error, label);
+  }
+  if (key == "hover") {
+    string text;
+    if (!read_string(value, text, error, label)) return false;
+    const string lower = to_lower(text);
+    if (lower != "signature" && lower != "function" && lower != "never")
+      return invalid_value(error, label, value.loc);
+    return true;
+  }
+  return true;
+}
+
 static bool apply_top_level_key(const std::string& raw_key,
                                 const TomlValue& value, LoadedConfig& cfg,
                                 std::string& error) {
@@ -1278,6 +1329,15 @@ static bool apply_top_level_key(const std::string& raw_key,
     return true;
   }
 
+  if (key == "lsp") {
+    if (value.kind != TomlKind::Table)
+      return invalid_value(error, raw_key, value.loc);
+    for (const auto& [name, item] : value.table_values) {
+      if (!apply_lsp_entry(name, item, cfg.lsp, error)) return false;
+    }
+    return true;
+  }
+
   if (key == "diff") {
     if (value.kind != TomlKind::Table)
       return invalid_value(error, raw_key, value.loc);
@@ -1305,6 +1365,8 @@ static bool apply_nested_key(const std::vector<std::string>& effective,
                              std::string& error) {
   if (effective.size() != 2) return true;
   const string section = normalize_key(effective[0]);
+  if (section == "lsp")
+    return apply_lsp_entry(effective[1], value, cfg.lsp, error);
   if (section != "diff") return true;
   const string key = normalize_key(effective[1]);
   if (key == "branch") {

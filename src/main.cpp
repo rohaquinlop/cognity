@@ -26,6 +26,7 @@
 #include "../include/fix_engine.h"
 #include "../include/function_identity.h"
 #include "../include/languages.h"
+#include "../include/lsp_server.h"
 #include "../include/output.h"
 #include "../include/refactor_rules.h"
 #include "../include/snapshot.h"
@@ -344,6 +345,7 @@ int main(int argc, char** argv) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   std::vector<std::string> args = args_to_string(argv, argc);
+  if (!args.empty() && args.front() == "lsp") return run_lsp_server();
   CLI_PARSE_RESULT parsed;
   try {
     parsed = parse_arguments_relaxed(args);
