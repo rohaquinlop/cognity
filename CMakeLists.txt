@@ -205,3 +205,9 @@ add_test(
     -DCOGNITY=$<TARGET_FILE:cognity>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_check_script.cmake
 )
+add_test(
+  NAME cognity_cli_parity
+  COMMAND ${CMAKE_COMMAND}
+    -DCOGNITY=$<TARGET_FILE:cognity>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_parity.cmake
+)
