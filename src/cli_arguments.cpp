@@ -116,34 +116,56 @@ bool is_bool_flag_name(const std::string& name) {
          name == "--snapshot-create" || name == "--snapshot-ignore";
 }
 
-void apply_bool_flag(const std::string& name, bool value,
-                     CLI_PARSE_RESULT& res) {
+bool apply_primary_bool_flag(const std::string& name, bool value,
+                             CLI_PARSE_RESULT& res) {
   CLI_ARGUMENTS& args = res.args;
   if (name == "--quiet" || name == "-q") {
     args.quiet = value;
     res.has_quiet = true;
-  } else if (name == "--ignore-complexity" || name == "-i") {
+    return true;
+  }
+  if (name == "--ignore-complexity" || name == "-i") {
     args.ignore_complexity = value;
     res.has_ignore_complexity = true;
-  } else if (name == "--failed" || name == "-f") {
+    return true;
+  }
+  if (name == "--failed" || name == "-f") {
     args.failed = value;
     res.has_failed = true;
-  } else if (name == "--staged") {
+    return true;
+  }
+  if (name == "--staged") {
     args.staged = value;
     res.has_staged = true;
-  } else if (name == "--plain") {
+    return true;
+  }
+  if (name == "--plain") {
     args.plain = value;
     res.has_plain = true;
-  } else if (name == "--suggest-refactors") {
+    return true;
+  }
+  if (name == "--suggest-refactors") {
     args.suggest_refactors = value;
     res.has_suggest_refactors = true;
-  } else if (name == "--fix") {
+    return true;
+  }
+  if (name == "--fix") {
     args.fix = value;
     res.has_fix = true;
-  } else if (name == "--dry-run") {
+    return true;
+  }
+  if (name == "--dry-run") {
     args.dry_run = value;
     res.has_dry_run = true;
-  } else if (name == "--check-script") {
+    return true;
+  }
+  return false;
+}
+
+void apply_secondary_bool_flag(const std::string& name, bool value,
+                               CLI_PARSE_RESULT& res) {
+  CLI_ARGUMENTS& args = res.args;
+  if (name == "--check-script") {
     args.check_script = value;
     res.has_check_script = true;
   } else if (name == "--no-ignore") {
@@ -167,6 +189,12 @@ void apply_bool_flag(const std::string& name, bool value,
   }
 }
 
+void apply_bool_flag(const std::string& name, bool value,
+                     CLI_PARSE_RESULT& res) {
+  if (apply_primary_bool_flag(name, value, res)) return;
+  apply_secondary_bool_flag(name, value, res);
+}
+
 bool is_old_multichar_short(const std::string& name) {
   return name == "-mx" || name == "-fw" || name == "-csv" || name == "-json";
 }
@@ -181,6 +209,342 @@ bool parse_bool_override(const std::string& value, bool& out) {
     return true;
   }
   return false;
+}
+
+bool handle_short_bool_char(char c, CLI_PARSE_RESULT& res) {
+  if (c == 'q') {
+    apply_bool_flag("-q", true, res);
+    return true;
+  }
+  if (c == 'i') {
+    apply_bool_flag("-i", true, res);
+    return true;
+  }
+  if (c == 'f') {
+    apply_bool_flag("-f", true, res);
+    return true;
+  }
+  if (c == 'h') {
+    res.args.show_help = true;
+    res.has_help = true;
+    return true;
+  }
+  if (c == 'V') {
+    res.args.show_version = true;
+    res.has_version = true;
+    return true;
+  }
+  return false;
+}
+
+bool is_value_short_char(char c) {
+  return c == 'e' || c == 'x' || c == 'l' || c == 'C' || c == 's' || c == 't' ||
+         c == 'd';
+}
+
+bool apply_value_short_char(char c, size_t k, SplitOption& option) {
+  if (!is_value_short_char(c)) return false;
+  std::optional<std::string> value;
+  if (k + 1 < option.name.size())
+    value = option.name.substr(k + 1);
+  else if (option.attached.has_value())
+    value = option.attached;
+  option.name = std::string("-") + c;
+  option.attached = std::move(value);
+  return true;
+}
+
+bool prepare_short_cluster(const std::string& token, SplitOption& option,
+                           CLI_PARSE_RESULT& res) {
+  if (!(token.size() >= 2 && token[0] == '-' && token[1] != '-')) return true;
+  if (is_old_multichar_short(option.name)) return true;
+  if (!option.attached.has_value() && token.size() > 3 &&
+      (token.starts_with("-mx") || token.starts_with("-fw"))) {
+    option.name = token.substr(0, 3);
+    option.attached = token.substr(3);
+    return true;
+  }
+  if (option.name.size() <= 2) return true;
+  bool value_option = false;
+  for (size_t k = 1; k < option.name.size(); ++k) {
+    const char c = option.name[k];
+    if (handle_short_bool_char(c, res)) continue;
+    if (apply_value_short_char(c, k, option)) {
+      value_option = true;
+      break;
+    }
+    throw std::invalid_argument("Invalid argument: '" + token +
+                                "' on call, use the valid arguments");
+  }
+  if (!value_option) {
+    if (option.attached.has_value())
+      throw std::invalid_argument("Invalid argument: '" + token +
+                                  "' on call, use the valid arguments");
+    return false;
+  }
+  return true;
+}
+
+bool parse_bool_option(const SplitOption& option, CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  if (!is_bool_flag_name(name)) return false;
+  bool value = true;
+  if (option.attached.has_value()) {
+    if (!parse_bool_override(*option.attached, value))
+      throw std::invalid_argument("Invalid value '" + *option.attached +
+                                  "' for " + name + "; expected true or false");
+  }
+  apply_bool_flag(name, value, res);
+  return true;
+}
+
+bool parse_info_option(const std::string& name, CLI_PARSE_RESULT& res) {
+  if (name == "--help" || name == "-h") {
+    res.args.show_help = true;
+    res.has_help = true;
+    return true;
+  }
+  if (name == "--version" || name == "-V") {
+    res.args.show_version = true;
+    res.has_version = true;
+    return true;
+  }
+  return false;
+}
+
+bool parse_threshold_option(const SplitOption& option, size_t& index,
+                            const std::vector<std::string>& arguments,
+                            CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  if (name == "--max-complexity-allowed" || name == "--max-complexity" ||
+      name == "-mx") {
+    std::string value = take_value(option, index, arguments, name);
+    res.args.max_complexity_allowed =
+      parse_nonnegative_int(value, "max complexity allowed");
+    res.has_max_complexity = true;
+    return true;
+  }
+  if (name == "--lang" || name == "-l") {
+    std::string value = take_value(option, index, arguments, name);
+    parse_languages_list(value, res.args.languages);
+    res.has_lang = true;
+    return true;
+  }
+  if (name == "--max-fn-width" || name == "-fw") {
+    std::string value = take_value(option, index, arguments, name);
+    res.args.max_function_width =
+      parse_nonnegative_int(value, "max function width");
+    res.has_max_fn_width = true;
+    return true;
+  }
+  return false;
+}
+
+bool parse_list_option(const SplitOption& option, size_t& index,
+                       const std::vector<std::string>& arguments,
+                       CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  std::vector<std::string>* target = nullptr;
+  bool* present = nullptr;
+  if (name == "--exclude" || name == "-x" || name == "-e") {
+    target = &res.args.excludes;
+    present = &res.has_excludes;
+  } else if (name == "--select") {
+    target = &res.args.select;
+    present = &res.has_select;
+  } else if (name == "--ignore") {
+    target = &res.args.ignore;
+    present = &res.has_ignore;
+  } else {
+    return false;
+  }
+  std::string value = take_value(option, index, arguments, name);
+  for (auto& item : split_csv(value)) target->push_back(std::move(item));
+  *present = true;
+  return true;
+}
+
+bool parse_sort_detail_option(const SplitOption& option, size_t& index,
+                              const std::vector<std::string>& arguments,
+                              CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  if (name == "--detail") {
+    std::string value = take_value(option, index, arguments, name);
+    if (value == "low")
+      res.args.detail = LOW;
+    else if (value == "normal")
+      res.args.detail = NORMAL;
+    else
+      throw std::invalid_argument(
+        "Invalid detail level, use 'low' or 'normal'");
+    res.has_detail = true;
+    return true;
+  }
+  if (name == "--sort" || name == "-s") {
+    std::string value = take_value(option, index, arguments, name);
+    if (value == "asc")
+      res.args.sort = ASC;
+    else if (value == "desc")
+      res.args.sort = DESC;
+    else if (value == "file_name" || value == "name")
+      res.args.sort = NAME;
+    else
+      throw std::invalid_argument(
+        "Invalid sort order, use 'asc', 'desc', or 'file_name'");
+    res.has_sort = true;
+    return true;
+  }
+  return false;
+}
+
+bool parse_color_top_option(const SplitOption& option, size_t& index,
+                            const std::vector<std::string>& arguments,
+                            CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  if (name == "--color" || name == "-C") {
+    std::string value = take_value(option, index, arguments, name);
+    if (value == "auto")
+      res.args.color = ColorMode::Auto;
+    else if (value == "yes")
+      res.args.color = ColorMode::Yes;
+    else if (value == "no")
+      res.args.color = ColorMode::No;
+    else
+      throw std::invalid_argument(
+        "Invalid color mode, use 'auto', 'yes', or 'no'");
+    res.has_color = true;
+    return true;
+  }
+  if (name == "--top" || name == "-t") {
+    std::string value = take_value(option, index, arguments, name);
+    int parsed = parse_nonnegative_int(value, "top");
+    if (parsed <= 0)
+      throw std::invalid_argument("Invalid value '" + value +
+                                  "' for --top; expected a positive integer");
+    res.args.top = parsed;
+    res.has_top = true;
+    return true;
+  }
+  return false;
+}
+
+void parse_output_formats(const std::string& value,
+                          std::vector<OutputFormat>& out) {
+  for (const auto& raw : split_csv(value)) {
+    if (raw == "csv")
+      out.push_back(OutputFormat::Csv);
+    else if (raw == "json")
+      out.push_back(OutputFormat::Json);
+    else if (raw == "gitlab")
+      out.push_back(OutputFormat::Gitlab);
+    else if (raw == "sarif")
+      out.push_back(OutputFormat::Sarif);
+    else
+      throw std::invalid_argument("Invalid output format '" + raw +
+                                  "', use csv, json, gitlab, or sarif");
+  }
+}
+
+bool parse_output_option(const SplitOption& option, size_t& index,
+                         const std::vector<std::string>& arguments,
+                         CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  if (name == "--output-csv" || name == "-csv") {
+    if (option.attached.has_value())
+      res.args.output_csv = parse_bool_attached(option.attached, name);
+    else
+      res.args.output_csv = true;
+    res.has_output_csv = true;
+    return true;
+  }
+  if (name == "--output-json" || name == "-json") {
+    if (option.attached.has_value())
+      res.args.output_json = parse_bool_attached(option.attached, name);
+    else
+      res.args.output_json = true;
+    res.has_output_json = true;
+    return true;
+  }
+  if (name == "--output-format") {
+    std::string value = take_value(option, index, arguments, name);
+    parse_output_formats(value, res.args.output_formats);
+    res.has_output_formats = true;
+    return true;
+  }
+  if (name == "--output") {
+    res.args.output = take_value(option, index, arguments, name);
+    res.has_output = true;
+    return true;
+  }
+  return false;
+}
+
+bool parse_path_and_diff_option(const SplitOption& option, size_t& index,
+                                const std::vector<std::string>& arguments,
+                                CLI_PARSE_RESULT& res) {
+  const std::string& name = option.name;
+  if (name == "--config") {
+    res.args.config_path = take_value(option, index, arguments, name);
+    res.has_config = true;
+    return true;
+  }
+  if (name == "--cache-dir") {
+    res.args.cache_dir = take_value(option, index, arguments, name);
+    res.has_cache_dir = true;
+    return true;
+  }
+  if (name == "--diff" || name == "-d") {
+    res.args.diff = take_value(option, index, arguments, name);
+    res.has_diff = true;
+    return true;
+  }
+  if (name == "--diff-only") {
+    res.args.diff_only = take_value(option, index, arguments, name);
+    res.has_diff_only = true;
+    return true;
+  }
+  if (name == "--explain") {
+    res.args.explain = take_value(option, index, arguments, name);
+    res.has_explain = true;
+    return true;
+  }
+  return false;
+}
+
+void validate_flag_conflicts(const CLI_PARSE_RESULT& res) {
+  if (res.has_config && res.has_isolated)
+    throw std::invalid_argument(
+      "The argument '--isolated' cannot be used with '--config'");
+  if (res.has_plain && res.has_quiet)
+    throw std::invalid_argument(
+      "The argument '--plain' cannot be used with '--quiet'");
+}
+
+bool parse_named_option(const SplitOption& option, size_t& index,
+                        const std::vector<std::string>& arguments,
+                        CLI_PARSE_RESULT& res) {
+  if (parse_bool_option(option, res)) return true;
+  if (parse_info_option(option.name, res)) return true;
+  if (parse_threshold_option(option, index, arguments, res)) return true;
+  if (parse_list_option(option, index, arguments, res)) return true;
+  if (parse_sort_detail_option(option, index, arguments, res)) return true;
+  if (parse_color_top_option(option, index, arguments, res)) return true;
+  if (parse_output_option(option, index, arguments, res)) return true;
+  if (parse_path_and_diff_option(option, index, arguments, res)) return true;
+  return false;
+}
+
+bool handle_positional_token(const std::string& token, bool& end_of_options,
+                             CLI_PARSE_RESULT& res) {
+  if (!(end_of_options || token.empty() || token == "-" ||
+        token.front() != '-' || token == "--"))
+    return false;
+  if (token == "--" && !end_of_options) {
+    end_of_options = true;
+    return true;
+  }
+  res.args.paths.push_back(token);
+  return true;
 }
 
 }  // namespace
@@ -198,264 +562,16 @@ CLI_PARSE_RESULT parse_arguments_relaxed(std::vector<std::string>& arguments) {
 
   for (size_t i = 0; i < arguments.size(); ++i) {
     const std::string& token = arguments[i];
-    if (end_of_options || token.empty() || token == "-" ||
-        token.front() != '-' || token == "--") {
-      if (token == "--" && !end_of_options) {
-        end_of_options = true;
-        continue;
-      }
-      res.args.paths.push_back(token);
-      continue;
-    }
+    if (handle_positional_token(token, end_of_options, res)) continue;
 
     SplitOption option = split_option(token);
-    if (token.size() >= 2 && token[0] == '-' && token[1] != '-') {
-      if (is_old_multichar_short(option.name)) {
-        // Legacy multi-character aliases take precedence over short clusters.
-      } else if (!option.attached.has_value() && token.size() > 3 &&
-                 (token.starts_with("-mx") || token.starts_with("-fw"))) {
-        option.name = token.substr(0, 3);
-        option.attached = token.substr(3);
-      } else if (option.name.size() > 2) {
-        bool value_option = false;
-        for (size_t k = 1; k < option.name.size(); ++k) {
-          const char c = option.name[k];
-          if (c == 'q') {
-            apply_bool_flag("-q", true, res);
-            continue;
-          }
-          if (c == 'i') {
-            apply_bool_flag("-i", true, res);
-            continue;
-          }
-          if (c == 'f') {
-            apply_bool_flag("-f", true, res);
-            continue;
-          }
-          if (c == 'h') {
-            res.args.show_help = true;
-            res.has_help = true;
-            continue;
-          }
-          if (c == 'V') {
-            res.args.show_version = true;
-            res.has_version = true;
-            continue;
-          }
-          if (c == 'e' || c == 'x' || c == 'l' || c == 'C' || c == 's' ||
-              c == 't' || c == 'd') {
-            std::optional<std::string> value;
-            if (k + 1 < option.name.size())
-              value = option.name.substr(k + 1);
-            else if (option.attached.has_value())
-              value = option.attached;
-            option.name = std::string("-") + c;
-            option.attached = std::move(value);
-            value_option = true;
-            break;
-          }
-          throw std::invalid_argument("Invalid argument: '" + token +
-                                      "' on call, use the valid arguments");
-        }
-        if (!value_option) {
-          if (option.attached.has_value())
-            throw std::invalid_argument("Invalid argument: '" + token +
-                                        "' on call, use the valid arguments");
-          continue;
-        }
-      }
-    }
-    const std::string& name = option.name;
-
-    if (is_bool_flag_name(name)) {
-      bool value = true;
-      if (option.attached.has_value()) {
-        if (!parse_bool_override(*option.attached, value))
-          throw std::invalid_argument("Invalid value '" + *option.attached +
-                                      "' for " + name +
-                                      "; expected true or false");
-      }
-      apply_bool_flag(name, value, res);
-      continue;
-    }
-
-    if (name == "--help" || name == "-h") {
-      res.args.show_help = true;
-      res.has_help = true;
-      continue;
-    }
-    if (name == "--version" || name == "-V") {
-      res.args.show_version = true;
-      res.has_version = true;
-      continue;
-    }
-    if (name == "--max-complexity-allowed" || name == "--max-complexity" ||
-        name == "-mx") {
-      std::string value = take_value(option, i, arguments, name);
-      res.args.max_complexity_allowed =
-        parse_nonnegative_int(value, "max complexity allowed");
-      res.has_max_complexity = true;
-      continue;
-    }
-    if (name == "--lang" || name == "-l") {
-      std::string value = take_value(option, i, arguments, name);
-      parse_languages_list(value, res.args.languages);
-      res.has_lang = true;
-      continue;
-    }
-    if (name == "--exclude" || name == "-x" || name == "-e") {
-      std::string value = take_value(option, i, arguments, name);
-      for (auto& item : split_csv(value))
-        res.args.excludes.push_back(std::move(item));
-      res.has_excludes = true;
-      continue;
-    }
-    if (name == "--select") {
-      std::string value = take_value(option, i, arguments, name);
-      for (auto& item : split_csv(value))
-        res.args.select.push_back(std::move(item));
-      res.has_select = true;
-      continue;
-    }
-    if (name == "--ignore") {
-      std::string value = take_value(option, i, arguments, name);
-      for (auto& item : split_csv(value))
-        res.args.ignore.push_back(std::move(item));
-      res.has_ignore = true;
-      continue;
-    }
-    if (name == "--max-fn-width" || name == "-fw") {
-      std::string value = take_value(option, i, arguments, name);
-      res.args.max_function_width =
-        parse_nonnegative_int(value, "max function width");
-      res.has_max_fn_width = true;
-      continue;
-    }
-    if (name == "--detail") {
-      std::string value = take_value(option, i, arguments, name);
-      if (value == "low")
-        res.args.detail = LOW;
-      else if (value == "normal")
-        res.args.detail = NORMAL;
-      else
-        throw std::invalid_argument(
-          "Invalid detail level, use 'low' or 'normal'");
-      res.has_detail = true;
-      continue;
-    }
-    if (name == "--sort" || name == "-s") {
-      std::string value = take_value(option, i, arguments, name);
-      if (value == "asc")
-        res.args.sort = ASC;
-      else if (value == "desc")
-        res.args.sort = DESC;
-      else if (value == "file_name" || value == "name")
-        res.args.sort = NAME;
-      else
-        throw std::invalid_argument(
-          "Invalid sort order, use 'asc', 'desc', or 'file_name'");
-      res.has_sort = true;
-      continue;
-    }
-    if (name == "--output-csv" || name == "-csv") {
-      if (option.attached.has_value())
-        res.args.output_csv = parse_bool_attached(option.attached, name);
-      else
-        res.args.output_csv = true;
-      res.has_output_csv = true;
-      continue;
-    }
-    if (name == "--output-json" || name == "-json") {
-      if (option.attached.has_value())
-        res.args.output_json = parse_bool_attached(option.attached, name);
-      else
-        res.args.output_json = true;
-      res.has_output_json = true;
-      continue;
-    }
-    if (name == "--output-format") {
-      std::string value = take_value(option, i, arguments, name);
-      for (const auto& raw : split_csv(value)) {
-        if (raw == "csv")
-          res.args.output_formats.push_back(OutputFormat::Csv);
-        else if (raw == "json")
-          res.args.output_formats.push_back(OutputFormat::Json);
-        else if (raw == "gitlab")
-          res.args.output_formats.push_back(OutputFormat::Gitlab);
-        else if (raw == "sarif")
-          res.args.output_formats.push_back(OutputFormat::Sarif);
-        else
-          throw std::invalid_argument("Invalid output format '" + raw +
-                                      "', use csv, json, gitlab, or sarif");
-      }
-      res.has_output_formats = true;
-      continue;
-    }
-    if (name == "--output") {
-      res.args.output = take_value(option, i, arguments, name);
-      res.has_output = true;
-      continue;
-    }
-    if (name == "--color" || name == "-C") {
-      std::string value = take_value(option, i, arguments, name);
-      if (value == "auto")
-        res.args.color = ColorMode::Auto;
-      else if (value == "yes")
-        res.args.color = ColorMode::Yes;
-      else if (value == "no")
-        res.args.color = ColorMode::No;
-      else
-        throw std::invalid_argument(
-          "Invalid color mode, use 'auto', 'yes', or 'no'");
-      res.has_color = true;
-      continue;
-    }
-    if (name == "--top" || name == "-t") {
-      std::string value = take_value(option, i, arguments, name);
-      int parsed = parse_nonnegative_int(value, "top");
-      if (parsed <= 0)
-        throw std::invalid_argument("Invalid value '" + value +
-                                    "' for --top; expected a positive integer");
-      res.args.top = parsed;
-      res.has_top = true;
-      continue;
-    }
-    if (name == "--config") {
-      res.args.config_path = take_value(option, i, arguments, name);
-      res.has_config = true;
-      continue;
-    }
-    if (name == "--cache-dir") {
-      res.args.cache_dir = take_value(option, i, arguments, name);
-      res.has_cache_dir = true;
-      continue;
-    }
-    if (name == "--diff" || name == "-d") {
-      res.args.diff = take_value(option, i, arguments, name);
-      res.has_diff = true;
-      continue;
-    }
-    if (name == "--diff-only") {
-      res.args.diff_only = take_value(option, i, arguments, name);
-      res.has_diff_only = true;
-      continue;
-    }
-    if (name == "--explain") {
-      res.args.explain = take_value(option, i, arguments, name);
-      res.has_explain = true;
-      continue;
-    }
+    if (!prepare_short_cluster(token, option, res)) continue;
+    if (parse_named_option(option, i, arguments, res)) continue;
     throw std::invalid_argument("Invalid argument: '" + token +
                                 "' on call, use the valid arguments");
   }
 
-  if (res.has_config && res.has_isolated)
-    throw std::invalid_argument(
-      "The argument '--isolated' cannot be used with '--config'");
-  if (res.has_plain && res.has_quiet)
-    throw std::invalid_argument(
-      "The argument '--plain' cannot be used with '--quiet'");
-
+  validate_flag_conflicts(res);
   res.has_paths = !res.args.paths.empty();
   return res;
 }
