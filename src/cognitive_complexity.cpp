@@ -83,22 +83,29 @@ unsigned int row_for_byte(const std::vector<size_t>& starts, size_t byte) {
   return static_cast<unsigned int>(it - starts.begin() - 1);
 }
 
+bool marker_word_at(std::string_view source, size_t pos, size_t end) {
+  for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
+    const size_t word_end = pos + word.size();
+    if (word_end > end || !ascii_ieq(source, pos, word)) continue;
+    if (word_end < end && marker_ident(source[word_end])) continue;
+    return true;
+  }
+  return false;
+}
+
+void sanitize_comment(std::string& out, const std::string& source,
+                      const CommentNode& comment) {
+  const size_t end = std::min<size_t>(comment.end_byte, source.size());
+  for (size_t i = comment.start_byte; i < end; ++i) {
+    if (i > comment.start_byte && marker_ident(source[i - 1])) continue;
+    if (marker_word_at(source, i, end)) out[i] = 'x';
+  }
+}
+
 std::string sanitize_marker_comments(const std::string& source,
                                      const std::vector<CommentNode>& comments) {
   std::string out = source;
-  for (const auto& comment : comments) {
-    const size_t end = std::min<size_t>(comment.end_byte, source.size());
-    for (size_t i = comment.start_byte; i < end; ++i) {
-      if (i > comment.start_byte && marker_ident(source[i - 1])) continue;
-      for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
-        const size_t word_end = i + word.size();
-        if (word_end > end || !ascii_ieq(source, i, word)) continue;
-        if (word_end < end && marker_ident(source[word_end])) continue;
-        out[i] = 'x';
-        break;
-      }
-    }
-  }
+  for (const auto& comment : comments) sanitize_comment(out, source, comment);
   return out;
 }
 
@@ -190,6 +197,80 @@ struct ScoredFile {
   unsigned int complexity{0};
 };
 
+void append_suppressed_rules(FunctionSpan& span,
+                             const std::vector<std::string>& rules) {
+  for (const auto& rule : rules) {
+    if (std::ranges::find(span.suppressed_rules, rule) ==
+        span.suppressed_rules.end())
+      span.suppressed_rules.push_back(rule);
+  }
+}
+
+void attach_suppressed_rules(FunctionSpan& span,
+                             const std::vector<IgnoreHit>& ignore_hits) {
+  for (const auto& hit : ignore_hits) {
+    if (hit.whole_function || hit.rules.empty()) continue;
+    if (hit.def_start_byte < span.start_byte ||
+        hit.def_start_byte > span.end_byte)
+      continue;
+    append_suppressed_rules(span, hit.rules);
+  }
+}
+
+unsigned int score_function_children(const GSGNode& fn,
+                                     std::vector<LineComplexity>& lines) {
+  unsigned int c = 0;
+  for (const auto& ch : fn.children) {
+    auto [cc, l] = compute_cognitive_complexity_gsg(ch, 0);
+    c += cc;
+    lines.insert(lines.end(), l.begin(), l.end());
+  }
+  return c;
+}
+
+void add_recursive_call_costs(unsigned int& c,
+                              std::vector<LineComplexity>& lines,
+                              const GSGNode& fn,
+                              const std::vector<RecursiveDef>& recursive) {
+  auto first = std::ranges::lower_bound(recursive, fn.loc.start_byte, {},
+                                        &RecursiveDef::def_start_byte);
+  auto last = std::ranges::lower_bound(recursive, fn.loc.end_byte, {},
+                                       &RecursiveDef::def_start_byte);
+  for (const auto& r : std::ranges::subrange(first, last)) {
+    c += 1;
+    lines.push_back(build_line_complexity_from_loc(r.call, 1));
+  }
+}
+
+unsigned int record_function(const GSGNode& fn,
+                             const std::vector<RecursiveDef>& recursive,
+                             const std::vector<size_t>& starts,
+                             const std::vector<IgnoreHit>& ignore_hits,
+                             ScoredFile& scored) {
+  std::vector<LineComplexity> lines;
+  unsigned int c = score_function_children(fn, lines);
+  add_recursive_call_costs(c, lines, fn, recursive);
+  const unsigned int end_row = row_for_byte(starts, fn.loc.end_byte);
+  FunctionSpan span{.name = fn.name,
+                    .start_row = fn.loc.row,
+                    .end_row = end_row,
+                    .complexity = c,
+                    .start_byte = fn.loc.start_byte,
+                    .end_byte = fn.loc.end_byte};
+  attach_suppressed_rules(span, ignore_hits);
+  scored.spans.push_back(span);
+  FunctionComplexity fc{.name = fn.name,
+                        .complexity = c,
+                        .row = fn.loc.row,
+                        .start_col = fn.loc.start_col,
+                        .end_col = fn.loc.end_col,
+                        .lines = std::move(lines),
+                        .end_row = end_row};
+  fc.suppressed_rule_ids = span.suppressed_rules;
+  scored.functions.push_back(std::move(fc));
+  return c;
+}
+
 ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
                            const std::string& source, bool check_script,
                            bool include_module) {
@@ -197,18 +278,6 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   auto builder = info->make_builder();
   auto func_nodes = builder->build_functions(root_node, source);
   scored.ignore_hits = builder->ignore_hits();
-  auto attach_suppressed = [&](FunctionSpan& span) {
-    for (const auto& hit : scored.ignore_hits) {
-      if (hit.whole_function || hit.rules.empty()) continue;
-      if (hit.def_start_byte < span.start_byte ||
-          hit.def_start_byte > span.end_byte)
-        continue;
-      for (const auto& rule : hit.rules)
-        if (std::ranges::find(span.suppressed_rules, rule) ==
-            span.suppressed_rules.end())
-          span.suppressed_rules.push_back(rule);
-    }
-  };
   GSGNode module_node;
   if (include_module)
     module_node = builder->build_module(root_node, source, check_script);
@@ -216,41 +285,9 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   std::ranges::sort(recursive, {}, &RecursiveDef::def_start_byte);
   const auto starts = line_starts(source);
   unsigned int functions_complexity = 0;
-  for (const auto& fn : func_nodes) {
-    unsigned int c = 0;
-    std::vector<LineComplexity> lines;
-    for (const auto& ch : fn.children) {
-      auto [cc, l] = compute_cognitive_complexity_gsg(ch, 0);
-      c += cc;
-      lines.insert(lines.end(), l.begin(), l.end());
-    }
-    auto first = std::ranges::lower_bound(recursive, fn.loc.start_byte, {},
-                                          &RecursiveDef::def_start_byte);
-    auto last = std::ranges::lower_bound(recursive, fn.loc.end_byte, {},
-                                         &RecursiveDef::def_start_byte);
-    for (const auto& r : std::ranges::subrange(first, last)) {
-      c += 1;
-      lines.push_back(build_line_complexity_from_loc(r.call, 1));
-    }
-    functions_complexity += c;
-    FunctionSpan span{.name = fn.name,
-                      .start_row = fn.loc.row,
-                      .end_row = row_for_byte(starts, fn.loc.end_byte),
-                      .complexity = c,
-                      .start_byte = fn.loc.start_byte,
-                      .end_byte = fn.loc.end_byte};
-    attach_suppressed(span);
-    scored.spans.push_back(span);
-    FunctionComplexity fc{.name = fn.name,
-                          .complexity = c,
-                          .row = fn.loc.row,
-                          .start_col = fn.loc.start_col,
-                          .end_col = fn.loc.end_col,
-                          .lines = std::move(lines),
-                          .end_row = row_for_byte(starts, fn.loc.end_byte)};
-    fc.suppressed_rule_ids = span.suppressed_rules;
-    scored.functions.push_back(std::move(fc));
-  }
+  for (const auto& fn : func_nodes)
+    functions_complexity +=
+      record_function(fn, recursive, starts, scored.ignore_hits, scored);
   if (include_module) {
     auto [module_complexity, module_lines] =
       compute_cognitive_complexity_gsg(module_node, 0);
@@ -269,6 +306,86 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   return scored;
 }
 
+TSTree* parse_source_tree(const std::string& source, TSParser* parser) {
+  if (source.size() > UINT32_MAX)
+    throw std::runtime_error("Failed to parse code: source is too large");
+  TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
+                                        static_cast<uint32_t>(source.size()));
+  if (tree == nullptr) throw std::runtime_error("Failed to parse code");
+  return tree;
+}
+
+std::vector<CommentNode> inspect_source_comments(TSNode root_node,
+                                                 const std::string& source,
+                                                 bool no_ignore,
+                                                 bool collect_ignores) {
+  std::vector<CommentNode> comments;
+  if ((no_ignore || collect_ignores) && has_marker_keyword(source))
+    collect_comments(root_node, comments);
+  return comments;
+}
+
+const FunctionSpan* find_matching_span(const std::vector<FunctionSpan>& spans,
+                                       const IgnoreHit& hit) {
+  const FunctionSpan* match = nullptr;
+  for (const auto& span : spans) {
+    if (hit.def_start_byte < span.start_byte ||
+        hit.def_start_byte > span.end_byte)
+      continue;
+    if (match == nullptr || (span.end_byte - span.start_byte) <
+                              (match->end_byte - match->start_byte))
+      match = &span;
+  }
+  return match;
+}
+
+void record_ignore_locations(const std::vector<IgnoreHit>& hits,
+                             const std::vector<FunctionSpan>& spans,
+                             unsigned int max_complexity_allowed,
+                             FileAnalysis& analysis) {
+  for (const auto& hit : hits) {
+    if (!hit.whole_function) continue;
+    const FunctionSpan* match = find_matching_span(spans, hit);
+    if (match == nullptr) continue;
+    const unsigned int line = hit.def_row + 1;
+    analysis.ignored_locations.push_back(
+      IgnoredLocation{.line = line, .comment = hit.comment});
+    if (match->complexity <= max_complexity_allowed) {
+      analysis.removable_ignores.push_back(
+        RemovableIgnore{.line = line,
+                        .comment = hit.comment,
+                        .function = match->name,
+                        .complexity = match->complexity});
+    }
+  }
+}
+
+void collect_ignore_matches(TSNode root_node, const LanguageInfo* info,
+                            const std::string& source,
+                            const std::string& sanitized_source,
+                            const ScoredFile& scored, bool no_ignore,
+                            unsigned int max_complexity_allowed,
+                            FileAnalysis& analysis) {
+  std::vector<IgnoreHit> hits;
+  const std::vector<FunctionSpan>* spans = nullptr;
+  ScoredFile all_scored;
+  if (no_ignore) {
+    ScoredFile original =
+      score_file_once(root_node, info, source, false, false);
+    hits = std::move(original.ignore_hits);
+    spans = &scored.spans;
+  } else {
+    hits = scored.ignore_hits;
+    if (!hits.empty()) {
+      all_scored =
+        score_file_once(root_node, info, sanitized_source, false, false);
+      spans = &all_scored.spans;
+    }
+  }
+  if (spans != nullptr)
+    record_ignore_locations(hits, *spans, max_complexity_allowed, analysis);
+}
+
 }  // namespace
 
 FileAnalysis analyze_file_complexity(const std::string& source_code,
@@ -279,11 +396,7 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
   FileAnalysis analysis;
 
   const std::string source = decode_source(source_code, lang);
-  if (source.size() > UINT32_MAX)
-    throw std::runtime_error("Failed to parse code: source is too large");
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
-                                        static_cast<uint32_t>(source.size()));
-  if (tree == nullptr) throw std::runtime_error("Failed to parse code");
+  TSTree* tree = parse_source_tree(source, parser);
   TSNode root_node = ts_tree_root_node(tree);
   if (ts_node_is_error(root_node) || ts_node_has_error(root_node)) {
     ts_tree_delete(tree);
@@ -296,10 +409,8 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
     return analysis;
   }
 
-  const bool inspect_comments =
-    (no_ignore || collect_ignores) && has_marker_keyword(source);
-  std::vector<CommentNode> comments;
-  if (inspect_comments) collect_comments(root_node, comments);
+  const std::vector<CommentNode> comments =
+    inspect_source_comments(root_node, source, no_ignore, collect_ignores);
 
   const std::string sanitized_source =
     comments.empty() ? source : sanitize_marker_comments(source, comments);
@@ -308,49 +419,9 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
   ScoredFile scored =
     score_file_once(root_node, info, builder_source, check_script, true);
 
-  if (collect_ignores && !comments.empty()) {
-    std::vector<IgnoreHit> hits;
-    const std::vector<FunctionSpan>* spans = nullptr;
-    ScoredFile all_scored;
-    if (no_ignore) {
-      ScoredFile original =
-        score_file_once(root_node, info, source, false, false);
-      hits = std::move(original.ignore_hits);
-      spans = &scored.spans;
-    } else {
-      hits = scored.ignore_hits;
-      if (!hits.empty()) {
-        all_scored =
-          score_file_once(root_node, info, sanitized_source, false, false);
-        spans = &all_scored.spans;
-      }
-    }
-    if (spans != nullptr) {
-      for (const auto& hit : hits) {
-        if (!hit.whole_function) continue;
-        const FunctionSpan* match = nullptr;
-        for (const auto& span : *spans) {
-          if (hit.def_start_byte < span.start_byte ||
-              hit.def_start_byte > span.end_byte)
-            continue;
-          if (match == nullptr || (span.end_byte - span.start_byte) <
-                                    (match->end_byte - match->start_byte))
-            match = &span;
-        }
-        if (match == nullptr) continue;
-        const unsigned int line = hit.def_row + 1;
-        analysis.ignored_locations.push_back(
-          IgnoredLocation{.line = line, .comment = hit.comment});
-        if (match->complexity <= max_complexity_allowed) {
-          analysis.removable_ignores.push_back(
-            RemovableIgnore{.line = line,
-                            .comment = hit.comment,
-                            .function = match->name,
-                            .complexity = match->complexity});
-        }
-      }
-    }
-  }
+  if (collect_ignores && !comments.empty())
+    collect_ignore_matches(root_node, info, source, sanitized_source, scored,
+                           no_ignore, max_complexity_allowed, analysis);
 
   analysis.functions = std::move(scored.functions);
   analysis.module_complexity = scored.module_complexity;

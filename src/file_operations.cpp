@@ -23,585 +23,829 @@ bool is_ident_char(unsigned char c) {
          (c >= '0' && c <= '9') || c == '_' || c >= 0x80;
 }
 
+void skip_line_comment_until(const std::string& s, size_t& i, size_t limit) {
+  while (i < limit && s[i] != '\n') ++i;
+}
+
+void skip_line_comment(const std::string& s, size_t& i) {
+  skip_line_comment_until(s, i, s.size());
+}
+
+bool is_group_open(char c) { return c == '(' || c == '[' || c == '{'; }
+
+bool is_group_close(char c) { return c == ')' || c == ']' || c == '}'; }
+
+bool is_python_space_cr_ff(char c) {
+  return c == ' ' || c == '\t' || c == '\r' || c == '\f';
+}
+
+bool is_python_blank_char(char c) {
+  return is_python_space_cr_ff(c) || c == '\n';
+}
+
+bool is_python_hspace(char c) { return c == ' ' || c == '\t'; }
+
+bool skip_line_continuation(const std::string& s, size_t& i, size_t limit) {
+  if (i >= limit || s[i] != '\\') return false;
+  size_t next = i + 1;
+  if (next < limit && s[next] == '\r') ++next;
+  if (next >= limit || s[next] != '\n') return false;
+  i = next + 1;
+  return true;
+}
+
+std::string_view consume_identifier_view(const std::string& s, size_t& i) {
+  const size_t start = i;
+  while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
+  return std::string_view(s).substr(start, i - start);
+}
+
 bool find_fstring_field_end(const std::string& s, size_t start,
                             size_t& close_pos);
 
-void skip_string(const std::string& s, size_t& i) {
+bool is_string_prefix_char(char p) {
+  return p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' || p == 'U' ||
+         p == 'f' || p == 'F' || p == 't' || p == 'T';
+}
+
+size_t string_prefix_start(const std::string& s, size_t quote_pos,
+                           size_t max_len) {
   const size_t bom = skip_bom(s);
-  size_t start = i;
-  while (start > bom && i - start < 3) {
-    const char p = s[start - 1];
-    if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' || p == 'U' ||
-        p == 'f' || p == 'F' || p == 't' || p == 'T')
+  size_t start = quote_pos;
+  while (start > bom && (max_len == 0 || quote_pos - start < max_len)) {
+    if (is_string_prefix_char(s[start - 1]))
       --start;
     else
       break;
   }
-  const bool boundary =
-    start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
-  bool is_f = false;
-  if (boundary)
-    for (size_t k = start; k < i; ++k)
-      is_f = is_f || s[k] == 'f' || s[k] == 'F' || s[k] == 't' || s[k] == 'T';
+  return start;
+}
+
+bool is_prefix_boundary(const std::string& s, size_t start, size_t bom) {
+  return start == bom ||
+         !is_ident_char(static_cast<unsigned char>(s[start - 1]));
+}
+
+bool prefix_has_f_marker(const std::string& s, size_t start, size_t quote_pos) {
+  for (size_t k = start; k < quote_pos; ++k)
+    if (s[k] == 'f' || s[k] == 'F' || s[k] == 't' || s[k] == 'T') return true;
+  return false;
+}
+
+bool starts_doubled_char(const std::string& s, size_t i, char c) {
+  return s[i] == c && i + 1 < s.size() && s[i + 1] == c;
+}
+
+bool is_triple_quote(const std::string& s, size_t i, char quote) {
+  return i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
+}
+
+void skip_escape_sequence(const std::string& s, size_t& i, char quote) {
+  if (i + 1 >= s.size()) {
+    ++i;
+    return;
+  }
+  const char next = s[i + 1];
+  if (next != quote && next != '\\' && next != '\n' && next != '\r') {
+    ++i;
+    return;
+  }
+  if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n') {
+    i += 3;
+    return;
+  }
+  i += 2;
+}
+
+bool try_skip_fstring_field(const std::string& s, size_t& i, bool is_f) {
+  if (!is_f || s[i] != '{' || starts_doubled_char(s, i, '{')) return false;
+  size_t close = 0;
+  if (!find_fstring_field_end(s, i + 1, close)) {
+    i = s.size();
+    return true;
+  }
+  i = close + 1;
+  return true;
+}
+
+bool finish_string_at(const std::string& s, size_t& i, char quote,
+                      bool triple) {
+  if (!triple) {
+    if (s[i] == quote) {
+      ++i;
+      return true;
+    }
+    return s[i] == '\n';
+  }
+  if (s[i] == quote && is_triple_quote(s, i, quote)) {
+    i += 3;
+    return true;
+  }
+  return false;
+}
+
+void skip_string(const std::string& s, size_t& i) {
+  const size_t bom = skip_bom(s);
+  const size_t start = string_prefix_start(s, i, 3);
+  const bool boundary = is_prefix_boundary(s, start, bom);
+  const bool is_f = boundary && prefix_has_f_marker(s, start, i);
   const char quote = s[i];
-  const bool triple =
-    i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
+  const bool triple = is_triple_quote(s, i, quote);
   i += triple ? 3 : 1;
   while (i < s.size()) {
     if (s[i] == '\\') {
-      if (i + 1 < s.size()) {
-        const char next = s[i + 1];
-        if (next == quote || next == '\\' || next == '\n' || next == '\r') {
-          if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
-            i += 3;
-          else
-            i += 2;
-          continue;
-        }
-      }
-      ++i;
+      skip_escape_sequence(s, i, quote);
       continue;
     }
-    if (is_f && s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
-      size_t close = 0;
-      if (!find_fstring_field_end(s, i + 1, close)) {
-        i = s.size();
-        return;
-      }
-      i = close + 1;
-      continue;
-    }
-    if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
+    if (try_skip_fstring_field(s, i, is_f)) continue;
+    if (starts_doubled_char(s, i, '{')) {
       i += 2;
       continue;
     }
-    if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
+    if (starts_doubled_char(s, i, '}')) {
       i += 2;
       continue;
     }
-    if (!triple && s[i] == quote) {
-      ++i;
-      return;
-    }
-    if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
-        s[i + 2] == quote) {
-      i += 3;
-      return;
-    }
-    if (!triple && s[i] == '\n') return;
+    if (finish_string_at(s, i, quote, triple)) return;
     ++i;
   }
 }
 
-bool find_fstring_field_end(const std::string& s, size_t start,
-                            size_t& close_pos) {
-  struct Field {
-    bool in_format{false};
-    int paren{0};
-    int bracket{0};
-    int brace{0};
-  };
-  std::vector<Field> stack(1);
-  size_t j = start;
-  while (j < s.size()) {
-    Field& f = stack.back();
-    const char c = s[j];
-    if (!f.in_format && c == '#') {
-      while (j < s.size() && s[j] != '\n') ++j;
-      continue;
-    }
-    if (!f.in_format && (c == '\'' || c == '"')) {
-      skip_string(s, j);
-      continue;
-    }
-    if (!f.in_format) {
-      if (c == '(') {
-        ++f.paren;
-        ++j;
-        continue;
-      }
-      if (c == ')') {
-        if (f.paren > 0) --f.paren;
-        ++j;
-        continue;
-      }
-      if (c == '[') {
-        ++f.bracket;
-        ++j;
-        continue;
-      }
-      if (c == ']') {
-        if (f.bracket > 0) --f.bracket;
-        ++j;
-        continue;
-      }
-      if (c == '{') {
-        ++f.brace;
-        ++j;
-        continue;
-      }
-      if (c == '}') {
-        if (f.brace > 0) {
-          --f.brace;
-          ++j;
-          continue;
-        }
-        if (stack.size() == 1) {
-          close_pos = j;
-          return true;
-        }
-        stack.pop_back();
-        ++j;
-        continue;
-      }
-      if (c == ':' && f.paren == 0 && f.bracket == 0 && f.brace == 0) {
-        f.in_format = true;
-        ++j;
-        continue;
-      }
-      ++j;
-      continue;
-    }
-    if (c == '{') {
-      stack.push_back(Field{});
-      ++j;
-      continue;
-    }
-    if (c == '}') {
-      if (stack.size() == 1) {
-        close_pos = j;
-        return true;
-      }
-      stack.pop_back();
-      ++j;
-      continue;
-    }
-    ++j;
+struct FStringField {
+  bool in_format{false};
+  int paren{0};
+  int bracket{0};
+  int brace{0};
+};
+
+bool update_field_group_count(FStringField& field, char c) {
+  if (c == '(') {
+    ++field.paren;
+    return true;
+  }
+  if (c == ')') {
+    if (field.paren > 0) --field.paren;
+    return true;
+  }
+  if (c == '[') {
+    ++field.bracket;
+    return true;
+  }
+  if (c == ']') {
+    if (field.bracket > 0) --field.bracket;
+    return true;
+  }
+  if (c == '{') {
+    ++field.brace;
+    return true;
   }
   return false;
+}
+
+bool handle_field_expression_char(const std::string& s, size_t& j,
+                                  std::vector<FStringField>& stack,
+                                  size_t& close_pos) {
+  const char c = s[j];
+  if (c == '#') {
+    skip_line_comment(s, j);
+    return false;
+  }
+  if (c == '\'' || c == '"') {
+    skip_string(s, j);
+    return false;
+  }
+  FStringField& field = stack.back();
+  if (update_field_group_count(field, c)) {
+    ++j;
+    return false;
+  }
+  if (c == '}') {
+    if (field.brace > 0) {
+      --field.brace;
+      ++j;
+      return false;
+    }
+    if (stack.size() == 1) {
+      close_pos = j;
+      return true;
+    }
+    stack.pop_back();
+    ++j;
+    return false;
+  }
+  if (c == ':' && field.paren == 0 && field.bracket == 0 && field.brace == 0)
+    field.in_format = true;
+  ++j;
+  return false;
+}
+
+bool handle_field_format_char(const std::string& s, size_t& j,
+                              std::vector<FStringField>& stack,
+                              size_t& close_pos) {
+  const char c = s[j];
+  if (c == '{') {
+    stack.push_back(FStringField{});
+    ++j;
+    return false;
+  }
+  if (c == '}') {
+    if (stack.size() == 1) {
+      close_pos = j;
+      return true;
+    }
+    stack.pop_back();
+  }
+  ++j;
+  return false;
+}
+
+bool find_fstring_field_end(const std::string& s, size_t start,
+                            size_t& close_pos) {
+  std::vector<FStringField> stack(1);
+  size_t j = start;
+  while (j < s.size()) {
+    const bool closed =
+      stack.back().in_format
+        ? handle_field_format_char(s, j, stack, close_pos)
+        : handle_field_expression_char(s, j, stack, close_pos);
+    if (closed) return true;
+  }
+  return false;
+}
+
+struct ComprehensionFrame {
+  char opener{'('};
+  bool has_colon{false};
+  bool awaiting_body{true};
+  bool has_star{false};
+  size_t star_pos{0};
+  size_t star_len{0};
+  bool saw_for{false};
+};
+
+void mark_body_started(std::vector<ComprehensionFrame>& stack) {
+  if (!stack.empty()) stack.back().awaiting_body = false;
+}
+
+void handle_comprehension_ident(const std::string& s, size_t& i,
+                                std::vector<ComprehensionFrame>& stack) {
+  const std::string_view word = consume_identifier_view(s, i);
+  if (stack.empty()) return;
+  stack.back().awaiting_body = false;
+  if (word == "for") stack.back().saw_for = true;
+}
+
+void close_comprehension_frame(std::string& s,
+                               std::vector<ComprehensionFrame>& stack) {
+  ComprehensionFrame frame = stack.back();
+  stack.pop_back();
+  const bool valid_splat =
+    frame.opener == '{' ? !frame.has_colon : frame.star_len == 1;
+  if (!frame.has_star || !frame.saw_for || !valid_splat) return;
+  for (size_t k = 0; k < frame.star_len; ++k) s[frame.star_pos + k] = ' ';
+}
+
+void handle_comprehension_star(const std::string& s, size_t& i,
+                               ComprehensionFrame& frame) {
+  const size_t len = (i + 1 < s.size() && s[i + 1] == '*') ? 2 : 1;
+  if (i + len < s.size() && s[i + len] == '*') {
+    frame.awaiting_body = false;
+    i += len;
+    return;
+  }
+  frame.has_star = true;
+  frame.star_pos = i;
+  frame.star_len = len;
+  frame.awaiting_body = false;
+  i += len;
+}
+
+bool handle_comprehension_atom(std::string& s, size_t& i, char c,
+                               std::vector<ComprehensionFrame>& stack) {
+  if (c == '#') {
+    skip_line_comment(s, i);
+    return true;
+  }
+  if (c == '\'' || c == '"') {
+    mark_body_started(stack);
+    skip_string(s, i);
+    return true;
+  }
+  if (c == '\\' && skip_line_continuation(s, i, s.size())) return true;
+  if (is_ident_char(static_cast<unsigned char>(c))) {
+    handle_comprehension_ident(s, i, stack);
+    return true;
+  }
+  if (is_group_open(c)) {
+    mark_body_started(stack);
+    stack.push_back(ComprehensionFrame{.opener = c});
+    ++i;
+    return true;
+  }
+  if (c == ':' && !stack.empty()) {
+    if (stack.back().opener == '{') stack.back().has_colon = true;
+    stack.back().awaiting_body = false;
+    ++i;
+    return true;
+  }
+  if (is_group_close(c) && !stack.empty()) {
+    close_comprehension_frame(s, stack);
+    ++i;
+    return true;
+  }
+  if (c == '*' && !stack.empty() && stack.back().awaiting_body) {
+    handle_comprehension_star(s, i, stack.back());
+    return true;
+  }
+  return false;
+}
+
+void advance_comprehension_char(std::string& s, size_t& i,
+                                std::vector<ComprehensionFrame>& stack) {
+  const char c = s[i];
+  if (handle_comprehension_atom(s, i, c, stack)) return;
+  if (is_python_blank_char(c)) {
+    ++i;
+    return;
+  }
+  mark_body_started(stack);
+  ++i;
 }
 
 // PEP 798 unpacking in comprehension bodies is not in the pinned grammar.
 // Blank only the leading splat of a valid comprehension body in place.
 void blank_comprehension_splats(std::string& s) {
-  struct Frame {
-    char opener{'('};
-    bool has_colon{false};
-    bool awaiting_body{true};
-    bool has_star{false};
-    size_t star_pos{0};
-    size_t star_len{0};
-    bool saw_for{false};
-  };
-  std::vector<Frame> stack;
-  for (size_t i = skip_bom(s); i < s.size();) {
-    const char c = s[i];
-    if (c == '#') {
-      while (i < s.size() && s[i] != '\n') ++i;
+  std::vector<ComprehensionFrame> stack;
+  for (size_t i = skip_bom(s); i < s.size();)
+    advance_comprehension_char(s, i, stack);
+}
+
+void blank_fstring_splats(std::string& s);
+
+bool is_fstring_prefix(const std::string& s, size_t start, size_t quote_pos,
+                       bool boundary) {
+  if (!boundary) return false;
+  std::string prefix;
+  for (size_t k = start; k < quote_pos; ++k) {
+    const char ch = s[k];
+    prefix.push_back(
+      static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch));
+  }
+  return prefix == "f" || prefix == "fr" || prefix == "rf" || prefix == "t" ||
+         prefix == "tr" || prefix == "rt";
+}
+
+bool consume_fstring_field(std::string& s, size_t& i) {
+  if (s[i] != '{' || starts_doubled_char(s, i, '{')) return false;
+  size_t close = 0;
+  if (!find_fstring_field_end(s, i + 1, close)) {
+    i = s.size();
+    return true;
+  }
+  std::string expr = s.substr(i + 1, close - (i + 1));
+  blank_fstring_splats(expr);
+  blank_comprehension_splats(expr);
+  s.replace(i + 1, close - (i + 1), expr);
+  i = close + 1;
+  return true;
+}
+
+bool match_fstring_quote(const std::string& s, size_t& i, char quote,
+                         bool triple) {
+  if (!triple) {
+    if (s[i] != quote) return false;
+    ++i;
+    return true;
+  }
+  if (s[i] != quote || !is_triple_quote(s, i, quote)) return false;
+  i += 3;
+  return true;
+}
+
+void scan_fstring_literal(std::string& s, size_t& i) {
+  const char quote = s[i];
+  const bool triple = is_triple_quote(s, i, quote);
+  i += triple ? 3 : 1;
+  while (i < s.size()) {
+    if (s[i] == '\\') {
+      skip_escape_sequence(s, i, quote);
       continue;
     }
-    if (c == '\'' || c == '"') {
-      if (!stack.empty()) stack.back().awaiting_body = false;
-      skip_string(s, i);
+    if (consume_fstring_field(s, i)) continue;
+    if (starts_doubled_char(s, i, '{')) {
+      i += 2;
       continue;
     }
-    if (c == '\\') {
-      size_t next = i + 1;
-      if (next < s.size() && s[next] == '\r') ++next;
-      if (next < s.size() && s[next] == '\n') {
-        i = next + 1;
-        continue;
-      }
-    }
-    if (is_ident_char(static_cast<unsigned char>(c))) {
-      const size_t start = i;
-      while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
-        ++i;
-      if (!stack.empty()) {
-        stack.back().awaiting_body = false;
-        if (std::string_view(s).substr(start, i - start) == "for")
-          stack.back().saw_for = true;
-      }
+    if (starts_doubled_char(s, i, '}')) {
+      i += 2;
       continue;
     }
-    if (c == '[' || c == '{' || c == '(') {
-      if (!stack.empty()) stack.back().awaiting_body = false;
-      stack.push_back(Frame{.opener = c});
-      ++i;
-      continue;
-    }
-    if (c == ':' && !stack.empty()) {
-      if (stack.back().opener == '{') stack.back().has_colon = true;
-      stack.back().awaiting_body = false;
-      ++i;
-      continue;
-    }
-    if (c == ']' || c == '}' || c == ')') {
-      if (!stack.empty()) {
-        Frame frame = stack.back();
-        stack.pop_back();
-        const bool valid_splat =
-          frame.opener == '{' ? !frame.has_colon : frame.star_len == 1;
-        if (frame.has_star && frame.saw_for && valid_splat)
-          for (size_t k = 0; k < frame.star_len; ++k)
-            s[frame.star_pos + k] = ' ';
-      }
-      ++i;
-      continue;
-    }
-    if (c == '*' && !stack.empty() && stack.back().awaiting_body) {
-      Frame& frame = stack.back();
-      const size_t len = (i + 1 < s.size() && s[i + 1] == '*') ? 2 : 1;
-      if (i + len < s.size() && s[i + len] == '*') {
-        frame.awaiting_body = false;
-        i += len;
-        continue;
-      }
-      frame.has_star = true;
-      frame.star_pos = i;
-      frame.star_len = len;
-      frame.awaiting_body = false;
-      i += len;
-      continue;
-    }
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f') {
-      ++i;
-      continue;
-    }
-    if (!stack.empty()) stack.back().awaiting_body = false;
+    if (match_fstring_quote(s, i, quote, triple)) return;
     ++i;
   }
 }
 
-void blank_fstring_splats(std::string& s) {
-  const size_t bom = skip_bom(s);
-  for (size_t i = bom; i < s.size();) {
-    const char c = s[i];
-    if (c == '#') {
-      while (i < s.size() && s[i] != '\n') ++i;
-      continue;
-    }
-    if (is_ident_char(static_cast<unsigned char>(c))) {
-      while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i])))
-        ++i;
-      continue;
-    }
-    if (c != '\'' && c != '"') {
-      ++i;
-      continue;
-    }
-    size_t start = i;
-    while (start > bom) {
-      const char p = s[start - 1];
-      if (p == 'r' || p == 'R' || p == 'b' || p == 'B' || p == 'u' ||
-          p == 'U' || p == 'f' || p == 'F' || p == 't' || p == 'T')
-        --start;
-      else
-        break;
-    }
-    const bool boundary =
-      start == bom || !is_ident_char(static_cast<unsigned char>(s[start - 1]));
-    std::string prefix;
-    if (boundary)
-      for (size_t k = start; k < i; ++k)
-        prefix.push_back(static_cast<char>(
-          s[k] >= 'A' && s[k] <= 'Z' ? s[k] - 'A' + 'a' : s[k]));
-    const bool is_f = prefix == "f" || prefix == "fr" || prefix == "rf" ||
-                      prefix == "t" || prefix == "tr" || prefix == "rt";
-    if (!is_f) {
-      skip_string(s, i);
-      continue;
-    }
-    const char quote = c;
-    const bool triple =
-      i + 2 < s.size() && s[i + 1] == quote && s[i + 2] == quote;
-    i += triple ? 3 : 1;
-    while (i < s.size()) {
-      if (s[i] == '\\') {
-        if (i + 1 < s.size()) {
-          const char next = s[i + 1];
-          if (next == quote || next == '\\' || next == '\n' || next == '\r') {
-            if (next == '\r' && i + 2 < s.size() && s[i + 2] == '\n')
-              i += 3;
-            else
-              i += 2;
-            continue;
-          }
-        }
-        ++i;
-        continue;
-      }
-      if (s[i] == '{' && !(i + 1 < s.size() && s[i + 1] == '{')) {
-        size_t close = 0;
-        if (!find_fstring_field_end(s, i + 1, close)) {
-          i = s.size();
-          break;
-        }
-        std::string expr = s.substr(i + 1, close - (i + 1));
-        blank_fstring_splats(expr);
-        blank_comprehension_splats(expr);
-        s.replace(i + 1, close - (i + 1), expr);
-        i = close + 1;
-        continue;
-      }
-      if (s[i] == '{' && i + 1 < s.size() && s[i + 1] == '{') {
-        i += 2;
-        continue;
-      }
-      if (s[i] == '}' && i + 1 < s.size() && s[i + 1] == '}') {
-        i += 2;
-        continue;
-      }
-      if (!triple && s[i] == quote) {
-        ++i;
-        break;
-      }
-      if (triple && s[i] == quote && i + 2 < s.size() && s[i + 1] == quote &&
-          s[i + 2] == quote) {
-        i += 3;
-        break;
-      }
-      ++i;
-    }
+void advance_fstring_source(std::string& s, size_t& i) {
+  const char c = s[i];
+  if (c == '#') {
+    skip_line_comment(s, i);
+    return;
   }
+  if (is_ident_char(static_cast<unsigned char>(c))) {
+    consume_identifier_view(s, i);
+    return;
+  }
+  if (c != '\'' && c != '"') {
+    ++i;
+    return;
+  }
+  const size_t bom = skip_bom(s);
+  const size_t start = string_prefix_start(s, i, 0);
+  const bool boundary = is_prefix_boundary(s, start, bom);
+  if (!is_fstring_prefix(s, start, i, boundary)) {
+    skip_string(s, i);
+    return;
+  }
+  scan_fstring_literal(s, i);
+}
+
+void blank_fstring_splats(std::string& s) {
+  for (size_t i = skip_bom(s); i < s.size();) advance_fstring_source(s, i);
+}
+
+size_t skip_space_continuation(const std::string& s, size_t p) {
+  while (p < s.size()) {
+    if (is_python_hspace(s[p]) || s[p] == '\r') {
+      ++p;
+      continue;
+    }
+    if (skip_line_continuation(s, p, s.size())) continue;
+    break;
+  }
+  return p;
+}
+
+size_t skip_trivia(const std::string& s, size_t p, size_t limit) {
+  while (p < limit) {
+    if (is_python_blank_char(s[p])) {
+      ++p;
+      continue;
+    }
+    if (skip_line_continuation(s, p, limit)) continue;
+    if (s[p] == '#') {
+      skip_line_comment_until(s, p, limit);
+      continue;
+    }
+    break;
+  }
+  return p;
+}
+
+bool python_reserved_name(std::string_view name) {
+  static constexpr std::array<std::string_view, 35> kKeywords = {
+    "False",  "None",   "True",    "and",      "as",       "assert", "async",
+    "await",  "break",  "class",   "continue", "def",      "del",    "elif",
+    "else",   "except", "finally", "for",      "from",     "global", "if",
+    "import", "in",     "is",      "lambda",   "nonlocal", "not",    "or",
+    "pass",   "raise",  "return",  "try",      "while",    "with",   "yield"};
+  for (std::string_view kw : kKeywords)
+    if (name == kw) return true;
+  return false;
+}
+
+size_t find_bracket_close(const std::string& s, size_t open) {
+  int depth = 0;
+  size_t j = open;
+  while (j < s.size()) {
+    if (s[j] == '#') {
+      skip_line_comment(s, j);
+      continue;
+    }
+    if (s[j] == '\'' || s[j] == '"') {
+      skip_string(s, j);
+      continue;
+    }
+    if (s[j] == '[') {
+      ++depth;
+    } else if (s[j] == ']') {
+      --depth;
+      if (depth == 0) return j;
+    }
+    ++j;
+  }
+  return std::string::npos;
+}
+
+void rewrite_type_param_ident(std::string& s, size_t& k, size_t close,
+                              int inner, bool has_eq, bool& in_lambda_header) {
+  const size_t wstart = k;
+  while (k < close && is_ident_char(static_cast<unsigned char>(s[k]))) ++k;
+  const std::string_view word(s.data() + wstart, k - wstart);
+  if (has_eq && word == "yield") s[wstart] = '?';
+  if (inner == 0 && !in_lambda_header && has_eq && word == "lambda")
+    in_lambda_header = true;
+}
+
+bool handle_type_param_group(char ch, size_t& k, int& inner) {
+  if (is_group_open(ch)) {
+    ++inner;
+    ++k;
+    return true;
+  }
+  if (is_group_close(ch)) {
+    if (inner > 0) --inner;
+    ++k;
+    return true;
+  }
+  if (inner > 0) {
+    ++k;
+    return true;
+  }
+  return false;
+}
+
+bool handle_type_param_lambda(char ch, size_t& k, bool& in_lambda_header) {
+  if (!in_lambda_header) return false;
+  if (ch == ':') in_lambda_header = false;
+  ++k;
+  return true;
+}
+
+bool handle_type_param_walrus(std::string& s, size_t& k, size_t close, char ch,
+                              bool has_eq) {
+  if (ch != ':' || !has_eq || k + 1 >= close || s[k + 1] != '=') return false;
+  s[k] = '?';
+  ++k;
+  return true;
+}
+
+bool handle_type_param_comma(size_t& k, char ch, bool& has_eq,
+                             size_t& segment_start) {
+  if (ch != ',') return false;
+  has_eq = false;
+  segment_start = k + 1;
+  ++k;
+  return true;
+}
+
+bool is_type_param_operator_char(char c) {
+  return c == '=' || c == '<' || c == '>' || c == '!' || c == ':';
+}
+
+bool is_part_of_type_param_operator(const std::string& s, size_t k, size_t open,
+                                    size_t close) {
+  const bool previous = k > open + 1 && is_type_param_operator_char(s[k - 1]);
+  const bool next = k + 1 < close && s[k + 1] == '=';
+  return previous || next;
+}
+
+int count_leading_stars(const std::string& s, size_t start, size_t limit) {
+  size_t p = skip_trivia(s, start, limit);
+  int stars = 0;
+  while (p < limit && s[p] == '*' && stars < 2) {
+    ++stars;
+    ++p;
+    p = skip_trivia(s, p, limit);
+  }
+  return stars;
+}
+
+void handle_type_param_equals(std::string& s, size_t k, size_t open,
+                              size_t close, char ch, size_t segment_start,
+                              bool& has_eq) {
+  if (ch != '=' || has_eq) return;
+  if (is_part_of_type_param_operator(s, k, open, close)) return;
+  const int lhs_stars = count_leading_stars(s, segment_start, k);
+  const int rhs_stars = count_leading_stars(s, k + 1, close);
+  const bool invalid = rhs_stars == 2 || (rhs_stars == 1 && lhs_stars != 1);
+  s[k] = invalid ? '?' : ':';
+  has_eq = true;
+}
+
+void advance_type_param_list(std::string& s, size_t& k, size_t open,
+                             size_t close, int& inner, bool& has_eq,
+                             bool& in_lambda_header, size_t& segment_start) {
+  if (s[k] == '#') {
+    skip_line_comment_until(s, k, close);
+    return;
+  }
+  if (s[k] == '\'' || s[k] == '"') {
+    skip_string(s, k);
+    return;
+  }
+  const char ch = s[k];
+  if (is_ident_char(static_cast<unsigned char>(ch))) {
+    rewrite_type_param_ident(s, k, close, inner, has_eq, in_lambda_header);
+    return;
+  }
+  if (handle_type_param_group(ch, k, inner)) return;
+  if (handle_type_param_lambda(ch, k, in_lambda_header)) return;
+  if (handle_type_param_walrus(s, k, close, ch, has_eq)) return;
+  if (handle_type_param_comma(k, ch, has_eq, segment_start)) return;
+  handle_type_param_equals(s, k, open, close, ch, segment_start, has_eq);
+  ++k;
+}
+
+void rewrite_type_param_list(std::string& s, size_t open, size_t close) {
+  int inner = 0;
+  bool has_eq = false;
+  bool in_lambda_header = false;
+  size_t segment_start = open + 1;
+  for (size_t k = open + 1; k < close;)
+    advance_type_param_list(s, k, open, close, inner, has_eq, in_lambda_header,
+                            segment_start);
+}
+
+bool consume_async_def(const std::string& s, size_t& i) {
+  size_t q = skip_space_continuation(s, i);
+  if (q >= s.size() || !is_ident_char(static_cast<unsigned char>(s[q])))
+    return false;
+  const std::string_view keyword = consume_identifier_view(s, q);
+  if (keyword != "def") return false;
+  i = q;
+  return true;
+}
+
+bool try_rewrite_type_params_after_keyword(std::string& s, size_t& i) {
+  size_t p = skip_space_continuation(s, i);
+  if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
+    return false;
+  const size_t name_start = p;
+  while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p]))) ++p;
+  if (python_reserved_name(
+        std::string_view(s).substr(name_start, p - name_start)))
+    return false;
+  p = skip_space_continuation(s, p);
+  if (p >= s.size() || s[p] != '[') return false;
+  const size_t close = find_bracket_close(s, p);
+  if (close == std::string::npos) return false;
+  rewrite_type_param_list(s, p, close);
+  i = close + 1;
+  return true;
+}
+
+void process_type_param_statement_ident(std::string& s, size_t& i,
+                                        bool& statement_start) {
+  const std::string_view word = consume_identifier_view(s, i);
+  if (!statement_start) return;
+  statement_start = false;
+  if (word == "async") {
+    if (consume_async_def(s, i)) try_rewrite_type_params_after_keyword(s, i);
+    return;
+  }
+  if (word != "def" && word != "class" && word != "type") return;
+  try_rewrite_type_params_after_keyword(s, i);
+}
+
+bool handle_type_param_comment_or_string(std::string& s, size_t& i, char c,
+                                         bool& statement_start) {
+  if (c == '#') {
+    skip_line_comment(s, i);
+    return true;
+  }
+  if (c == '\'' || c == '"') {
+    statement_start = false;
+    skip_string(s, i);
+    return true;
+  }
+  return false;
+}
+
+bool handle_type_param_newline(size_t& i, char c, bool& statement_start,
+                               int bracket_depth) {
+  if (c != '\n') return false;
+  if (bracket_depth == 0) statement_start = true;
+  ++i;
+  return true;
+}
+
+bool handle_type_param_bracket(size_t& i, char c, bool& statement_start,
+                               int& bracket_depth) {
+  if (is_group_open(c)) {
+    ++bracket_depth;
+    statement_start = false;
+    ++i;
+    return true;
+  }
+  if (!is_group_close(c)) return false;
+  if (bracket_depth > 0) --bracket_depth;
+  statement_start = false;
+  ++i;
+  return true;
+}
+
+bool handle_type_param_delim_or_space(size_t& i, char c, bool& statement_start,
+                                      int bracket_depth) {
+  if ((c == ';' || c == ':') && bracket_depth == 0) {
+    statement_start = true;
+    ++i;
+    return true;
+  }
+  if (is_python_space_cr_ff(c)) {
+    ++i;
+    return true;
+  }
+  return false;
+}
+
+void advance_type_param_scan(std::string& s, size_t& i, bool& statement_start,
+                             int& bracket_depth) {
+  const char c = s[i];
+  if (handle_type_param_comment_or_string(s, i, c, statement_start)) return;
+  if (handle_type_param_newline(i, c, statement_start, bracket_depth)) return;
+  if (handle_type_param_bracket(i, c, statement_start, bracket_depth)) return;
+  if (handle_type_param_delim_or_space(i, c, statement_start, bracket_depth))
+    return;
+  if (!is_ident_char(static_cast<unsigned char>(c))) {
+    statement_start = false;
+    ++i;
+    return;
+  }
+  process_type_param_statement_ident(s, i, statement_start);
 }
 
 // PEP 696 type parameter defaults are not in the pinned grammar. Rewrite the
 // top-level `=` separator as a bound `:` in place, preserving offsets, lines,
 // the default expression, and any syntax error inside it.
 void rewrite_type_param_defaults(std::string& s) {
-  auto skip_space_continuation = [&](size_t p) {
-    while (p < s.size()) {
-      if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r') {
-        ++p;
-        continue;
-      }
-      if (s[p] == '\\') {
-        size_t q = p + 1;
-        if (q < s.size() && s[q] == '\r') ++q;
-        if (q < s.size() && s[q] == '\n') {
-          p = q + 1;
-          continue;
-        }
-      }
-      break;
-    }
-    return p;
-  };
-  auto reserved_name = [](std::string_view name) {
-    static constexpr std::array<std::string_view, 35> kKeywords = {
-      "False",  "None",   "True",    "and",      "as",       "assert", "async",
-      "await",  "break",  "class",   "continue", "def",      "del",    "elif",
-      "else",   "except", "finally", "for",      "from",     "global", "if",
-      "import", "in",     "is",      "lambda",   "nonlocal", "not",    "or",
-      "pass",   "raise",  "return",  "try",      "while",    "with",   "yield"};
-    for (std::string_view kw : kKeywords)
-      if (name == kw) return true;
-    return false;
-  };
   bool statement_start = true;
   int bracket_depth = 0;
-  for (size_t i = skip_bom(s); i < s.size();) {
-    const char c = s[i];
-    if (c == '#') {
-      while (i < s.size() && s[i] != '\n') ++i;
-      continue;
-    }
-    if (c == '\'' || c == '"') {
-      statement_start = false;
-      skip_string(s, i);
-      continue;
-    }
-    if (c == '\n') {
-      if (bracket_depth == 0) statement_start = true;
-      ++i;
-      continue;
-    }
-    if (c == '(' || c == '[' || c == '{') {
-      ++bracket_depth;
-      statement_start = false;
-      ++i;
-      continue;
-    }
-    if (c == ')' || c == ']' || c == '}') {
-      if (bracket_depth > 0) --bracket_depth;
-      statement_start = false;
-      ++i;
-      continue;
-    }
-    if ((c == ';' || c == ':') && bracket_depth == 0) {
-      statement_start = true;
-      ++i;
-      continue;
-    }
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\f') {
-      ++i;
-      continue;
-    }
-    if (!is_ident_char(static_cast<unsigned char>(c))) {
-      statement_start = false;
-      ++i;
-      continue;
-    }
-    const size_t start = i;
-    while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
-    if (!statement_start) continue;
-    statement_start = false;
-    const std::string word(s.data() + start, i - start);
-    if (word == "async") {
-      size_t q = skip_space_continuation(i);
-      if (q >= s.size() || !is_ident_char(static_cast<unsigned char>(s[q])))
-        continue;
-      const size_t kw_start = q;
-      while (q < s.size() && is_ident_char(static_cast<unsigned char>(s[q])))
-        ++q;
-      if (std::string_view(s).substr(kw_start, q - kw_start) != "def") continue;
-      i = q;
-    } else if (word != "def" && word != "class" && word != "type") {
-      continue;
-    }
-    size_t p = skip_space_continuation(i);
-    if (p >= s.size() || !is_ident_char(static_cast<unsigned char>(s[p])))
-      continue;
-    const size_t name_start = p;
-    while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p]))) ++p;
-    if (reserved_name(std::string_view(s).substr(name_start, p - name_start)))
-      continue;
-    p = skip_space_continuation(p);
-    if (p >= s.size() || s[p] != '[') continue;
-    const size_t open = p;
-    int depth = 0;
-    size_t j = p;
-    size_t close = std::string::npos;
-    while (j < s.size()) {
-      if (s[j] == '#') {
-        while (j < s.size() && s[j] != '\n') ++j;
-        continue;
-      }
-      if (s[j] == '\'' || s[j] == '"') {
-        skip_string(s, j);
-        continue;
-      }
-      if (s[j] == '[') {
-        ++depth;
-      } else if (s[j] == ']') {
-        --depth;
-        if (depth == 0) {
-          close = j;
-          break;
-        }
-      }
-      ++j;
-    }
-    if (close == std::string::npos) continue;
-    auto skip_trivia = [&](size_t p, size_t limit) {
-      while (p < limit) {
-        if (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n' ||
-            s[p] == '\f') {
-          ++p;
-          continue;
-        }
-        if (s[p] == '\\') {
-          size_t q = p + 1;
-          if (q < limit && s[q] == '\r') ++q;
-          if (q < limit && s[q] == '\n') {
-            p = q + 1;
-            continue;
-          }
-        }
-        if (s[p] == '#') {
-          while (p < limit && s[p] != '\n') ++p;
-          continue;
-        }
-        break;
-      }
-      return p;
-    };
-    int inner = 0;
-    bool has_eq = false;
-    bool in_lambda_header = false;
-    size_t segment_start = open + 1;
-    for (size_t k = open + 1; k < close;) {
-      if (s[k] == '#') {
-        while (k < close && s[k] != '\n') ++k;
-        continue;
-      }
-      if (s[k] == '\'' || s[k] == '"') {
-        skip_string(s, k);
-        continue;
-      }
-      const char ch = s[k];
-      if (is_ident_char(static_cast<unsigned char>(ch))) {
-        const size_t wstart = k;
-        while (k < close && is_ident_char(static_cast<unsigned char>(s[k])))
-          ++k;
-        const std::string_view word(s.data() + wstart, k - wstart);
-        if (has_eq && word == "yield") s[wstart] = '?';
-        if (inner == 0 && !in_lambda_header && has_eq && word == "lambda")
-          in_lambda_header = true;
-        continue;
-      }
-      if (ch == '(' || ch == '[' || ch == '{') {
-        ++inner;
-        ++k;
-        continue;
-      }
-      if (ch == ')' || ch == ']' || ch == '}') {
-        if (inner > 0) --inner;
-        ++k;
-        continue;
-      }
-      if (inner > 0) {
-        ++k;
-        continue;
-      }
-      if (in_lambda_header) {
-        if (ch == ':') in_lambda_header = false;
-        ++k;
-        continue;
-      }
-      if (ch == ':' && has_eq && k + 1 < close && s[k + 1] == '=') {
-        s[k] = '?';
-        ++k;
-        continue;
-      }
-      if (ch == ',') {
-        has_eq = false;
-        segment_start = k + 1;
-        ++k;
-        continue;
-      }
-      if (ch == '=' && !has_eq) {
-        const bool part_of_operator =
-          (k > open + 1 &&
-           (s[k - 1] == '=' || s[k - 1] == '<' || s[k - 1] == '>' ||
-            s[k - 1] == '!' || s[k - 1] == ':')) ||
-          (k + 1 < close && s[k + 1] == '=');
-        if (!part_of_operator) {
-          size_t lhs = skip_trivia(segment_start, k);
-          int lhs_stars = 0;
-          while (lhs < k && s[lhs] == '*' && lhs_stars < 2) {
-            ++lhs_stars;
-            ++lhs;
-            lhs = skip_trivia(lhs, k);
-          }
-          size_t rhs = skip_trivia(k + 1, close);
-          int rhs_stars = 0;
-          while (rhs < close && s[rhs] == '*' && rhs_stars < 2) {
-            ++rhs_stars;
-            ++rhs;
-            rhs = skip_trivia(rhs, close);
-          }
-          const bool invalid =
-            rhs_stars == 2 || (rhs_stars == 1 && lhs_stars != 1);
-          s[k] = invalid ? '?' : ':';
-          has_eq = true;
-        }
-      }
-      ++k;
-    }
-    i = close + 1;
+  for (size_t i = skip_bom(s); i < s.size();)
+    advance_type_param_scan(s, i, statement_start, bracket_depth);
+}
+
+size_t skip_python_hspace(const std::string& s, size_t p) {
+  while (p < s.size() && is_python_hspace(s[p])) ++p;
+  return p;
+}
+
+bool skip_lazy_separator(const std::string& s, size_t from,
+                         size_t& word_start) {
+  word_start = skip_python_hspace(s, from);
+  bool separated = word_start != from;
+  while (word_start < s.size() && s[word_start] == '\\') {
+    size_t next = word_start;
+    if (!skip_line_continuation(s, next, s.size())) break;
+    separated = true;
+    word_start = skip_python_hspace(s, next);
   }
+  return separated;
+}
+
+std::string_view next_identifier_word(const std::string& s, size_t pos) {
+  size_t end = pos;
+  while (end < s.size() && is_ident_char(static_cast<unsigned char>(s[end])))
+    ++end;
+  return std::string_view(s).substr(pos, end - pos);
+}
+
+void handle_lazy_identifier(std::string& s, size_t& i, bool statement_start) {
+  const size_t start = i;
+  const std::string_view word = consume_identifier_view(s, i);
+  if (!statement_start || word != "lazy") return;
+  size_t word_start = 0;
+  const bool separated = skip_lazy_separator(s, i, word_start);
+  const std::string_view next = next_identifier_word(s, word_start);
+  if (!separated || (next != "import" && next != "from")) return;
+  s[start] = 'p';
+  s[start + 1] = 'a';
+  s[start + 2] = 's';
+  s[start + 3] = 's';
+  s[start + 4] = ';';
+  i = start + 5;
+}
+
+bool handle_lazy_delim_or_space(std::string& s, size_t& i, char c,
+                                bool& statement_start, int bracket_depth) {
+  if ((c == ';' || c == ':') && bracket_depth == 0) {
+    statement_start = true;
+    ++i;
+    return true;
+  }
+  if (c == '\\' && bracket_depth == 0 && skip_line_continuation(s, i, s.size()))
+    return true;
+  if (is_python_space_cr_ff(c) && statement_start) {
+    ++i;
+    return true;
+  }
+  return false;
+}
+
+void advance_lazy_import_char(std::string& s, size_t& i, bool& statement_start,
+                              int& bracket_depth) {
+  const char c = s[i];
+  if (handle_type_param_comment_or_string(s, i, c, statement_start)) return;
+  if (handle_type_param_newline(i, c, statement_start, bracket_depth)) return;
+  if (handle_type_param_bracket(i, c, statement_start, bracket_depth)) return;
+  if (handle_lazy_delim_or_space(s, i, c, statement_start, bracket_depth))
+    return;
+  if (!is_ident_char(static_cast<unsigned char>(c))) {
+    statement_start = false;
+    ++i;
+    return;
+  }
+  handle_lazy_identifier(s, i, statement_start);
+  statement_start = false;
 }
 
 // The pinned tree-sitter-python release does not parse PEP 810 lazy imports.
@@ -609,93 +853,8 @@ void rewrite_type_param_defaults(std::string& s) {
 void rewrite_lazy_imports(std::string& s) {
   bool statement_start = true;
   int bracket_depth = 0;
-  for (size_t i = skip_bom(s); i < s.size();) {
-    const char c = s[i];
-    if (c == '#') {
-      while (i < s.size() && s[i] != '\n') ++i;
-      continue;
-    }
-    if (c == '\'' || c == '"') {
-      statement_start = false;
-      skip_string(s, i);
-      continue;
-    }
-    if (c == '\n') {
-      if (bracket_depth == 0) statement_start = true;
-      ++i;
-      continue;
-    }
-    if (c == '[' || c == '{' || c == '(') {
-      ++bracket_depth;
-      statement_start = false;
-      ++i;
-      continue;
-    }
-    if (c == ']' || c == '}' || c == ')') {
-      if (bracket_depth > 0) --bracket_depth;
-      statement_start = false;
-      ++i;
-      continue;
-    }
-    if ((c == ';' || c == ':') && bracket_depth == 0) {
-      statement_start = true;
-      ++i;
-      continue;
-    }
-    if (c == '\\' && bracket_depth == 0) {
-      size_t next = i + 1;
-      if (next < s.size() && s[next] == '\r') ++next;
-      if (next < s.size() && s[next] == '\n') {
-        i = next + 1;
-        continue;
-      }
-    }
-    if ((c == ' ' || c == '\t' || c == '\r' || c == '\f') && statement_start) {
-      ++i;
-      continue;
-    }
-    if (!is_ident_char(static_cast<unsigned char>(c))) {
-      statement_start = false;
-      ++i;
-      continue;
-    }
-    const size_t start = i;
-    while (i < s.size() && is_ident_char(static_cast<unsigned char>(s[i]))) ++i;
-    const std::string_view word(s.data() + start, i - start);
-    if (statement_start && word == "lazy") {
-      auto skip_hspace = [&](size_t p) {
-        while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
-        return p;
-      };
-      size_t word_start = skip_hspace(i);
-      bool separated = word_start != i;
-      while (word_start < s.size() && s[word_start] == '\\') {
-        size_t p = word_start + 1;
-        if (p < s.size() && s[p] == '\r') ++p;
-        if (p >= s.size() || s[p] != '\n') break;
-        separated = true;
-        word_start = skip_hspace(p + 1);
-      }
-      const size_t word_end = [&] {
-        size_t p = word_start;
-        while (p < s.size() && is_ident_char(static_cast<unsigned char>(s[p])))
-          ++p;
-        return p;
-      }();
-      const std::string_view next(s.data() + word_start, word_end - word_start);
-      if (separated && (next == "import" || next == "from")) {
-        s[start] = 'p';
-        s[start + 1] = 'a';
-        s[start + 2] = 's';
-        s[start + 3] = 's';
-        s[start + 4] = ';';
-        i = start + 5;
-        statement_start = false;
-        continue;
-      }
-    }
-    statement_start = false;
-  }
+  for (size_t i = skip_bom(s); i < s.size();)
+    advance_lazy_import_char(s, i, statement_start, bracket_depth);
 }
 
 std::string normalize_python_source(std::string source) {
@@ -704,6 +863,48 @@ std::string normalize_python_source(std::string source) {
   rewrite_type_param_defaults(source);
   rewrite_lazy_imports(source);
   return source;
+}
+
+bool decode_utf8_lead(unsigned char c, size_t& len, uint32_t& cp) {
+  const auto uc = static_cast<unsigned int>(c);
+  if ((uc & 0xE0u) == 0xC0u) {
+    len = 2;
+    cp = uc & 0x1Fu;
+    return true;
+  }
+  if ((uc & 0xF0u) == 0xE0u) {
+    len = 3;
+    cp = uc & 0x0Fu;
+    return true;
+  }
+  if ((uc & 0xF8u) == 0xF0u) {
+    len = 4;
+    cp = uc & 0x07u;
+    return true;
+  }
+  return false;
+}
+
+bool valid_utf8_codepoint(uint32_t cp, size_t len) {
+  if ((len == 2 && cp < 0x80u) || (len == 3 && cp < 0x800u) ||
+      (len == 4 && cp < 0x10000u) || cp > 0x10FFFFu ||
+      (cp >= 0xD800u && cp <= 0xDFFFu))
+    return false;
+  return true;
+}
+
+bool consume_utf8_sequence(std::string_view bytes, size_t& i, size_t len,
+                           uint32_t cp) {
+  if (i + len > bytes.size()) return false;
+  for (size_t k = 1; k < len; ++k) {
+    const auto cc = static_cast<unsigned char>(bytes[i + k]);
+    const auto ucc = static_cast<unsigned int>(cc);
+    if ((ucc & 0xC0u) != 0x80u) return false;
+    cp = (cp << 6u) | (ucc & 0x3Fu);
+  }
+  if (!valid_utf8_codepoint(cp, len)) return false;
+  i += len;
+  return true;
 }
 
 bool valid_utf8(std::string_view bytes) {
@@ -716,31 +917,8 @@ bool valid_utf8(std::string_view bytes) {
     }
     size_t len = 0;
     uint32_t cp = 0u;
-    const auto uc = static_cast<unsigned int>(c);
-    if ((uc & 0xE0u) == 0xC0u) {
-      len = 2;
-      cp = uc & 0x1Fu;
-    } else if ((uc & 0xF0u) == 0xE0u) {
-      len = 3;
-      cp = uc & 0x0Fu;
-    } else if ((uc & 0xF8u) == 0xF0u) {
-      len = 4;
-      cp = uc & 0x07u;
-    } else {
-      return false;
-    }
-    if (i + len > bytes.size()) return false;
-    for (size_t k = 1; k < len; ++k) {
-      const auto cc = static_cast<unsigned char>(bytes[i + k]);
-      const auto ucc = static_cast<unsigned int>(cc);
-      if ((ucc & 0xC0u) != 0x80u) return false;
-      cp = (cp << 6u) | (ucc & 0x3Fu);
-    }
-    if ((len == 2 && cp < 0x80u) || (len == 3 && cp < 0x800u) ||
-        (len == 4 && cp < 0x10000u) || cp > 0x10FFFFu ||
-        (cp >= 0xD800u && cp <= 0xDFFFu))
-      return false;
-    i += len;
+    if (!decode_utf8_lead(c, len, cp)) return false;
+    if (!consume_utf8_sequence(bytes, i, len, cp)) return false;
   }
   return true;
 }
@@ -765,39 +943,59 @@ std::string normalize_codec_name(const std::string& raw) {
   return out;
 }
 
-Codec codec_named(const std::string& raw) {
-  const std::string name = normalize_codec_name(raw);
+template <size_t N>
+bool codec_name_matches_any(std::string_view value,
+                            const std::array<std::string_view, N>& names) {
+  for (std::string_view n : names)
+    if (value == n) return true;
+  return false;
+}
+
+template <size_t A, size_t C>
+bool matches_codec_alias(std::string_view name, std::string_view dotted,
+                         const std::array<std::string_view, A>& aliases,
+                         const std::array<std::string_view, C>& canonical) {
+  if (codec_name_matches_any(name, canonical)) return true;
+  if (codec_name_matches_any(name, aliases)) return true;
+  if (dotted == name) return false;
+  return codec_name_matches_any(dotted, aliases);
+}
+
+std::string codec_dotted_name(const std::string& name) {
   std::string dotted = name;
   for (char& c : dotted)
     if (c == '.') c = '_';
-  // Match CPython tokenize._get_normal_name on the raw cookie name before
-  // alias normalization collapses punctuation.
+  return dotted;
+}
+
+std::string codec_normal_cookie_name(const std::string& raw) {
   std::string normal = raw.substr(0, 12);
   for (char& c : normal) {
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     if (c == '_') c = '-';
   }
-  if (normal == "utf-8" || normal.starts_with("utf-8-")) return Codec::Utf8;
-  if (normal == "latin-1" || normal == "iso-8859-1" ||
-      normal == "iso-latin-1" || normal.starts_with("latin-1-") ||
-      normal.starts_with("iso-8859-1-") || normal.starts_with("iso-latin-1-"))
-    return Codec::Latin1;
+  return normal;
+}
 
-  auto in_any = [](std::string_view value, const auto& aliases,
-                   const auto& canonical) {
-    for (std::string_view n : canonical)
-      if (value == n) return true;
-    for (std::string_view n : aliases)
-      if (value == n) return true;
-    return false;
-  };
-  auto in_any_dotted = [&](const auto& aliases, const auto& canonical) {
-    return in_any(name, aliases, canonical) || (dotted != name && [&] {
-             for (std::string_view n : aliases)
-               if (dotted == n) return true;
-             return false;
-           }());
-  };
+bool is_direct_utf8_cookie(const std::string& normal) {
+  return normal == "utf-8" || normal.starts_with("utf-8-");
+}
+
+bool is_direct_latin1_cookie(const std::string& normal) {
+  if (normal == "latin-1" || normal == "iso-8859-1" || normal == "iso-latin-1")
+    return true;
+  return normal.starts_with("latin-1-") || normal.starts_with("iso-8859-1-") ||
+         normal.starts_with("iso-latin-1-");
+}
+
+Codec codec_named(const std::string& raw) {
+  const std::string name = normalize_codec_name(raw);
+  const std::string dotted = codec_dotted_name(name);
+  // Match CPython tokenize._get_normal_name on the raw cookie name before
+  // alias normalization collapses punctuation.
+  const std::string normal = codec_normal_cookie_name(raw);
+  if (is_direct_utf8_cookie(normal)) return Codec::Utf8;
+  if (is_direct_latin1_cookie(normal)) return Codec::Latin1;
 
   constexpr std::array<std::string_view, 2> kUtf8Canonical = {
     "utf_8",
@@ -806,7 +1004,8 @@ Codec codec_named(const std::string& raw) {
   constexpr std::array<std::string_view, 6> kUtf8Aliases = {
     "cp65001", "u8", "utf", "utf8", "utf8_ucs2", "utf8_ucs4",
   };
-  if (in_any_dotted(kUtf8Aliases, kUtf8Canonical)) return Codec::Utf8;
+  if (matches_codec_alias(name, dotted, kUtf8Aliases, kUtf8Canonical))
+    return Codec::Utf8;
 
   constexpr std::array<std::string_view, 1> kLatin1Canonical = {
     "latin_1",
@@ -816,7 +1015,8 @@ Codec codec_named(const std::string& raw) {
     "iso8859",    "iso8859_1", "iso_8859_1",  "iso_8859_1_1987",
     "iso_ir_100", "l1",        "latin",       "latin1",
   };
-  if (in_any_dotted(kLatin1Aliases, kLatin1Canonical)) return Codec::Latin1;
+  if (matches_codec_alias(name, dotted, kLatin1Aliases, kLatin1Canonical))
+    return Codec::Latin1;
 
   constexpr std::array<std::string_view, 78> kAsciiCanonical = {
     "ascii",          "big5",       "big5hkscs",    "cp1006",
@@ -1084,43 +1284,58 @@ Codec codec_named(const std::string& raw) {
     "x_mac_simp_chinese",
     "x_mac_trad_chinese",
   };
-  if (in_any_dotted(kAsciiAliases, kAsciiCanonical))
+  if (matches_codec_alias(name, dotted, kAsciiAliases, kAsciiCanonical))
     return Codec::AsciiCompatible;
 
   throw std::runtime_error("declares the '" + raw +
                            "' encoding, which cognity cannot decode");
 }
 
-bool find_cookie(std::string_view line, std::string& out) {
+bool is_cookie_ascii(std::string_view line) {
   for (char c : line)
     if (static_cast<unsigned char>(c) >= 0x80) return false;
+  return true;
+}
+
+bool is_cookie_name_char(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+}
+
+bool read_cookie_name_at(std::string_view line, size_t pos, std::string& out) {
+  size_t q = pos;
+  while (q < line.size() && (line[q] == ' ' || line[q] == '\t')) ++q;
+  const size_t start = q;
+  while (q < line.size() && is_cookie_name_char(line[q])) ++q;
+  if (q == start) return false;
+  out.assign(line.substr(start, q - start));
+  return true;
+}
+
+bool try_find_cookie(std::string_view line, size_t& p, std::string& out) {
+  const size_t pos = line.find("coding", p);
+  if (pos == std::string_view::npos) {
+    p = line.size();
+    return false;
+  }
+  const size_t q = pos + 6;
+  if (q < line.size() && (line[q] == ':' || line[q] == '=') &&
+      read_cookie_name_at(line, q + 1, out))
+    return true;
+  p = pos + 6;
+  return false;
+}
+
+bool find_cookie(std::string_view line, std::string& out) {
+  if (!is_cookie_ascii(line)) return false;
   size_t p = 0;
   while (p < line.size() &&
          (line[p] == ' ' || line[p] == '\t' || line[p] == '\f'))
     ++p;
   if (p >= line.size() || line[p] != '#') return false;
   ++p;
-  while (p < line.size()) {
-    size_t pos = line.find("coding", p);
-    if (pos == std::string_view::npos) return false;
-    size_t q = pos + 6;
-    if (q < line.size() && (line[q] == ':' || line[q] == '=')) {
-      ++q;
-      while (q < line.size() && (line[q] == ' ' || line[q] == '\t')) ++q;
-      const size_t start = q;
-      while (q < line.size() &&
-             ((line[q] >= 'a' && line[q] <= 'z') ||
-              (line[q] >= 'A' && line[q] <= 'Z') ||
-              (line[q] >= '0' && line[q] <= '9') || line[q] == '-' ||
-              line[q] == '_' || line[q] == '.'))
-        ++q;
-      if (q > start) {
-        out.assign(line.substr(start, q - start));
-        return true;
-      }
-    }
-    p = pos + 6;
-  }
+  while (p < line.size())
+    if (try_find_cookie(line, p, out)) return true;
   return false;
 }
 
@@ -1148,44 +1363,50 @@ Codec declared_codec(std::string_view body) {
   return Codec::Utf8;
 }
 
-std::string decode_python_source(const std::string& bytes) {
-  const bool has_bom = std::string_view(bytes).starts_with(kUtf8Bom);
-  const std::string_view body =
-    has_bom ? std::string_view(bytes).substr(kUtf8Bom.size())
-            : std::string_view(bytes);
+Codec resolve_python_codec(std::string_view bytes, std::string_view& body) {
+  const bool has_bom = bytes.starts_with(kUtf8Bom);
+  body = has_bom ? bytes.substr(kUtf8Bom.size()) : bytes;
   const Codec codec = declared_codec(body);
   if (has_bom && codec != Codec::Utf8)
     throw std::runtime_error("has a UTF-8 BOM but declares another encoding");
+  return codec;
+}
+
+std::string decode_latin1_body(std::string_view body) {
+  std::string decoded;
+  decoded.reserve(body.size() * 2);
+  for (unsigned char c : body) {
+    if (c < 0x80) {
+      decoded.push_back(static_cast<char>(c));
+    } else {
+      const auto uc = static_cast<unsigned int>(c);
+      decoded.push_back(static_cast<char>(0xC0u | (uc >> 6u)));
+      decoded.push_back(static_cast<char>(0x80u | (uc & 0x3Fu)));
+    }
+  }
+  return decoded;
+}
+
+std::string decode_ascii_compatible_body(std::string_view body) {
+  for (unsigned char c : body) {
+    if (c >= 0x80)
+      throw std::runtime_error(
+        "declares an encoding cognity decodes only for ASCII text");
+  }
+  return std::string(body);
+}
+
+std::string decode_python_source(const std::string& bytes) {
+  std::string_view body;
+  const Codec codec = resolve_python_codec(bytes, body);
   if (codec == Codec::Utf8) {
     if (!valid_utf8(bytes))
       throw std::runtime_error(
         "is not valid UTF-8 and declares no other encoding");
     return bytes;
   }
-  if (codec == Codec::Latin1) {
-    std::string decoded;
-    decoded.reserve(body.size() * 2);
-    for (unsigned char c : body) {
-      if (c < 0x80) {
-        decoded.push_back(static_cast<char>(c));
-      } else {
-        const auto uc = static_cast<unsigned int>(c);
-        decoded.push_back(static_cast<char>(0xC0u | (uc >> 6u)));
-        decoded.push_back(static_cast<char>(0x80u | (uc & 0x3Fu)));
-      }
-    }
-    return decoded;
-  }
-  bool ascii = true;
-  for (unsigned char c : body)
-    if (c >= 0x80) {
-      ascii = false;
-      break;
-    }
-  if (!ascii)
-    throw std::runtime_error(
-      "declares an encoding cognity decodes only for ASCII text");
-  return std::string(body);
+  if (codec == Codec::Latin1) return decode_latin1_body(body);
+  return decode_ascii_compatible_body(body);
 }
 
 }  // namespace
@@ -1224,56 +1445,62 @@ std::string decode_source(const std::string& bytes, Language lang) {
   return decode_source_pair(bytes, lang).normalized;
 }
 
+void decode_utf8_for_latin1(const std::string& utf8, size_t i, size_t& len,
+                            uint32_t& cp) {
+  const auto c = static_cast<unsigned char>(utf8[i]);
+  if ((c & 0xE0u) == 0xC0u) {
+    len = 2;
+    cp = c & 0x1Fu;
+  } else if ((c & 0xF0u) == 0xE0u) {
+    len = 3;
+    cp = c & 0x0Fu;
+  } else {
+    len = 4;
+    cp = c & 0x07u;
+  }
+  for (size_t k = 1; k < len; ++k)
+    cp = (cp << 6u) | (static_cast<unsigned char>(utf8[i + k]) & 0x3Fu);
+}
+
+std::string encode_latin1_text(const std::string& utf8) {
+  std::string out;
+  out.reserve(utf8.size());
+  size_t i = 0;
+  while (i < utf8.size()) {
+    const auto c = static_cast<unsigned char>(utf8[i]);
+    if (c < 0x80) {
+      out.push_back(static_cast<char>(c));
+      ++i;
+      continue;
+    }
+    size_t len = 0;
+    uint32_t cp = 0u;
+    decode_utf8_for_latin1(utf8, i, len, cp);
+    if (cp > 0xFFu)
+      throw std::runtime_error("replacement text cannot be encoded in latin-1");
+    out.push_back(static_cast<char>(cp));
+    i += len;
+  }
+  return out;
+}
+
+std::string encode_ascii_text(const std::string& utf8) {
+  for (unsigned char c : utf8)
+    if (c >= 0x80)
+      throw std::runtime_error(
+        "replacement text cannot be encoded in the declared ASCII encoding");
+  return utf8;
+}
+
 std::string encode_source_text(const std::string& utf8,
                                const std::string& raw_reference,
                                Language lang) {
   if (!valid_utf8(utf8))
     throw std::runtime_error("replacement text is not valid UTF-8");
   if (lang != Language::Python) return utf8;
-  const bool has_bom = std::string_view(raw_reference).starts_with(kUtf8Bom);
-  const std::string_view body =
-    has_bom ? std::string_view(raw_reference).substr(kUtf8Bom.size())
-            : std::string_view(raw_reference);
-  const Codec codec = declared_codec(body);
-  if (has_bom && codec != Codec::Utf8)
-    throw std::runtime_error("has a UTF-8 BOM but declares another encoding");
+  std::string_view body;
+  const Codec codec = resolve_python_codec(raw_reference, body);
   if (codec == Codec::Utf8) return utf8;
-  if (codec == Codec::Latin1) {
-    std::string out;
-    out.reserve(utf8.size());
-    size_t i = 0;
-    while (i < utf8.size()) {
-      const auto c = static_cast<unsigned char>(utf8[i]);
-      if (c < 0x80) {
-        out.push_back(static_cast<char>(c));
-        ++i;
-        continue;
-      }
-      size_t len = 0;
-      uint32_t cp = 0u;
-      if ((c & 0xE0u) == 0xC0u) {
-        len = 2;
-        cp = c & 0x1Fu;
-      } else if ((c & 0xF0u) == 0xE0u) {
-        len = 3;
-        cp = c & 0x0Fu;
-      } else {
-        len = 4;
-        cp = c & 0x07u;
-      }
-      for (size_t k = 1; k < len; ++k)
-        cp = (cp << 6u) | (static_cast<unsigned char>(utf8[i + k]) & 0x3Fu);
-      if (cp > 0xFFu)
-        throw std::runtime_error(
-          "replacement text cannot be encoded in latin-1");
-      out.push_back(static_cast<char>(cp));
-      i += len;
-    }
-    return out;
-  }
-  for (unsigned char c : utf8)
-    if (c >= 0x80)
-      throw std::runtime_error(
-        "replacement text cannot be encoded in the declared ASCII encoding");
-  return utf8;
+  if (codec == Codec::Latin1) return encode_latin1_text(utf8);
+  return encode_ascii_text(utf8);
 }
