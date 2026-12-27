@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <fstream>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -29,9 +30,36 @@ std::string trim_trailing_spaces(const std::string& raw) {
   return s;
 }
 
-bool match_class(std::string_view pattern, size_t start, size_t& next, char ch,
-                 bool& matched) {
-  size_t i = start + 1;
+struct ClassMatch {
+  bool closed{false};
+  bool matched{false};
+  std::size_t next{0};
+};
+
+bool read_class_char(std::string_view pattern, std::size_t& i, char& out) {
+  if (i < pattern.size() && pattern[i] == '\\' && i + 1 < pattern.size()) {
+    out = pattern[++i];
+    ++i;
+    return true;
+  }
+  out = pattern[i++];
+  return true;
+}
+
+bool class_atom_matches(std::string_view pattern, std::size_t& i, char ch) {
+  char lo = 0;
+  read_class_char(pattern, i, lo);
+  if (!(i + 1 < pattern.size() && pattern[i] == '-' && pattern[i + 1] != ']'))
+    return ch == lo;
+  ++i;
+  char hi = 0;
+  read_class_char(pattern, i, hi);
+  return ch >= lo && ch <= hi;
+}
+
+ClassMatch parse_match_class(std::string_view pattern, std::size_t start,
+                             char ch) {
+  std::size_t i = start + 1;
   bool negated = false;
   if (i < pattern.size() && (pattern[i] == '!' || pattern[i] == '^')) {
     negated = true;
@@ -40,105 +68,105 @@ bool match_class(std::string_view pattern, size_t start, size_t& next, char ch,
   bool hit = false;
   bool saw_char = false;
   while (i < pattern.size() && pattern[i] != ']') {
-    auto read_char = [&](char& out) -> bool {
-      if (i < pattern.size() && pattern[i] == '\\' && i + 1 < pattern.size()) {
-        out = pattern[++i];
-        ++i;
-        return true;
-      }
-      out = pattern[i++];
-      return true;
-    };
-    char lo = 0;
-    read_char(lo);
     saw_char = true;
-    if (i + 1 < pattern.size() && pattern[i] == '-' && pattern[i + 1] != ']') {
-      ++i;
-      char hi = 0;
-      read_char(hi);
-      if (ch >= lo && ch <= hi) hit = true;
-    } else if (ch == lo) {
-      hit = true;
-    }
+    if (class_atom_matches(pattern, i, ch)) hit = true;
   }
-  if (i >= pattern.size() || pattern[i] != ']') return false;
-  next = i + 1;
-  matched = saw_char && (hit != negated);
-  return true;
+  if (i >= pattern.size() || pattern[i] != ']') return {};
+  return ClassMatch{
+    .closed = true, .matched = saw_char && (hit != negated), .next = i + 1};
 }
 
-bool glob_match_impl(const std::string& pattern, const std::string& text) {
-  const size_t plen = pattern.size();
-  const size_t tlen = text.size();
-  std::vector<int8_t> memo((plen + 1) * (tlen + 1), -1);
+class GlobMatcher {
+ public:
+  GlobMatcher(const std::string& pattern, const std::string& text)
+      : pattern_(pattern),
+        text_(text),
+        memo_((pattern.size() + 1) * (text.size() + 1), -1) {}
 
-  auto is_boundary = [&](size_t pos) {
-    return (pos == 0 || pattern[pos - 1] == '/') &&
-           (pos + 2 == plen || pattern[pos + 2] == '/');
-  };
-
-  auto solve = [&](auto&& self, size_t pi, size_t ti) -> bool {
-    int8_t& cached = memo[pi * (tlen + 1) + ti];
+  bool solve(std::size_t pi, std::size_t ti) {
+    int8_t& cached = memo_[pi * (text_.size() + 1) + ti];
     if (cached != -1) return cached != 0;
-
-    bool result = false;
-    if (pi == plen) {
-      result = ti == tlen;
-    } else if (pattern[pi] == '*' && pi + 1 < plen && pattern[pi + 1] == '*' &&
-               is_boundary(pi)) {
-      size_t end = pi;
-      while (end < plen && pattern[end] == '*') ++end;
-      if (end == plen) {
-        result = true;
-      } else {
-        // "**/" matches zero or more path components.
-        if (self(self, end + 1, ti)) {
-          result = true;
-        } else {
-          for (size_t pos = ti; pos < tlen; ++pos) {
-            if (text[pos] == '/' && self(self, pi, pos + 1)) {
-              result = true;
-              break;
-            }
-          }
-        }
-      }
-    } else if (pattern[pi] == '*') {
-      size_t end = ti;
-      while (true) {
-        if (self(self, pi + 1, end)) {
-          result = true;
-          break;
-        }
-        if (end >= tlen || text[end] == '/') break;
-        ++end;
-      }
-    } else if (pattern[pi] == '?') {
-      result = ti < tlen && text[ti] != '/' && self(self, pi + 1, ti + 1);
-    } else if (pattern[pi] == '[') {
-      size_t next = 0;
-      bool class_matched = false;
-      if (match_class(pattern, pi, next, ti < tlen ? text[ti] : '\0',
-                      class_matched)) {
-        if (ti < tlen && text[ti] != '/' && class_matched) {
-          result = self(self, next, ti + 1);
-        }
-      } else {
-        // Treat an unmatched '[' as a literal character.
-        result = ti < tlen && text[ti] == '[' && self(self, pi + 1, ti + 1);
-      }
-    } else if (pattern[pi] == '\\' && pi + 1 < plen) {
-      result =
-        ti < tlen && text[ti] == pattern[pi + 1] && self(self, pi + 2, ti + 1);
-    } else {
-      result =
-        ti < tlen && text[ti] == pattern[pi] && self(self, pi + 1, ti + 1);
-    }
+    const bool result = compute(pi, ti);
     cached = result ? 1 : 0;
     return result;
-  };
+  }
 
-  return solve(solve, 0, 0);
+ private:
+  [[nodiscard]] bool is_boundary(std::size_t pos) const {
+    return (pos == 0 || pattern_[pos - 1] == '/') &&
+           (pos + 2 == pattern_.size() || pattern_[pos + 2] == '/');
+  }
+
+  [[nodiscard]] bool is_double_star(std::size_t pi) const {
+    return pattern_[pi] == '*' && pi + 1 < pattern_.size() &&
+           pattern_[pi + 1] == '*' && is_boundary(pi);
+  }
+
+  bool compute(std::size_t pi, std::size_t ti) {
+    if (pi == pattern_.size()) return ti == text_.size();
+    const char c = pattern_[pi];
+    if (is_double_star(pi)) return match_double_star(pi, ti);
+    if (c == '*') return match_single_star(pi, ti);
+    if (c == '?') return match_question(pi, ti);
+    if (c == '[') return match_bracket(pi, ti);
+    if (c == '\\' && pi + 1 < pattern_.size()) return match_escape(pi, ti);
+    return match_literal(pi, ti);
+  }
+
+  bool match_double_star(std::size_t pi, std::size_t ti) {
+    std::size_t end = pi;
+    while (end < pattern_.size() && pattern_[end] == '*') ++end;
+    if (end == pattern_.size()) return true;
+    if (solve(end + 1, ti)) return true;
+    for (std::size_t pos = ti; pos < text_.size(); ++pos) {
+      if (text_[pos] == '/' && solve(pi, pos + 1)) return true;
+    }
+    return false;
+  }
+
+  bool match_single_star(std::size_t pi, std::size_t ti) {
+    std::size_t end = ti;
+    while (true) {
+      if (solve(pi + 1, end)) return true;
+      if (end >= text_.size() || text_[end] == '/') return false;
+      ++end;
+    }
+  }
+
+  bool match_question(std::size_t pi, std::size_t ti) {
+    return ti < text_.size() && text_[ti] != '/' && solve(pi + 1, ti + 1);
+  }
+
+  bool match_bracket(std::size_t pi, std::size_t ti) {
+    const char ch = ti < text_.size() ? text_[ti] : '\0';
+    const ClassMatch match = parse_match_class(pattern_, pi, ch);
+    if (match.closed) {
+      if (ti < text_.size() && text_[ti] != '/' && match.matched)
+        return solve(match.next, ti + 1);
+      return false;
+    }
+    // Treat an unmatched '[' as a literal character.
+    return ti < text_.size() && text_[ti] == '[' && solve(pi + 1, ti + 1);
+  }
+
+  bool match_escape(std::size_t pi, std::size_t ti) {
+    return ti < text_.size() && text_[ti] == pattern_[pi + 1] &&
+           solve(pi + 2, ti + 1);
+  }
+
+  bool match_literal(std::size_t pi, std::size_t ti) {
+    return ti < text_.size() && text_[ti] == pattern_[pi] &&
+           solve(pi + 1, ti + 1);
+  }
+
+  const std::string& pattern_;
+  const std::string& text_;
+  std::vector<int8_t> memo_;
+};
+
+bool glob_match_impl(const std::string& pattern, const std::string& text) {
+  GlobMatcher matcher(pattern, text);
+  return matcher.solve(0, 0);
 }
 
 bool parse_rule_line(const std::string& raw, ignore::Rule& out) {
@@ -190,6 +218,21 @@ bool match_against(const ignore::Rule& r, const std::filesystem::path& base,
   return ignore::glob_match(r.pattern, rel_str);
 }
 
+std::optional<ignore::MatchResult> match_rules_file(
+  const ignore::RulesFile& rf, const std::filesystem::path& abs_path,
+  bool is_dir) {
+  bool any = false;
+  bool ignored = false;
+  for (const auto& r : rf.rules) {
+    if (!match_against(r, rf.base, abs_path, is_dir)) continue;
+    any = true;
+    ignored = !r.negated;
+  }
+  if (!any) return std::nullopt;
+  return ignored ? ignore::MatchResult::Ignored
+                 : ignore::MatchResult::Whitelisted;
+}
+
 }  // namespace
 
 namespace ignore {
@@ -234,15 +277,8 @@ MatchResult match_path(const std::vector<RulesFile>& stack,
        {RuleKind::Ignore, RuleKind::GitIgnore, RuleKind::Exclude}) {
     for (const auto& rf : std::views::reverse(stack)) {
       if (rf.kind != kind) continue;
-      bool any = false;
-      bool ignored = false;
-      for (const auto& r : rf.rules) {
-        if (match_against(r, rf.base, abs_path, is_dir)) {
-          any = true;
-          ignored = !r.negated;
-        }
-      }
-      if (any) return ignored ? MatchResult::Ignored : MatchResult::Whitelisted;
+      const auto result = match_rules_file(rf, abs_path, is_dir);
+      if (result.has_value()) return *result;
     }
   }
   return MatchResult::None;

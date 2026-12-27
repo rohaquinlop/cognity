@@ -40,6 +40,8 @@ namespace {
 
 namespace fs = std::filesystem;
 using ordered_json = nlohmann::ordered_json;
+constexpr std::size_t kMaxSnapshotBytes =
+  static_cast<std::size_t>(64) * 1024u * 1024u;
 
 std::vector<SnapshotFile> make_keyed_files(
   const std::vector<FileComplexity>& files) {
@@ -76,6 +78,50 @@ bool path_within(const fs::path& root, const fs::path& candidate) {
   return true;
 }
 
+bool parse_snapshot_file_entry(const ordered_json& item, SnapshotFile& file,
+                               std::string& error) {
+  if (!item.is_object() || !item.contains("path") ||
+      !item["path"].is_string() || !item.contains("file_name") ||
+      !item["file_name"].is_string() || !item.contains("functions") ||
+      !item["functions"].is_array()) {
+    error = "Failed to parse snapshot JSON: invalid file entry";
+    return false;
+  }
+  file.path = item["path"].get<std::string>();
+  file.file_name = item["file_name"].get<std::string>();
+  for (const auto& fn : item["functions"]) {
+    if (!fn.is_object() || !fn.contains("name") || !fn["name"].is_string() ||
+        !fn.contains("complexity") || !fn["complexity"].is_number_unsigned()) {
+      error = "Failed to parse snapshot JSON: invalid function entry";
+      return false;
+    }
+    file.functions.emplace_back(fn["name"].get<std::string>(),
+                                fn["complexity"].get<unsigned int>());
+  }
+  return true;
+}
+
+bool parse_snapshot_json(const std::string& content,
+                         std::vector<SnapshotFile>& out, std::string& error) {
+  try {
+    const ordered_json doc = ordered_json::parse(content);
+    if (!doc.is_array()) {
+      error = "Failed to parse snapshot JSON: expected an array";
+      return false;
+    }
+    out.clear();
+    for (const auto& item : doc) {
+      SnapshotFile file;
+      if (!parse_snapshot_file_entry(item, file, error)) return false;
+      out.push_back(std::move(file));
+    }
+  } catch (const nlohmann::json::exception& e) {
+    error = std::string("Failed to parse snapshot JSON: ") + e.what();
+    return false;
+  }
+  return true;
+}
+
 bool load_snapshot_file(const std::string& path, std::vector<SnapshotFile>& out,
                         std::string& error) {
   const fs::path target(path);
@@ -93,8 +139,6 @@ bool load_snapshot_file(const std::string& path, std::vector<SnapshotFile>& out,
     return false;
   }
   const auto size = fs::file_size(target, ec);
-  constexpr std::size_t kMaxSnapshotBytes =
-    static_cast<std::size_t>(64) * 1024u * 1024u;
   if (ec || size > kMaxSnapshotBytes) {
     error = "Failed to read snapshot file " + path + ": is larger than 64 MiB";
     return false;
@@ -110,41 +154,7 @@ bool load_snapshot_file(const std::string& path, std::vector<SnapshotFile>& out,
     error = "Failed to read snapshot file " + path + ": is larger than 64 MiB";
     return false;
   }
-  try {
-    const ordered_json doc = ordered_json::parse(content);
-    if (!doc.is_array()) {
-      error = "Failed to parse snapshot JSON: expected an array";
-      return false;
-    }
-    out.clear();
-    for (const auto& item : doc) {
-      if (!item.is_object() || !item.contains("path") ||
-          !item["path"].is_string() || !item.contains("file_name") ||
-          !item["file_name"].is_string() || !item.contains("functions") ||
-          !item["functions"].is_array()) {
-        error = "Failed to parse snapshot JSON: invalid file entry";
-        return false;
-      }
-      SnapshotFile file;
-      file.path = item["path"].get<std::string>();
-      file.file_name = item["file_name"].get<std::string>();
-      for (const auto& fn : item["functions"]) {
-        if (!fn.is_object() || !fn.contains("name") ||
-            !fn["name"].is_string() || !fn.contains("complexity") ||
-            !fn["complexity"].is_number_unsigned()) {
-          error = "Failed to parse snapshot JSON: invalid function entry";
-          return false;
-        }
-        file.functions.emplace_back(fn["name"].get<std::string>(),
-                                    fn["complexity"].get<unsigned int>());
-      }
-      out.push_back(std::move(file));
-    }
-  } catch (const nlohmann::json::exception& e) {
-    error = std::string("Failed to parse snapshot JSON: ") + e.what();
-    return false;
-  }
-  return true;
+  return parse_snapshot_json(content, out, error);
 }
 
 std::string snapshot_json(const std::vector<SnapshotFile>& files,
@@ -246,12 +256,12 @@ bool write_merged(const std::string& snapshot_path,
     snapshot_path, snapshot_json(merged, max_complexity_allowed), error);
 }
 
-}  // namespace
+enum class TempWriteResult : std::uint8_t { Done, Retry, Failed };
 
-bool atomic_write_file(const fs::path& path, const std::string& content,
-                       std::string& error) {
+bool prepare_atomic_parent(const fs::path& path, fs::path& parent,
+                           std::string& error) {
   error.clear();
-  fs::path parent = path.parent_path();
+  parent = path.parent_path();
   if (parent.empty()) parent = fs::path(".");
   std::error_code ec;
   if (!fs::exists(parent, ec)) {
@@ -264,6 +274,175 @@ bool atomic_write_file(const fs::path& path, const std::string& content,
     error = "target directory is not usable";
     return false;
   }
+  return true;
+}
+
+#ifdef _WIN32
+std::string windows_error_message(DWORD code) {
+  return std::error_code(static_cast<int>(code), std::system_category())
+    .message();
+}
+
+bool write_windows_content(HANDLE handle, const std::string& content,
+                           std::string& error) {
+  std::size_t offset = 0;
+  while (offset < content.size()) {
+    const DWORD chunk = static_cast<DWORD>(
+      (std::min)(content.size() - offset, static_cast<std::size_t>(1u << 20)));
+    DWORD written = 0;
+    if (!WriteFile(handle, content.data() + offset, chunk, &written, nullptr) ||
+        written == 0) {
+      error = windows_error_message(GetLastError());
+      return false;
+    }
+    offset += written;
+  }
+  return true;
+}
+
+TempWriteResult open_windows_temp(const fs::path& temp, HANDLE& handle,
+                                  std::string& error) {
+  handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (handle != INVALID_HANDLE_VALUE) return TempWriteResult::Done;
+  const DWORD last_error = GetLastError();
+  if (last_error == ERROR_FILE_EXISTS || last_error == ERROR_ALREADY_EXISTS)
+    return TempWriteResult::Retry;
+  error = windows_error_message(last_error);
+  return TempWriteResult::Failed;
+}
+
+bool flush_windows_temp(HANDLE handle, std::string& error) {
+  if (!FlushFileBuffers(handle)) {
+    error = windows_error_message(GetLastError());
+    return false;
+  }
+  return true;
+}
+
+bool close_windows_temp(HANDLE handle, bool prior_ok, std::string& error) {
+  const bool closed = CloseHandle(handle) != 0;
+  if (!closed && prior_ok) {
+    error = "failed to close temporary file";
+    return false;
+  }
+  return prior_ok;
+}
+
+TempWriteResult move_windows_temp(const fs::path& temp, const fs::path& target,
+                                  std::string& error) {
+  if (!MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    error = windows_error_message(GetLastError());
+    DeleteFileW(temp.c_str());
+    return TempWriteResult::Failed;
+  }
+  return TempWriteResult::Done;
+}
+
+TempWriteResult write_windows_temp_file(const fs::path& temp,
+                                        const fs::path& target,
+                                        const std::string& content,
+                                        std::string& error) {
+  HANDLE handle = nullptr;
+  const TempWriteResult opened = open_windows_temp(temp, handle, error);
+  if (opened != TempWriteResult::Done) return opened;
+  bool write_ok = write_windows_content(handle, content, error);
+  if (write_ok) write_ok = flush_windows_temp(handle, error);
+  write_ok = close_windows_temp(handle, write_ok, error);
+  if (!write_ok) {
+    DeleteFileW(temp.c_str());
+    return TempWriteResult::Failed;
+  }
+  return move_windows_temp(temp, target, error);
+}
+#else
+bool write_posix_content(int fd, const std::string& content,
+                         std::string& error) {
+  std::size_t offset = 0;
+  while (offset < content.size()) {
+    const ssize_t written =
+      write(fd, content.data() + offset, content.size() - offset);
+    if (written < 0) {
+      if (errno == EINTR) continue;
+      error = std::strerror(errno);
+      return false;
+    }
+    if (written == 0) {
+      error = "short write";
+      return false;
+    }
+    offset += static_cast<std::size_t>(written);
+  }
+  return true;
+}
+
+void preserve_posix_mode(int fd, const fs::path& target) {
+  struct stat previous{};
+  if (lstat(target.c_str(), &previous) == 0 && S_ISREG(previous.st_mode))
+    (void)fchmod(fd, previous.st_mode & static_cast<mode_t>(0777));
+}
+
+TempWriteResult open_posix_temp(const fs::path& temp, int& fd,
+                                std::string& error) {
+  fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+  if (fd >= 0) return TempWriteResult::Done;
+  if (errno == EEXIST) return TempWriteResult::Retry;
+  error = std::strerror(errno);
+  return TempWriteResult::Failed;
+}
+
+bool sync_posix_temp(int fd, const fs::path& target, std::string& error) {
+  preserve_posix_mode(fd, target);
+  if (fsync(fd) != 0) {
+    error = std::strerror(errno);
+    return false;
+  }
+  return true;
+}
+
+bool close_posix_temp(int fd, bool prior_ok, std::string& error) {
+  const bool closed = close(fd) == 0;
+  if (!closed && prior_ok) {
+    error = std::strerror(errno);
+    return false;
+  }
+  return prior_ok;
+}
+
+TempWriteResult rename_posix_temp(const fs::path& temp, const fs::path& target,
+                                  std::string& error) {
+  if (rename(temp.c_str(), target.c_str()) != 0) {
+    error = std::strerror(errno);
+    (void)unlink(temp.c_str());
+    return TempWriteResult::Failed;
+  }
+  return TempWriteResult::Done;
+}
+
+TempWriteResult write_posix_temp_file(const fs::path& temp,
+                                      const fs::path& target,
+                                      const std::string& content,
+                                      std::string& error) {
+  int fd = -1;
+  const TempWriteResult opened = open_posix_temp(temp, fd, error);
+  if (opened != TempWriteResult::Done) return opened;
+  bool write_ok = write_posix_content(fd, content, error);
+  if (write_ok) write_ok = sync_posix_temp(fd, target, error);
+  write_ok = close_posix_temp(fd, write_ok, error);
+  if (!write_ok) {
+    (void)unlink(temp.c_str());
+    return TempWriteResult::Failed;
+  }
+  return rename_posix_temp(temp, target, error);
+}
+#endif
+
+}  // namespace
+
+bool atomic_write_file(const fs::path& path, const std::string& content,
+                       std::string& error) {
+  fs::path parent;
+  if (!prepare_atomic_parent(path, parent, error)) return false;
   const std::string base = path.filename().string();
   if (base.empty()) {
     error = "path has no file name";
@@ -273,106 +452,14 @@ bool atomic_write_file(const fs::path& path, const std::string& content,
     const fs::path temp =
       parent / ("." + base + "." + random_temp_suffix() + ".tmp");
 #ifdef _WIN32
-    HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr,
-                                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
-      const DWORD last_error = GetLastError();
-      if (last_error == ERROR_FILE_EXISTS || last_error == ERROR_ALREADY_EXISTS)
-        continue;
-      error =
-        std::error_code(static_cast<int>(last_error), std::system_category())
-          .message();
-      return false;
-    }
-    bool write_ok = true;
-    std::size_t offset = 0;
-    while (offset < content.size()) {
-      const DWORD chunk = static_cast<DWORD>((
-        std::min)(content.size() - offset, static_cast<std::size_t>(1u << 20)));
-      DWORD written = 0;
-      if (!WriteFile(handle, content.data() + offset, chunk, &written,
-                     nullptr) ||
-          written == 0) {
-        write_ok = false;
-        error = std::error_code(static_cast<int>(GetLastError()),
-                                std::system_category())
-                  .message();
-        break;
-      }
-      offset += written;
-    }
-    if (write_ok && !FlushFileBuffers(handle)) {
-      write_ok = false;
-      error = std::error_code(static_cast<int>(GetLastError()),
-                              std::system_category())
-                .message();
-    }
-    if (!CloseHandle(handle) && write_ok) {
-      write_ok = false;
-      error = "failed to close temporary file";
-    }
-    if (!write_ok) {
-      DeleteFileW(temp.c_str());
-      return false;
-    }
-    if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-      error = std::error_code(static_cast<int>(GetLastError()),
-                              std::system_category())
-                .message();
-      DeleteFileW(temp.c_str());
-      return false;
-    }
-    return true;
+    const TempWriteResult result =
+      write_windows_temp_file(temp, path, content, error);
 #else
-    const int fd =
-      open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-    if (fd < 0) {
-      if (errno == EEXIST) continue;
-      error = std::strerror(errno);
-      return false;
-    }
-    bool write_ok = true;
-    std::size_t offset = 0;
-    while (offset < content.size()) {
-      const ssize_t written =
-        write(fd, content.data() + offset, content.size() - offset);
-      if (written < 0) {
-        if (errno == EINTR) continue;
-        write_ok = false;
-        error = std::strerror(errno);
-        break;
-      }
-      if (written == 0) {
-        write_ok = false;
-        error = "short write";
-        break;
-      }
-      offset += static_cast<std::size_t>(written);
-    }
-    if (write_ok) {
-      struct stat previous{};
-      if (lstat(path.c_str(), &previous) == 0 && S_ISREG(previous.st_mode))
-        (void)fchmod(fd, previous.st_mode & static_cast<mode_t>(0777));
-      if (fsync(fd) != 0) {
-        write_ok = false;
-        error = std::strerror(errno);
-      }
-    }
-    if (close(fd) != 0 && write_ok) {
-      write_ok = false;
-      error = std::strerror(errno);
-    }
-    if (!write_ok) {
-      (void)unlink(temp.c_str());
-      return false;
-    }
-    if (rename(temp.c_str(), path.c_str()) != 0) {
-      error = std::strerror(errno);
-      (void)unlink(temp.c_str());
-      return false;
-    }
-    return true;
+    const TempWriteResult result =
+      write_posix_temp_file(temp, path, content, error);
 #endif
+    if (result == TempWriteResult::Retry) continue;
+    return result == TempWriteResult::Done;
   }
   error = "no free temporary file name";
   return false;
@@ -410,6 +497,43 @@ std::vector<SnapshotFile> merge_snapshot_files(
   return merged;
 }
 
+namespace {
+
+void append_snapshot_message(const SnapshotFile& file, const std::string& name,
+                             unsigned int complexity,
+                             unsigned int max_complexity_allowed,
+                             const SnapshotMap& snapshot_map,
+                             std::vector<std::string>& messages) {
+  const SnapshotKey key{file.path, file.file_name, name};
+  const auto it = snapshot_map.find(key);
+  const std::string location =
+    snapshot_location(file.path, file.file_name) + ":" + name;
+  if (it == snapshot_map.end()) {
+    messages.push_back(location + " exceeds " +
+                       std::to_string(max_complexity_allowed) +
+                       " but was not part of the snapshot.");
+  } else if (complexity > it->second) {
+    messages.push_back(location + " increased from " +
+                       std::to_string(it->second) + " to " +
+                       std::to_string(complexity) + ".");
+  }
+}
+
+void collect_snapshot_messages(const std::vector<SnapshotFile>& keyed_files,
+                               unsigned int max_complexity_allowed,
+                               const SnapshotMap& snapshot_map,
+                               std::vector<std::string>& messages) {
+  for (const auto& file : keyed_files) {
+    for (const auto& [name, complexity] : file.functions) {
+      if (complexity <= max_complexity_allowed) continue;
+      append_snapshot_message(file, name, complexity, max_complexity_allowed,
+                              snapshot_map, messages);
+    }
+  }
+}
+
+}  // namespace
+
 SnapshotEvaluation evaluate_snapshot(bool create, bool ignore, bool persist,
                                      const std::string& output_path,
                                      unsigned int max_complexity_allowed,
@@ -420,27 +544,24 @@ SnapshotEvaluation evaluate_snapshot(bool create, bool ignore, bool persist,
 
   std::vector<SnapshotFile> existing;
   const bool exists_before = fs::exists(output_path);
-  if (exists_before) {
-    if (!load_snapshot_file(output_path, existing, evaluation.error)) {
-      evaluation.snapshot_ok = false;
-      return evaluation;
-    }
+  if (exists_before &&
+      !load_snapshot_file(output_path, existing, evaluation.error)) {
+    evaluation.snapshot_ok = false;
+    return evaluation;
   }
 
-  if (create && persist) {
-    if (!write_merged(output_path, max_complexity_allowed, existing,
-                      keyed_files, evaluation.error)) {
-      evaluation.snapshot_ok = false;
-      return evaluation;
-    }
+  if (create && persist &&
+      !write_merged(output_path, max_complexity_allowed, existing, keyed_files,
+                    evaluation.error)) {
+    evaluation.snapshot_ok = false;
+    return evaluation;
   }
 
   const bool exists = fs::exists(output_path);
-  if (exists && (!exists_before || (create && persist))) {
-    if (!load_snapshot_file(output_path, existing, evaluation.error)) {
-      evaluation.snapshot_ok = false;
-      return evaluation;
-    }
+  if (exists && (!exists_before || (create && persist)) &&
+      !load_snapshot_file(output_path, existing, evaluation.error)) {
+    evaluation.snapshot_ok = false;
+    return evaluation;
   }
 
   evaluation.should_run = exists && !ignore;
@@ -450,34 +571,16 @@ SnapshotEvaluation evaluate_snapshot(bool create, bool ignore, bool persist,
     return evaluation;
   }
 
-  for (const auto& file : keyed_files) {
-    for (const auto& [name, complexity] : file.functions) {
-      if (complexity <= max_complexity_allowed) continue;
-      const SnapshotKey key{file.path, file.file_name, name};
-      const auto it = snapshot_map.find(key);
-      const std::string location =
-        snapshot_location(file.path, file.file_name) + ":" + name;
-      if (it == snapshot_map.end()) {
-        evaluation.messages.push_back(location + " exceeds " +
-                                      std::to_string(max_complexity_allowed) +
-                                      " but was not part of the snapshot.");
-      } else if (complexity > it->second) {
-        evaluation.messages.push_back(location + " increased from " +
-                                      std::to_string(it->second) + " to " +
-                                      std::to_string(complexity) + ".");
-      }
-    }
-  }
-
+  collect_snapshot_messages(keyed_files, max_complexity_allowed, snapshot_map,
+                            evaluation.messages);
   evaluation.watermark_success = evaluation.messages.empty();
   evaluation.snapshot_ok = evaluation.watermark_success;
   evaluation.active_map = snapshot_map;
-  if (evaluation.watermark_success && persist) {
-    if (!write_merged(output_path, max_complexity_allowed, existing,
-                      keyed_files, evaluation.error)) {
-      evaluation.snapshot_ok = false;
-      return evaluation;
-    }
+  if (evaluation.watermark_success && persist &&
+      !write_merged(output_path, max_complexity_allowed, existing, keyed_files,
+                    evaluation.error)) {
+    evaluation.snapshot_ok = false;
+    return evaluation;
   }
   return evaluation;
 }
