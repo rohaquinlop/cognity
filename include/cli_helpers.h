@@ -11,6 +11,10 @@ namespace cli_helpers {
 inline void print_usage() {
   std::cout
     << "Usage: cognity <paths...> [options]\n"
+       "       cognity lsp\n"
+       "\n"
+       "Commands:\n"
+       "  lsp                            Start the stdio language server\n"
        "\n"
        "Options:\n"
        "  -mx, --max-complexity-allowed <int>\n"

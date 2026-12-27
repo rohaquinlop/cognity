@@ -74,6 +74,9 @@ cognity . -mx 10 -q
 
 # See all options
 cognity --help
+
+# Start the language server for an editor
+cognity lsp
 ```
 
 Output formats are `csv`, `json`, `gitlab`, and `sarif`. `--output -` writes
@@ -182,6 +185,11 @@ check-script = false # include module scope and <module> row
 snapshot-create = false # rewrite complexipy-snapshot.json on each run
 snapshot-ignore = false # skip snapshot checks
 cache-dir = ".complexipy_cache"
+
+[lsp]
+diagnostics = true # publish warnings for functions above the threshold
+diagnostic-range = "name" # name or function
+workspace-diagnostics = false # also analyze files that are not open
 ```
 
 `cognity.toml` accepts the same keys and also snake_case names such as
@@ -204,6 +212,34 @@ that change the exit-code gate print a warning unless the matching CLI flag or
 `--isolated` pins the run. Config `paths`, `output`, and `cache-dir` must stay
 inside the invocation directory; pass paths outside it on the command line.
 `snapshot-create`, `snapshot-ignore`, and `cache-dir` apply from config.
+
+The `[lsp]` section uses one configuration model for every supported language.
+Python settings match Complexipy; JavaScript, TypeScript, C, and C++ use the
+same defaults: `max-complexity-allowed = 15`, `diagnostics = true`,
+`diagnostic-range = "name"`, and `workspace-diagnostics = false`. The server
+also accepts `inlay-hints`, `per-line-hints`, and `hover` for Complexipy
+configuration compatibility; those features are deferred. See
+[docs/editors.md](docs/editors.md) for editor setup and settings.
+
+## Language Server
+
+Cognity includes a stdio language server for all supported languages. Start it
+with `cognity lsp` or the standalone `cognity-lsp` binary. It reuses the CLI
+analyzer and threshold logic, publishes threshold diagnostics for open files,
+supports full document sync, and reloads configuration on
+`workspace/didChangeConfiguration`. In this release it ships threshold
+diagnostics only; inlay hints and hover are deferred.
+
+```bash
+cognity lsp
+cognity-lsp
+```
+
+The first argument `lsp` reserves the command line, matching Complexipy. To
+analyze a path named `lsp`, run `cognity -- lsp`. Diagnostics include
+`severity`, `range`, `code`, `source`, and a message with the function
+complexity and threshold. See [docs/editors.md](docs/editors.md) for editor
+configuration and the `[lsp]` settings.
 
 ## Supported Languages
 
