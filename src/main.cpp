@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
   // Resolve config + CLI (CLI overrides) and validate config values.
   ConfigResolutionResult resolution = resolve_config(".", load_options, parsed);
   for (const auto& warning : resolution.warnings) {
-    std::cerr << "Warning: " << warning << '\n';
+    std::cerr << "Warning: " << report::escape_controls(warning) << '\n';
   }
   if (!resolution.ok) {
     cli_helpers::print_error(resolution.error);
@@ -264,11 +264,12 @@ int main(int argc, char** argv) {
   SourcingReport sourcing_report;
   std::vector<std::string> files;
   collect_source_files(cli_args.paths, cli_args.languages, cli_args.excludes,
-                       files, cli_args.force_exclude, &sourcing_report);
+                       files, cli_args.force_exclude, &sourcing_report,
+                       cli_args.report_ignored);
   bool had_failure = false;
   for (const auto& missing : sourcing_report.missing_inputs) {
     cli_helpers::print_error(
-      "Failed to process " + report::escape_controls(missing) +
+      "Failed to process " + missing +
       " - Please check file/folder exists or check syntax");
     had_failure = true;
   }

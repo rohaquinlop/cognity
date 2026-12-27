@@ -69,10 +69,10 @@ threshold. `--top N` shows the N highest-complexity functions. `--color`
 accepts `auto`, `yes`, or `no`.
 
 JSON, GitLab, and SARIF keep file and stored function order. CSV sorts by
-complexity for `asc`/`desc` with stable ties, or by path and file name for
-`file_name` while preserving function order. Console and plain output sort
-within each file and keep file order. `--top` uses descending complexity with
-stable tie order.
+complexity; `asc` keeps stable tie order and `desc` reverses tie order.
+`file_name` sorts by path and file name while preserving function order.
+Console and plain output sort within each file and keep file order. `--top`
+uses descending complexity with stable tie order.
 
 Legacy `-json`/`-csv` aliases write JSON/CSV to stdout like
 `--output-format json --output -` and `--output-format csv --output -`.

@@ -20,7 +20,7 @@ ported). Deferred behavior names its owning issue.
 | `-i, --ignore-complexity[=bool]` | port | Supports equals-form boolean overrides. |
 | `-f, --failed[=bool]` | port | Filters console, JSON, and CSV output to functions over the threshold. |
 | `-C, --color <auto|yes|no>` | port | Controls ANSI output; `--plain` disables color. |
-| `-s, --sort <asc|desc|file_name>` | adapt | Cognity accepts the old `name` alias for `file_name` and defaults to `asc`. JSON, GitLab, and SARIF keep stored order. CSV sorts by complexity with stable ties, or by path and file name for `file_name`. Console and plain sort within each file and keep file order. `--top` sorts descending with stable tie order. |
+| `-s, --sort <asc|desc|file_name>` | adapt | Cognity accepts the old `name` alias for `file_name` and defaults to `asc`. JSON, GitLab, and SARIF keep stored order. CSV sorts by complexity; `asc` keeps stable tie order and `desc` reverses tie order. `file_name` sorts by path and file name. Console and plain sort within each file and keep file order. `--top` sorts descending with stable tie order. |
 | `--output <OUTPUT>` | port | File, directory, or `-` for stdout with one format. |
 | `--cache-dir <CACHE_DIR>` | adapt | Parsed and rejected until #53 lands cache workflows. |
 | `--output-format <csv|json|gitlab|sarif>` | port | Comma-separated and repeatable. Writes default `complexipy-results.*` files when `--output` is absent. |
@@ -65,8 +65,11 @@ presence, as do `--isolated` and `--config`.
 ## Paths and exit codes
 
 Report paths are relative to the invocation directory when files are inside
-it, including `cognity .` and absolute directory arguments. The normalized
-path is applied before rows and fingerprints, so JSON, CSV, plain,
+it, including `cognity .` and absolute directory arguments. Directory
+arguments outside the invocation directory keep their input path form: a
+relative path keeps `..` components, and an absolute path stays absolute.
+Complexipy canonicalizes these to absolute paths; Cognity does not. The
+normalized path is applied before rows and fingerprints, so JSON, CSV, plain,
 ignored/stale output, SARIF URIs, and SARIF/GitLab fingerprints match
 Complexipy. Console output escapes control and bidirectional characters.
 

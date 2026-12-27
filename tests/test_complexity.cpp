@@ -3539,6 +3539,9 @@ static bool run_cli_tests() {
                     "def f(x):\n    return x\n");
     write_temp_file(dir.path / "src" / ".hidden" / "h.py",
                     "def h(x):\n    return x\n");
+    write_temp_file(dir.path / "src" / ".gitignore", "ignored/\n");
+    write_temp_file(dir.path / "src" / "ignored" / "g.py",
+                    "def g(x):\n    return x\n");
     write_temp_file(dir.path / "src" / "a.py", "def a(x):\n    return x\n");
     std::error_code cwd_ec;
     auto original_cwd = std::filesystem::current_path(cwd_ec);
@@ -3553,12 +3556,25 @@ static bool run_cli_tests() {
                                         {"migrations/**"}, files, false);
     check(files.size() == 1, "explicit excluded file stays without force");
     files.clear();
-    SourcingReport report;
-    sourcing::collect_source_files_impl({"src"}, {}, {}, files, false, &report);
+    SourcingReport normal_report;
+    sourcing::collect_source_files_impl({"src"}, {}, {}, files, false,
+                                        &normal_report);
     check(files.size() == 1, "hidden files stay excluded");
-    check(report.ignored_files.size() == 1 &&
-            text_has(report.ignored_files[0], "h.py"),
-          "report should list hidden skipped files");
+    check(normal_report.ignored_files.empty(),
+          "ignored collection stays gated when disabled");
+    files.clear();
+    SourcingReport report;
+    sourcing::collect_source_files_impl({"src"}, {}, {}, files, false, &report,
+                                        true);
+    check(files.size() == 1, "hidden files stay excluded");
+    check(report.ignored_files.size() == 2 &&
+            std::ranges::any_of(
+              report.ignored_files,
+              [](const auto& path) { return text_has(path, "h.py"); }) &&
+            std::ranges::any_of(
+              report.ignored_files,
+              [](const auto& path) { return text_has(path, "g.py"); }),
+          "report should list hidden and ignored skipped files");
     files.clear();
     SourcingReport missing_report;
     sourcing::collect_source_files_impl({"missing.py"}, {}, {}, files, true,

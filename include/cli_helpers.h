@@ -89,7 +89,8 @@ inline void print_version() {
 inline void print_error(const std::string& message) {
   term::Painter p;
   p.init(false, false);
-  p.print(std::cerr, term::Style::red, std::string("Error: ") + message, true);
+  p.print(std::cerr, term::Style::red,
+          std::string("Error: ") + report::escape_controls(message), true);
   std::cerr << '\n';
 }
 
