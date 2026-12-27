@@ -1186,21 +1186,26 @@ static bool apply_top_level_key(const std::string& raw_key,
   }
 
   if (key == "snapshot_create" || key == "snapshot_ignore") {
+    bool parsed = false;
+    if (!read_bool(value, parsed, error, raw_key)) return false;
+    if (key == "snapshot_create") {
+      cfg.args.snapshot_create = parsed;
+      cfg.present.snapshot_create = true;
+    } else {
+      cfg.args.snapshot_ignore = parsed;
+      cfg.present.snapshot_ignore = true;
+    }
+    return true;
+  }
+
+  if (key == "suggest_refactors" || key == "fix" || key == "dry_run") {
     bool ignored = false;
     if (!read_bool(value, ignored, error, raw_key)) return false;
     note_deferred_key(cfg, raw_key);
     return true;
   }
 
-  if (key == "suggest_refactors" || key == "fix" || key == "dry_run" ||
-      key == "staged") {
-    bool ignored = false;
-    if (!read_bool(value, ignored, error, raw_key)) return false;
-    note_deferred_key(cfg, raw_key);
-    return true;
-  }
-
-  if (key == "diff_only" || key == "explain") {
+  if (key == "explain") {
     string ignored;
     if (!read_string(value, ignored, error, raw_key)) return false;
     note_deferred_key(cfg, raw_key);
@@ -1287,10 +1292,13 @@ static bool apply_top_level_key(const std::string& raw_key,
   }
 
   if (key == "cache_dir") {
-    string text;
-    if (!read_string(value, text, error, raw_key)) return false;
-    cfg.cache_dir = std::move(text);
-    note_deferred_key(cfg, raw_key);
+    if (value.kind != TomlKind::String) {
+      cfg.cache_dir.reset();
+      cfg.cache_dir_not_string = true;
+      return true;
+    }
+    cfg.cache_dir_not_string = false;
+    cfg.cache_dir = value.string_value;
     return true;
   }
 
@@ -1309,7 +1317,6 @@ static bool apply_top_level_key(const std::string& raw_key,
         cfg.diff_staged = parsed;
       }
     }
-    note_deferred_key(cfg, raw_key);
     return true;
   }
 
@@ -1329,13 +1336,11 @@ static bool apply_nested_key(const std::vector<std::string>& effective,
     if (!read_string(value, text, error, effective[0] + "." + effective[1]))
       return false;
     cfg.diff_branch = std::move(text);
-    note_deferred_key(cfg, "diff");
   } else if (key == "staged") {
     bool parsed = false;
     if (!read_bool(value, parsed, error, effective[0] + "." + effective[1]))
       return false;
     cfg.diff_staged = parsed;
-    note_deferred_key(cfg, "diff");
   }
   return true;
 }
@@ -1713,7 +1718,13 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
         "pass it on the command line to use a path outside the project";
       return result;
     }
-    if (loaded.config.cache_dir.has_value()) {
+    if (!parsed.has_cache_dir && loaded.config.cache_dir_not_string) {
+      result.ok = false;
+      result.error =
+        "The 'cache-dir' option must be a string in the TOML config file";
+      return result;
+    }
+    if (!parsed.has_cache_dir && loaded.config.cache_dir.has_value()) {
       if (trim(*loaded.config.cache_dir).empty()) {
         result.ok = false;
         result.error =
@@ -1730,13 +1741,61 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
         return result;
       }
     }
-    if (loaded.config.diff_branch.has_value() &&
-        !loaded.config.diff_branch->empty() &&
-        loaded.config.diff_branch->front() == '-') {
+  }
+  if (parsed.has_cache_dir && trim(parsed.args.cache_dir).empty()) {
+    result.ok = false;
+    result.error =
+      "The 'cache-dir' option cannot be an empty string in the TOML config "
+      "file";
+    return result;
+  }
+  auto reject_option_like = [&](const std::string& reference) {
+    if (!reference.empty() && reference.front() == '-') {
       result.ok = false;
-      result.error = "The diff reference \"" + *loaded.config.diff_branch +
+      result.error = "The diff reference \"" + reference +
                      "\" starts with '-', so git would read it as an option";
-      return result;
+      return true;
+    }
+    return false;
+  };
+  if (reject_option_like(result.args.diff) ||
+      reject_option_like(result.args.diff_only))
+    return result;
+  if (loaded.config.loaded) {
+    std::string source = loaded.config.source_path;
+    if (!options.config_path.has_value() && fs::path(source).is_relative() &&
+        !source.starts_with("./") && !source.starts_with("../"))
+      source = "./" + source;
+    if (loaded.config.present.snapshot_create &&
+        loaded.config.args.snapshot_create && !parsed.has_snapshot_create) {
+      result.warnings.push_back(
+        source +
+        " sets snapshot-create = true, so this run rewrites "
+        "complexipy-snapshot.json before checking against it, and every "
+        "current violation passes. Pass the matching flag, --isolated, or "
+        "--config <file> to pin the gate in CI.");
+    }
+    const bool section_active = !(loaded.config.diff_branch.has_value() &&
+                                  loaded.config.diff_branch->empty());
+    if (section_active && loaded.config.diff_branch.has_value() &&
+        !loaded.config.diff_branch->empty() && !parsed.has_diff &&
+        !parsed.has_diff_only) {
+      const std::string branch = *loaded.config.diff_branch;
+      result.warnings.push_back(
+        source + " sets [diff] branch = \"" + branch +
+        "\", so the exit code fails only on functions that regressed or "
+        "appeared since that reference, not on every function over the "
+        "threshold. Pass the matching flag, --isolated, or --config <file> "
+        "to pin the gate in CI.");
+    }
+    if (section_active && loaded.config.diff_staged.has_value() &&
+        *loaded.config.diff_staged && !parsed.has_staged &&
+        !parsed.has_diff_only) {
+      result.warnings.push_back(
+        source +
+        " sets [diff] staged = true, so the exit code checks only the staged "
+        "changes, not every function over the threshold. Pass the matching "
+        "flag, --isolated, or --config <file> to pin the gate in CI.");
     }
   }
   return result;

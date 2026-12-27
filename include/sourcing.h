@@ -35,6 +35,14 @@ void collect_source_files(const std::vector<std::string>& inputs,
                           SourcingReport* report = nullptr,
                           bool collect_ignored_files = false);
 
+// Inputs without explicit file arguments matched by excludes, relative to
+// invocation_path. Directory arguments stay because their walk applies the
+// patterns itself.
+std::vector<std::string> without_excluded_explicit_files(
+  const std::vector<std::string>& inputs,
+  const std::vector<std::string>& excludes,
+  const std::string& invocation_path = ".");
+
 namespace sourcing {
 
 namespace detail {

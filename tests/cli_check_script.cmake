@@ -99,3 +99,4 @@ if(NOT out_decorated MATCHES "\"line_end\": 5,")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/cli_parity.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cli_workflows.cmake")

@@ -113,7 +113,10 @@ bool any_exceeds(const std::vector<Row>& rows, int max_complexity_allowed,
                  bool ignore_complexity) {
   if (ignore_complexity) return false;
   for (const auto& r : rows) {
-    if (r.fn.complexity > (unsigned)max_complexity_allowed) return true;
+    if (r.passing.has_value()
+          ? !*r.passing
+          : std::cmp_greater(r.fn.complexity, max_complexity_allowed))
+      return true;
   }
   return false;
 }
@@ -174,19 +177,21 @@ void sort_functions_stored(std::vector<FunctionComplexity>& functions) {
 }
 
 static void filter_rows(std::vector<Row>& rows, int max_complexity_allowed,
-                        bool ignore_complexity, DetailType detail,
-                        bool failed) {
-  const auto exceeds = [&](const Row& r) {
-    return std::cmp_less_equal(r.fn.complexity, max_complexity_allowed);
-  };
+                        bool ignore_complexity, DetailType detail, bool failed,
+                        bool use_passing = false) {
   if (failed) {
-    auto tail = std::ranges::remove_if(rows, exceeds);
-    rows.erase(tail.begin(), rows.end());
+    auto tail = std::ranges::remove_if(rows, [&](const Row& r) {
+      if (use_passing && r.passing.has_value()) return *r.passing;
+      return std::cmp_less_equal(r.fn.complexity, max_complexity_allowed);
+    });
+    rows.erase(tail.begin(), tail.end());
     return;
   }
   if (detail == LOW && !ignore_complexity) {
-    auto tail = std::ranges::remove_if(rows, exceeds);
-    rows.erase(tail.begin(), rows.end());
+    auto tail = std::ranges::remove_if(rows, [&](const Row& r) {
+      return std::cmp_less_equal(r.fn.complexity, max_complexity_allowed);
+    });
+    rows.erase(tail.begin(), tail.end());
   }
 }
 
@@ -225,7 +230,8 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   // Quiet mode: suppress all output entirely
   if (quiet) return;
 
-  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
+  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed,
+              true);
   const SortType display_sort = top > 0 ? DESC : sort;
   std::vector<std::vector<Row>> groups;
   for (auto& row : rows) {
@@ -316,12 +322,16 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
     } else {
       std::cout << std::setw(cc_w) << r.fn.complexity;
     }
+    if (!r.delta_note.empty()) std::cout << r.delta_note;
     if ((!ignore_complexity) && exceeds) {
+      const bool allowed = r.passing.has_value() && *r.passing;
       std::string note =
-        "  (exceeds " + std::to_string(max_complexity_allowed) + ")";
+        allowed ? "  (ALLOWED)"
+                : "  (exceeds " + std::to_string(max_complexity_allowed) + ")";
       if (painter.out_enabled) {
-        std::cout << term::code(term::Style::red) << note
-                  << term::code(term::Style::reset);
+        std::cout << term::code(allowed ? term::Style::yellow
+                                        : term::Style::red)
+                  << note << term::code(term::Style::reset);
       } else {
         std::cout << note;
       }

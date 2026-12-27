@@ -16,6 +16,7 @@
 
 #include "../include/builders/javascript_gsg_builder.h"
 #include "../include/builders/python_gsg_builder.h"
+#include "../include/cache.h"
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
 #include "../include/gitignore.h"
@@ -5052,6 +5053,10 @@ int main() {
   }
   if (!test_output()) ok = false;
   if (!test_sourcing()) ok = false;
+  if (blake2b_128_hex("src||tests") != "c7f7a0c9374f38debd3947990e36306c") {
+    std::cerr << "Cache key BLAKE2b-128 mismatch\n";
+    ok = false;
+  }
 
   for (const auto& cc : coverage_cases())
     if (!check_coverage(cc)) ok = false;
