@@ -92,8 +92,11 @@ severities mark failing and allowed findings. JSON and CSV keep the #47
 schema. `--diff` and `--diff-only` compare every supported language; ignore
 marker stripping in diff comparisons uses `#`, `//`, and `/* */` comment
 syntax. Git warnings for unresolved files, nested repository pins, and
-missing references go to stderr. Only `[diff] branch` and `[diff] staged`
-apply from config; top-level `staged` and `diff_only` keys are ignored.
+missing references go to stderr. Nested repository detection uses the outer
+resolved commit, not the current index: untracked or index-removed nested
+repositories use the outer gitlink pin or warn as unpinned. Only `[diff] branch`
+and `[diff] staged` apply from config; top-level `staged` and `diff_only` keys
+are ignored.
 
 ## Stale ignore reporting
 

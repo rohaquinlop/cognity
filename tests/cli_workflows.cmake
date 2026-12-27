@@ -488,6 +488,54 @@ if(GIT_EXECUTABLE)
   wf_require_contains("${WF_ERR}" "analyzed file(s) report as NEW"
     "unpinned warning tail")
 
+  # A nested repository whose gitlink is only in outer HEAD, not the index,
+  # still compares at the outer commit's pin.
+  set(index_removed_dir "${work_dir}/nested_index_removed")
+  file(MAKE_DIRECTORY "${index_removed_dir}/sub")
+  wf_init_repo("${index_removed_dir}/sub")
+  file(WRITE "${index_removed_dir}/sub/a.py" "def f(x):\n    return x\n")
+  wf_commit("${index_removed_dir}/sub" "flat")
+  wf_init_repo("${index_removed_dir}")
+  wf_commit("${index_removed_dir}" "pin sub")
+  file(WRITE "${index_removed_dir}/sub/a.py"
+    "def f(x):\n    if x:\n        return 1\n    return 0\n")
+  wf_commit("${index_removed_dir}/sub" "branch")
+  wf_git("${index_removed_dir}" rm --cached sub)
+  wf_run_cog("${index_removed_dir}" sub/a.py --diff HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "index-removed nested repo should use outer pin, got ${WF_RC}: ${WF_OUT}")
+  endif()
+  wf_require_contains("${WF_OUT}" "REGRESSED"
+    "index-removed nested pin regression")
+  wf_require_contains("${WF_OUT}" "sub/a.py::f"
+    "index-removed nested pin location")
+  wf_require_absent("${WF_ERR}" "is not pinned there"
+    "index-removed nested pin warning")
+
+  # An untracked nested repository is not pinned and reports NEW.
+  set(untracked_dir "${work_dir}/nested_untracked")
+  file(MAKE_DIRECTORY "${untracked_dir}")
+  wf_init_repo("${untracked_dir}")
+  file(WRITE "${untracked_dir}/README.md" "placeholder\n")
+  wf_commit("${untracked_dir}" "initial")
+  file(MAKE_DIRECTORY "${untracked_dir}/sub")
+  wf_init_repo("${untracked_dir}/sub")
+  file(WRITE "${untracked_dir}/sub/a.py"
+    "def f(x):\n    if x:\n        return 1\n    return 0\n")
+  wf_commit("${untracked_dir}/sub" "branch")
+  wf_run_cog("${untracked_dir}" sub/a.py --diff HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "untracked nested repo should be NEW, got ${WF_RC}: ${WF_OUT}")
+  endif()
+  wf_require_contains("${WF_OUT}" "NEW" "untracked nested new")
+  wf_require_contains("${WF_ERR}"
+    "sits inside another repository but is not pinned there at \"HEAD\""
+    "untracked nested warning")
+  wf_require_contains("${WF_ERR}" "analyzed file(s) report as NEW"
+    "untracked nested warning tail")
+
   # A pinned commit missing from the nested repository reports NEW.
   set(pinned_missing_dir "${work_dir}/pinned_missing")
   file(MAKE_DIRECTORY "${pinned_missing_dir}")
@@ -636,6 +684,23 @@ if(GIT_EXECUTABLE)
   if(NOT WF_RC EQUAL 1)
     message(FATAL_ERROR "empty config branch should disable diff, got ${WF_RC}")
   endif()
+
+  # Top-level staged and diff_only keys are ignored.
+  set(config_top_dir "${work_dir}/config_top_keys")
+  file(MAKE_DIRECTORY "${config_top_dir}")
+  file(WRITE "${config_top_dir}/mod.py"
+    "def f(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
+  )
+  file(WRITE "${config_top_dir}/complexipy.toml"
+    "staged = true\ndiff_only = \"HEAD\"\n"
+  )
+  wf_run_cog("${config_top_dir}" mod.py --max-complexity-allowed 2 --color no)
+  if(NOT WF_RC EQUAL 1)
+    message(FATAL_ERROR "top-level staged/diff_only should be ignored, got ${WF_RC}: ${WF_ERR}")
+  endif()
+  wf_require_absent("${WF_ERR}" "Warning:"
+    "top-level staged/diff_only ignored")
+  wf_require_absent("${WF_OUT}" "NEW" "top-level diff_only ignored")
 
   # Per-language function identity across JS, TS, C, and C++.
   set(lang_dir "${work_dir}/languages")

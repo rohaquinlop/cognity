@@ -174,6 +174,7 @@ ProcessOutput run_process_posix(const std::string& program,
                        std::size_t limit, bool& overflow,
                        bool stop_on_overflow) {
     while (open) {
+      if (std::chrono::steady_clock::now() >= deadline) return;
       const ssize_t count = read(fd, buffer.data(), buffer.size());
       if (count > 0) {
         const auto bytes = static_cast<std::size_t>(count);
@@ -208,12 +209,14 @@ ProcessOutput run_process_posix(const std::string& program,
       }
     }
     if (!out_open && !err_open && reaped) break;
-    if (!reaped && std::chrono::steady_clock::now() >= deadline) {
+    if (std::chrono::steady_clock::now() >= deadline) {
       result.timed_out = true;
-      (void)kill(pid, SIGKILL);
-      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+      if (!reaped) {
+        (void)kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        reaped = true;
       }
-      reaped = true;
       break;
     }
     int poll_ms = 10;
@@ -402,6 +405,7 @@ ProcessOutput run_process_windows(const std::string& program,
                        std::size_t limit, bool& overflow,
                        bool stop_on_overflow) {
     while (open) {
+      if (std::chrono::steady_clock::now() >= deadline) return;
       DWORD available = 0;
       if (!PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr)) {
         open = false;
@@ -432,8 +436,9 @@ ProcessOutput run_process_windows(const std::string& program,
     }
   };
   while (!process_done || out_open || err_open) {
+    const bool expired = std::chrono::steady_clock::now() >= deadline;
     if (!process_done) {
-      if (std::chrono::steady_clock::now() >= deadline) {
+      if (expired) {
         result.timed_out = true;
         (void)TerminateProcess(process.hProcess, 1);
         (void)WaitForSingleObject(process.hProcess, INFINITE);
@@ -449,6 +454,9 @@ ProcessOutput run_process_windows(const std::string& program,
           status_valid = false;
         }
       }
+    } else if (expired) {
+      result.timed_out = true;
+      break;
     }
     read_pipe(out_read, out_open, result.output, max_output,
               result.output_too_large, true);
@@ -567,14 +575,6 @@ std::optional<std::string> pinned_commit(const std::string& commit,
   const auto fields = gitlink_fields(out.output, path);
   if (fields.size() < 3) return std::nullopt;
   return fields[2];
-}
-
-bool tracks_gitlink(const std::string& path, const fs::path& root) {
-  const auto out = run_git(
-    root, {"--literal-pathspecs", "ls-files", "--stage", "-z", "--", path},
-    kGitRootTimeout);
-  if (!out.started || !out.success) return false;
-  return !gitlink_fields(out.output, path).empty();
 }
 
 bool path_contains(const fs::path& root, const fs::path& candidate) {
@@ -1176,7 +1176,7 @@ class RepositoryLocator {
 
   CommitResolution resolve_commit(const fs::path& root) {
     std::string repository = root.string();
-    const auto outer = tracking_outer(root);
+    const auto outer = enclosing_outer(root);
     if (!outer.has_value()) {
       if (auto commit = commit_id(root, git_ref_); commit.has_value()) {
         CommitResolution result;
@@ -1212,21 +1212,19 @@ class RepositoryLocator {
     return result;
   }
 
-  std::optional<std::pair<fs::path, std::string>> tracking_outer(
+  std::optional<std::pair<fs::path, std::string>> enclosing_outer(
     const fs::path& root) {
     if (path_contains(root, invocation_)) return std::nullopt;
     const fs::path parent = root.parent_path();
     if (parent.empty() || parent == root) return std::nullopt;
     const auto outer = root_of(parent);
-    if (!outer.has_value() || !path_contains(*outer, parent))
+    if (!outer.has_value() || *outer == root || !path_contains(*outer, parent))
       return std::nullopt;
     const fs::path relative = root.lexically_relative(*outer);
     if (relative.empty() || relative.is_absolute()) return std::nullopt;
     auto first = relative.begin();
     if (first != relative.end() && *first == "..") return std::nullopt;
-    const std::string path = to_slashes(relative.generic_string());
-    if (!tracks_gitlink(path, *outer)) return std::nullopt;
-    return std::make_pair(*outer, path);
+    return std::make_pair(*outer, to_slashes(relative.generic_string()));
   }
 
   fs::path invocation_;
