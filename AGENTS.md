@@ -43,8 +43,9 @@ Always use `scripts/check.sh`. CI, Pi agents, and humans run the same commands.
 | `scripts/check.sh format-fix` | apply clang-format to the same files |
 | `scripts/check.sh build` | configure + build in `build/check` (Debug) |
 | `scripts/check.sh test` | build + `ctest` |
+| `scripts/check.sh complexity` | report top complexity violations and gate changed functions above 15 against the merge-base with `origin/main` |
 | `scripts/check.sh lint` | clang-tidy on lines changed vs merge-base with `origin/main` |
-| `scripts/check.sh all` | format, test, lint |
+| `scripts/check.sh all` | format, test, complexity, lint |
 
 Exit codes: `0` pass, `1` a check failed, `2` usage error, `3` environment
 problem (configure or fetch failed, missing tool, lint base not found — run

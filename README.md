@@ -262,3 +262,7 @@ Build
 - `cmake -S . -B build`
 - `cmake --build build -j`
 - Or run `bash scripts/build.sh`
+
+Checks
+- `scripts/check.sh all` runs format, tests, complexity, and lint.
+- `scripts/check.sh complexity` prints the top functions above complexity 15 and fails when a changed function is new or regressed above 15 against the merge-base with `origin/main` (or `CHECK_BASE`). Existing baseline functions are reported but do not fail unless a change introduces or worsens a violation.

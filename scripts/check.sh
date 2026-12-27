@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Single entrypoint for local checks and CI.
 #
-# Usage: scripts/check.sh <format|format-fix|configure|build|test|lint|all>
+# Usage: scripts/check.sh <format|format-fix|configure|build|test|complexity|lint|all>
 #
 # Exit codes: 0 pass, 1 a check failed, 2 usage error,
 #             3 environment problem (configure/fetch failed, tool missing,
-#               lint base not resolvable).
+#               lint/complexity base not resolvable).
 #
 # Env:
 #   BUILD_DIR   build directory (default: build/check)
 #   BUILD_TYPE  CMake build type (default: Debug)
-#   CHECK_BASE  ref that lint compares against via merge-base
+#   CHECK_BASE  ref that lint and complexity compare against via merge-base
 #               (default: origin/main)
+#   COGNITY     optional path to a built cognity binary for complexity
 #   JOBS        max parallel clang-tidy processes (default: CPU count)
 #   CLANG_FORMAT, CLANG_TIDY  override the pinned uvx tools
 set -euo pipefail
@@ -74,6 +75,47 @@ cmd_test() {
   require ctest
   log "test"
   ctest --test-dir "$BUILD_DIR" --output-on-failure || return 1
+}
+
+resolve_cognity_binary() {
+  local candidate
+  if [ -n "${COGNITY:-}" ]; then
+    if [ -x "$COGNITY" ] || [ -f "$COGNITY" ]; then
+      echo "$COGNITY"
+      return 0
+    fi
+    log "cannot find COGNITY binary: $COGNITY"
+    return $ENV_FAIL
+  fi
+  for candidate in "$BUILD_DIR/cognity" "$BUILD_DIR/cognity.exe" \
+    "$BUILD_DIR/Release/cognity.exe"; do
+    if [ -x "$candidate" ] || [ -f "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  cmd_build >&2 || return 1
+  for candidate in "$BUILD_DIR/cognity" "$BUILD_DIR/cognity.exe" \
+    "$BUILD_DIR/Release/cognity.exe"; do
+    if [ -x "$candidate" ] || [ -f "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  log "cannot find built cognity binary in $BUILD_DIR"
+  return $ENV_FAIL
+}
+
+cmd_complexity() {
+  local bin base
+  bin=$(resolve_cognity_binary) || return $?
+  base=$(resolve_base) || return $?
+  log "complexity report (limit 15, report-only, top 10)"
+  "$bin" src include --isolated --max-complexity-allowed 15 --failed --top 10 \
+    --plain --color no || true
+  log "complexity gate: changed functions vs $(git rev-parse --short "$base")"
+  "$bin" src include --isolated --diff "$base" --max-complexity-allowed 15 \
+    --failed --plain --color no
 }
 
 cmd_format() {
@@ -193,7 +235,7 @@ reap_tidy() {
 }
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
@@ -202,10 +244,12 @@ case "${1:-}" in
   configure) cmd_configure ;;
   build) cmd_build ;;
   test) cmd_test ;;
+  complexity) cmd_complexity ;;
   lint) cmd_lint ;;
   all)
     cmd_format
     cmd_test
+    cmd_complexity
     cmd_lint
     ;;
   -h | --help) usage ;;

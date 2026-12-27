@@ -33,6 +33,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up CMake (Linux/macOS)
         if: runner.os != 'Windows'
@@ -70,6 +72,23 @@ jobs:
         shell: pwsh
         run: |
           ctest --test-dir "$env:BUILD_DIR" -C Release --output-on-failure
+
+      - name: Complexity gate (Linux)
+        if: matrix.label == 'linux-x86_64'
+        shell: bash
+        env:
+          CHECK_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          status=0
+          scripts/check.sh complexity > complexity-report.txt 2>&1 || status=$?
+          cat complexity-report.txt
+          {
+            echo '### Cognitive complexity'
+            echo '```text'
+            cat complexity-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
 
   lint:
