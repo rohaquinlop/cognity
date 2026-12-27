@@ -12,50 +12,75 @@ struct Frame {
   std::size_t next;
 };
 
+struct TarjanState {
+  const std::vector<std::vector<CallEdge>>& edges;
+  std::vector<std::size_t> index;
+  std::vector<std::size_t> low;
+  std::vector<std::size_t> component;
+  std::vector<bool> on_stack;
+  std::vector<std::size_t> stack;
+  std::vector<Frame> frames;
+  std::size_t counter{0};
+
+  explicit TarjanState(const std::vector<std::vector<CallEdge>>& graph)
+      : edges(graph),
+        index(graph.size(), kUnset),
+        low(graph.size(), 0),
+        component(graph.size(), kUnset),
+        on_stack(graph.size(), false) {}
+};
+
+void tarjan_visit(TarjanState& state, std::size_t v) {
+  state.index[v] = state.low[v] = state.counter++;
+  state.stack.push_back(v);
+  state.on_stack[v] = true;
+  state.frames.push_back({.def = v, .next = 0});
+}
+
+bool tarjan_process_edge(TarjanState& state, std::size_t v) {
+  Frame& frame = state.frames.back();
+  if (frame.next >= state.edges[v].size()) return false;
+  const std::size_t w = state.edges[v][frame.next++].callee;
+  if (state.index[w] == kUnset)
+    tarjan_visit(state, w);
+  else if (state.on_stack[w])
+    state.low[v] = std::min(state.low[v], state.index[w]);
+  return true;
+}
+
+void tarjan_pop_component(TarjanState& state, std::size_t v) {
+  std::size_t w = kUnset;
+  while (w != v) {
+    w = state.stack.back();
+    state.stack.pop_back();
+    state.on_stack[w] = false;
+    state.component[w] = v;
+  }
+}
+
+void tarjan_finish_vertex(TarjanState& state, std::size_t v) {
+  if (state.low[v] == state.index[v]) tarjan_pop_component(state, v);
+  state.frames.pop_back();
+  if (!state.frames.empty()) {
+    const std::size_t parent = state.frames.back().def;
+    state.low[parent] = std::min(state.low[parent], state.low[v]);
+  }
+}
+
 std::vector<std::size_t> strongly_connected_components(
   const std::vector<std::vector<CallEdge>>& edges) {
   const std::size_t n = edges.size();
-  std::vector<std::size_t> index(n, kUnset), low(n, 0), component(n, kUnset);
-  std::vector<bool> on_stack(n, false);
-  std::vector<std::size_t> stack;
-  std::vector<Frame> frames;
-  std::size_t counter = 0;
-  auto visit = [&](std::size_t v) {
-    index[v] = low[v] = counter++;
-    stack.push_back(v);
-    on_stack[v] = true;
-    frames.push_back({.def = v, .next = 0});
-  };
+  TarjanState state(edges);
   for (std::size_t root = 0; root < n; ++root) {
-    if (index[root] != kUnset) continue;
-    visit(root);
-    while (!frames.empty()) {
-      const std::size_t v = frames.back().def;
-      if (frames.back().next < edges[v].size()) {
-        const std::size_t w = edges[v][frames.back().next++].callee;
-        if (index[w] == kUnset)
-          visit(w);
-        else if (on_stack[w])
-          low[v] = std::min(low[v], index[w]);
-        continue;
-      }
-      if (low[v] == index[v]) {
-        std::size_t w = kUnset;
-        while (w != v) {
-          w = stack.back();
-          stack.pop_back();
-          on_stack[w] = false;
-          component[w] = v;
-        }
-      }
-      frames.pop_back();
-      if (!frames.empty()) {
-        const std::size_t parent = frames.back().def;
-        low[parent] = std::min(low[parent], low[v]);
-      }
+    if (state.index[root] != kUnset) continue;
+    tarjan_visit(state, root);
+    while (!state.frames.empty()) {
+      const std::size_t v = state.frames.back().def;
+      if (tarjan_process_edge(state, v)) continue;
+      tarjan_finish_vertex(state, v);
     }
   }
-  return component;
+  return state.component;
 }
 
 }  // namespace

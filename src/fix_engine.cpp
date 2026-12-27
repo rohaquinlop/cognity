@@ -91,67 +91,101 @@ struct TextCandidate {
   bool set{false};
 };
 
+constexpr size_t kExactMatchScore = std::numeric_limits<size_t>::max();
+constexpr unsigned int kMinFuzzyMatch = 4;
+
+void record_text_candidate(std::vector<TextCandidate>& candidates,
+                           size_t position, unsigned char byte, size_t score,
+                           size_t order) {
+  if (position >= candidates.size()) return;
+  auto& current = candidates[position];
+  if (!current.set || score > current.score ||
+      (score == current.score && order < current.order)) {
+    current =
+      TextCandidate{.byte = byte, .score = score, .order = order, .set = true};
+  }
+}
+
+void apply_exact_line_candidates(const std::string& line,
+                                 const NormalizedSourceLine& source,
+                                 size_t d_indent, size_t s_indent,
+                                 std::vector<TextCandidate>& candidates,
+                                 size_t order) {
+  for (size_t changed : source.changed) {
+    if (changed < d_indent || changed >= source.normalized.size()) continue;
+    const size_t target = s_indent + (changed - d_indent);
+    if (target < line.size() && line[target] == source.normalized[changed])
+      record_text_candidate(candidates, target,
+                            static_cast<unsigned char>(source.decoded[changed]),
+                            kExactMatchScore, order);
+  }
+}
+
+bool lcs_table_allowed(size_t rows, size_t cols) {
+  return rows <= 4097 && cols <= 4097 && rows * cols <= 4'000'000;
+}
+
+void record_fuzzy_segment_candidates(const std::string& line,
+                                     const NormalizedSourceLine& source,
+                                     size_t i, size_t j, unsigned int length,
+                                     std::vector<TextCandidate>& candidates,
+                                     size_t order) {
+  const auto& dline = source.normalized;
+  const auto& uline = source.decoded;
+  for (size_t changed : source.changed) {
+    if (changed < i - length || changed >= i) continue;
+    const size_t target = (j - length) + (changed - (i - length));
+    if (target >= line.size() || line[target] != dline[changed]) continue;
+    record_text_candidate(candidates, target,
+                          static_cast<unsigned char>(uline[changed]), length,
+                          order);
+  }
+}
+
+void apply_fuzzy_line_candidates(const std::string& line,
+                                 const NormalizedSourceLine& source,
+                                 std::vector<TextCandidate>& candidates,
+                                 size_t order) {
+  const auto& dline = source.normalized;
+  if (dline.empty() || line.empty()) return;
+  const size_t rows = dline.size() + 1;
+  const size_t cols = line.size() + 1;
+  if (!lcs_table_allowed(rows, cols)) return;
+  std::vector<unsigned int> table(rows * cols, 0);
+  for (size_t i = 1; i < rows; ++i) {
+    for (size_t j = 1; j < cols; ++j) {
+      if (dline[i - 1] != line[j - 1]) continue;
+      const unsigned int length = table[(i - 1) * cols + (j - 1)] + 1;
+      table[i * cols + j] = length;
+      if (length < kMinFuzzyMatch) continue;
+      record_fuzzy_segment_candidates(line, source, i, j, length, candidates,
+                                      order);
+    }
+  }
+}
+
 std::string restore_normalized_line(
   const std::string& line,
   const std::vector<NormalizedSourceLine>& source_lines) {
   if (line.empty() || source_lines.empty()) return line;
   std::vector<TextCandidate> candidates(line.size());
-  auto add_candidate = [&](size_t position, unsigned char byte, size_t score,
-                           size_t order) {
-    if (position >= candidates.size()) return;
-    auto& current = candidates[position];
-    if (!current.set || score > current.score ||
-        (score == current.score && order < current.order)) {
-      current = TextCandidate{
-        .byte = byte, .score = score, .order = order, .set = true};
-    }
-  };
-  constexpr size_t kExactScore = std::numeric_limits<size_t>::max();
-  constexpr unsigned int kMinMatch = 4;
+  const size_t s_indent = leading_hspace(line);
   for (size_t order = 0; order < source_lines.size(); ++order) {
     const auto& source = source_lines[order];
     if (source.changed.empty() ||
         source.normalized.size() != source.decoded.size())
       continue;
     const auto& dline = source.normalized;
-    const auto& uline = source.decoded;
     const size_t d_indent = leading_hspace(dline);
-    const size_t s_indent = leading_hspace(line);
-    if (dline.size() - d_indent == line.size() - s_indent &&
-        line.compare(s_indent, std::string::npos, dline, d_indent,
-                     std::string::npos) == 0) {
-      for (size_t changed : source.changed) {
-        if (changed < d_indent || changed >= dline.size()) continue;
-        const size_t target = s_indent + (changed - d_indent);
-        if (target < line.size() && line[target] == dline[changed])
-          add_candidate(target, static_cast<unsigned char>(uline[changed]),
-                        kExactScore, order);
-      }
+    const bool exact = dline.size() - d_indent == line.size() - s_indent &&
+                       line.compare(s_indent, std::string::npos, dline,
+                                    d_indent, std::string::npos) == 0;
+    if (exact) {
+      apply_exact_line_candidates(line, source, d_indent, s_indent, candidates,
+                                  order);
       continue;
     }
-    if (dline.empty() || line.empty()) continue;
-    const size_t rows = dline.size() + 1;
-    const size_t cols = line.size() + 1;
-    if (rows > 4097 || cols > 4097 || rows * cols > 4'000'000) continue;
-    std::vector<unsigned int> table(rows * cols, 0);
-    auto at = [&](size_t i, size_t j) -> unsigned int& {
-      return table[i * cols + j];
-    };
-    for (size_t i = 1; i < rows; ++i) {
-      for (size_t j = 1; j < cols; ++j) {
-        if (dline[i - 1] != line[j - 1]) continue;
-        const unsigned int length = at(i - 1, j - 1) + 1;
-        at(i, j) = length;
-        if (length < kMinMatch) continue;
-        for (size_t changed : source.changed) {
-          if (changed < i - length || changed >= i) continue;
-          const size_t target = (j - length) + (changed - (i - length));
-          if (target >= line.size() || line[target] != dline[changed]) continue;
-          add_candidate(target, static_cast<unsigned char>(uline[changed]),
-                        length, order);
-        }
-      }
-    }
+    apply_fuzzy_line_candidates(line, source, candidates, order);
   }
   std::string out = line;
   for (size_t i = 0; i < candidates.size(); ++i)
@@ -350,6 +384,77 @@ std::string colored(const std::string& text, bool enabled, const char* code) {
   return std::string("\x1b[") + code + "m" + text + "\x1b[0m";
 }
 
+void push_skipped_fix(FixReport& report, const RefactorPlan& plan,
+                      FixSkipReason reason) {
+  report.skipped.push_back(SkippedFix{
+    .rule_id = plan.rule_id,
+    .line_start = plan.line_start,
+    .line_end = plan.line_end,
+    .reason = reason,
+  });
+}
+
+bool plan_overlaps_applied_span(
+  const RefactorPlan& plan, const CodeSuggestion& suggestion,
+  const std::pair<unsigned int, unsigned int>& span) {
+  if (plan.line_start <= span.second && span.first <= plan.line_end)
+    return true;
+  for (const auto& insertion : suggestion.insertions)
+    if (overlaps(insertion.before_line, span)) return true;
+  return false;
+}
+
+bool plan_conflicts(
+  const RefactorPlan& plan, const CodeSuggestion& suggestion,
+  const std::vector<std::pair<unsigned int, unsigned int>>& applied_spans,
+  const std::vector<unsigned int>& applied_insertions) {
+  for (const auto& span : applied_spans)
+    if (plan_overlaps_applied_span(plan, suggestion, span)) return true;
+  for (unsigned int line : applied_insertions)
+    if (overlaps(line, {plan.line_start, plan.line_end})) return true;
+  return false;
+}
+
+struct AcceptedCandidate {
+  std::vector<Edit> edits;
+  std::string text;
+};
+
+std::optional<AcceptedCandidate> build_candidate(
+  const std::string& source, const RefactorPlan& plan,
+  const CodeSuggestion& suggestion, const LineIndex& index,
+  const std::string& newline, const std::vector<Edit>& accepted,
+  const SourceValidator& validator) {
+  auto edits = plan_edits(plan, suggestion, source, index, newline);
+  if (!edits.has_value()) return std::nullopt;
+  std::vector<Edit> all = accepted;
+  all.insert(all.end(), edits->begin(), edits->end());
+  std::string text = render_edits(source, all);
+  if (text.empty() && !source.empty()) return std::nullopt;
+  if (validator && !validator(text)) return std::nullopt;
+  return AcceptedCandidate{.edits = std::move(*edits), .text = std::move(text)};
+}
+
+bool refactor_plan_precedes(const RefactorPlan* a, const RefactorPlan* b) {
+  if (a->line_start != b->line_start) return a->line_start < b->line_start;
+  return a->line_end < b->line_end;
+}
+
+bool applied_fix_precedes(const AppliedFix& a, const AppliedFix& b) {
+  if (a.line_start != b.line_start) return a.line_start < b.line_start;
+  return a.line_end < b.line_end;
+}
+
+bool skipped_fix_precedes(const SkippedFix& a, const SkippedFix& b) {
+  if (a.line_start != b.line_start) return a.line_start < b.line_start;
+  return a.line_end < b.line_end;
+}
+
+void sort_fix_report(FixReport& report) {
+  std::ranges::stable_sort(report.applied, applied_fix_precedes);
+  std::ranges::stable_sort(report.skipped, skipped_fix_precedes);
+}
+
 }  // namespace
 
 bool plan_is_fixable(const RefactorPlan& plan) {
@@ -366,12 +471,7 @@ FixReport apply_fixes(const std::string& source,
   std::vector<const RefactorPlan*> ordered;
   ordered.reserve(plans.size());
   for (const auto& plan : plans) ordered.push_back(&plan);
-  std::ranges::stable_sort(ordered,
-                           [](const RefactorPlan* a, const RefactorPlan* b) {
-                             if (a->line_start != b->line_start)
-                               return a->line_start < b->line_start;
-                             return a->line_end < b->line_end;
-                           });
+  std::ranges::stable_sort(ordered, refactor_plan_precedes);
   std::ranges::reverse(ordered);
 
   FixReport report;
@@ -382,80 +482,23 @@ FixReport apply_fixes(const std::string& source,
 
   for (const RefactorPlan* plan : ordered) {
     if (!plan_is_fixable(*plan) || !plan->suggestion.has_value()) {
-      report.skipped.push_back(SkippedFix{
-        .rule_id = plan->rule_id,
-        .line_start = plan->line_start,
-        .line_end = plan->line_end,
-        .reason = FixSkipReason::NotFixable,
-      });
+      push_skipped_fix(report, *plan, FixSkipReason::NotFixable);
       continue;
     }
     const CodeSuggestion& suggestion = *plan->suggestion;
-    bool conflict = false;
-    for (const auto& span : applied_spans) {
-      if (plan->line_start <= span.second && span.first <= plan->line_end) {
-        conflict = true;
-        break;
-      }
-      for (const auto& insertion : suggestion.insertions) {
-        if (overlaps(insertion.before_line, span)) {
-          conflict = true;
-          break;
-        }
-      }
-      if (conflict) break;
-    }
-    if (!conflict) {
-      for (unsigned int line : applied_insertions) {
-        if (overlaps(line, {plan->line_start, plan->line_end})) {
-          conflict = true;
-          break;
-        }
-      }
-    }
-    if (conflict) {
-      report.skipped.push_back(SkippedFix{
-        .rule_id = plan->rule_id,
-        .line_start = plan->line_start,
-        .line_end = plan->line_end,
-        .reason = FixSkipReason::Overlap,
-      });
+    if (plan_conflicts(*plan, suggestion, applied_spans, applied_insertions)) {
+      push_skipped_fix(report, *plan, FixSkipReason::Overlap);
       continue;
     }
-
-    auto edits = plan_edits(*plan, suggestion, source, index, newline);
-    if (!edits.has_value()) {
-      report.skipped.push_back(SkippedFix{
-        .rule_id = plan->rule_id,
-        .line_start = plan->line_start,
-        .line_end = plan->line_end,
-        .reason = FixSkipReason::ParseFailure,
-      });
+    auto candidate = build_candidate(source, *plan, suggestion, index, newline,
+                                     accepted, validator);
+    if (!candidate.has_value()) {
+      push_skipped_fix(report, *plan, FixSkipReason::ParseFailure);
       continue;
     }
-    std::vector<Edit> all = accepted;
-    all.insert(all.end(), edits->begin(), edits->end());
-    std::string text = render_edits(source, all);
-    if (text.empty() && !source.empty()) {
-      report.skipped.push_back(SkippedFix{
-        .rule_id = plan->rule_id,
-        .line_start = plan->line_start,
-        .line_end = plan->line_end,
-        .reason = FixSkipReason::ParseFailure,
-      });
-      continue;
-    }
-    if (validator && !validator(text)) {
-      report.skipped.push_back(SkippedFix{
-        .rule_id = plan->rule_id,
-        .line_start = plan->line_start,
-        .line_end = plan->line_end,
-        .reason = FixSkipReason::ParseFailure,
-      });
-      continue;
-    }
-    report.patched = std::move(text);
-    accepted.insert(accepted.end(), edits->begin(), edits->end());
+    report.patched = std::move(candidate->text);
+    accepted.insert(accepted.end(), candidate->edits.begin(),
+                    candidate->edits.end());
     applied_spans.emplace_back(plan->line_start, plan->line_end);
     for (const auto& insertion : suggestion.insertions)
       applied_insertions.push_back(insertion.before_line);
@@ -471,18 +514,7 @@ FixReport apply_fixes(const std::string& source,
     });
   }
 
-  std::ranges::stable_sort(report.applied,
-                           [](const AppliedFix& a, const AppliedFix& b) {
-                             if (a.line_start != b.line_start)
-                               return a.line_start < b.line_start;
-                             return a.line_end < b.line_end;
-                           });
-  std::ranges::stable_sort(report.skipped,
-                           [](const SkippedFix& a, const SkippedFix& b) {
-                             if (a.line_start != b.line_start)
-                               return a.line_start < b.line_start;
-                             return a.line_end < b.line_end;
-                           });
+  sort_fix_report(report);
   return report;
 }
 
@@ -529,6 +561,90 @@ LineMap::LineMap(unsigned int line_count) {
   }
 }
 
+namespace {
+
+template <typename Segment>
+Segment shifted_segment(Segment segment, long long delta) {
+  segment.current_start = static_cast<unsigned int>(
+    static_cast<long long>(segment.current_start) + delta);
+  return segment;
+}
+
+template <typename Segment>
+bool append_zero_length_segment(const Segment& segment, unsigned int line_start,
+                                long long delta,
+                                std::vector<Segment>& rebuilt) {
+  if (segment.current_len != 0) return false;
+  if (segment.current_start < line_start)
+    rebuilt.push_back(segment);
+  else
+    rebuilt.push_back(shifted_segment(segment, delta));
+  return true;
+}
+
+template <typename Segment>
+bool append_unaffected_segment(const Segment& segment, unsigned int line_start,
+                               unsigned int line_end, unsigned int end,
+                               long long delta, std::vector<Segment>& rebuilt) {
+  if (end < line_start) {
+    rebuilt.push_back(segment);
+    return true;
+  }
+  if (segment.current_start > line_end) {
+    rebuilt.push_back(shifted_segment(segment, delta));
+    return true;
+  }
+  return false;
+}
+
+template <typename Segment>
+void update_covered_span(
+  const Segment& segment, unsigned int line_start, unsigned int line_end,
+  unsigned int end,
+  std::optional<std::pair<unsigned int, unsigned int>>& covered) {
+  const unsigned int from = std::max(line_start, segment.current_start);
+  const unsigned int to = std::min(line_end, end);
+  const unsigned int mapped_start =
+    segment.original_start + (from - segment.current_start);
+  const unsigned int mapped_end =
+    segment.original_start + (to - segment.current_start);
+  if (covered.has_value()) {
+    covered->first = std::min(covered->first, mapped_start);
+    covered->second = std::max(covered->second, mapped_end);
+  } else {
+    covered = std::make_pair(mapped_start, mapped_end);
+  }
+}
+
+template <typename Segment>
+void append_split_segments(const Segment& segment, unsigned int line_start,
+                           unsigned int line_end, unsigned int end,
+                           long long delta, std::vector<Segment>& rebuilt) {
+  if (segment.current_start < line_start) {
+    Segment left = segment;
+    left.current_len = line_start - segment.current_start;
+    rebuilt.push_back(left);
+  }
+  if (end > line_end) {
+    const unsigned int offset = line_end + 1 - segment.current_start;
+    Segment right = segment;
+    right.current_start = line_end + 1;
+    right.current_len = end - line_end;
+    right.original_start =
+      segment.coarse ? segment.original_start : segment.original_start + offset;
+    rebuilt.push_back(shifted_segment(right, delta));
+  }
+}
+
+template <typename Segment>
+void insert_rebuilt_segment(std::vector<Segment>& rebuilt, size_t insert_at,
+                            const Segment& segment) {
+  if (insert_at > rebuilt.size()) insert_at = rebuilt.size();
+  rebuilt.insert(rebuilt.begin() + static_cast<long>(insert_at), segment);
+}
+
+}  // namespace
+
 void LineMap::register_fix(unsigned int line_start, unsigned int line_end,
                            unsigned int new_line_count) {
   const long long delta = static_cast<long long>(new_line_count) -
@@ -536,70 +652,29 @@ void LineMap::register_fix(unsigned int line_start, unsigned int line_end,
   std::vector<Segment> rebuilt;
   rebuilt.reserve(segments_.size() + 1);
   std::optional<std::pair<unsigned int, unsigned int>> covered;
-  size_t insert_at = rebuilt.size();
-
-  auto shift = [&](Segment segment) {
-    segment.current_start = static_cast<unsigned int>(
-      static_cast<long long>(segment.current_start) + delta);
-    return segment;
-  };
+  size_t insert_at = 0;
 
   for (const Segment& segment : segments_) {
-    if (segment.current_len == 0) {
-      if (segment.current_start < line_start)
-        rebuilt.push_back(segment);
-      else
-        rebuilt.push_back(shift(segment));
+    if (append_zero_length_segment(segment, line_start, delta, rebuilt))
       continue;
-    }
     const unsigned int end = segment.current_start + segment.current_len - 1;
-    if (end < line_start) {
-      rebuilt.push_back(segment);
+    if (append_unaffected_segment(segment, line_start, line_end, end, delta,
+                                  rebuilt))
       continue;
-    }
-    if (segment.current_start > line_end) {
-      rebuilt.push_back(shift(segment));
-      continue;
-    }
     if (!covered.has_value()) {
       insert_at =
         rebuilt.size() + (segment.current_start < line_start ? 1u : 0u);
     }
-    const unsigned int from = std::max(line_start, segment.current_start);
-    const unsigned int to = std::min(line_end, end);
-    const unsigned int mapped_start =
-      segment.original_start + (from - segment.current_start);
-    const unsigned int mapped_end =
-      segment.original_start + (to - segment.current_start);
-    if (covered.has_value()) {
-      covered->first = std::min(covered->first, mapped_start);
-      covered->second = std::max(covered->second, mapped_end);
-    } else {
-      covered = std::make_pair(mapped_start, mapped_end);
-    }
-    if (segment.current_start < line_start) {
-      Segment left = segment;
-      left.current_len = line_start - segment.current_start;
-      rebuilt.push_back(left);
-    }
-    if (end > line_end) {
-      const unsigned int offset = line_end + 1 - segment.current_start;
-      Segment right = segment;
-      right.current_start = line_end + 1;
-      right.current_len = end - line_end;
-      right.original_start = segment.coarse ? segment.original_start
-                                            : segment.original_start + offset;
-      rebuilt.push_back(shift(right));
-    }
+    update_covered_span(segment, line_start, line_end, end, covered);
+    append_split_segments(segment, line_start, line_end, end, delta, rebuilt);
   }
   if (covered.has_value()) {
-    if (insert_at > rebuilt.size()) insert_at = rebuilt.size();
-    rebuilt.insert(rebuilt.begin() + static_cast<long>(insert_at),
-                   Segment{.current_start = line_start,
-                           .current_len = new_line_count,
-                           .original_start = covered->first,
-                           .original_end = covered->second,
-                           .coarse = true});
+    const Segment merged{.current_start = line_start,
+                         .current_len = new_line_count,
+                         .original_start = covered->first,
+                         .original_end = covered->second,
+                         .coarse = true};
+    insert_rebuilt_segment(rebuilt, insert_at, merged);
   }
   segments_ = std::move(rebuilt);
 }
@@ -662,6 +737,122 @@ std::string_view line_ending_of(const std::string& source) {
   return "\n";
 }
 
+namespace {
+
+void append_diff_file_headers(std::string& out, const std::string& path,
+                              bool colored) {
+  const std::string display =
+    report::escape_controls(path.starts_with('/') ? path.substr(1) : path);
+  out += colored ? "\x1b[31m--- a/" + display + "\x1b[0m\n"
+                 : "--- a/" + display + "\n";
+  out += colored ? "\x1b[32m+++ b/" + display + "\x1b[0m\n"
+                 : "+++ b/" + display + "\n";
+}
+
+unsigned int pre_context_start(unsigned int emitted_to,
+                               unsigned int old_start) {
+  unsigned int pre_start = emitted_to + 1;
+  if (old_start > 1) pre_start = std::max(pre_start, old_start - 1);
+  return std::min(pre_start, old_start);
+}
+
+unsigned int post_context_count(const std::vector<LineEditInfo>& edits,
+                                size_t index, unsigned int old_after,
+                                unsigned int old_lines) {
+  unsigned int post_last = std::min(old_after, old_lines);
+  if (index + 1 < edits.size()) {
+    const unsigned int next_start = edits[index + 1].line_start;
+    if (next_start > 0) post_last = std::min(post_last, next_start - 1);
+  }
+  return post_last >= old_after ? (post_last + 1 - old_after) : 0;
+}
+
+std::string format_hunk_header(unsigned int old_hunk_start,
+                               unsigned int old_count, long long new_hunk_start,
+                               unsigned int new_count, const std::string& label,
+                               bool colored) {
+  std::string header = "@@ -" + std::to_string(old_hunk_start) + "," +
+                       std::to_string(old_count) + " +" +
+                       std::to_string(new_hunk_start) + "," +
+                       std::to_string(new_count) + " @@";
+  if (!label.empty()) header += " " + report::escape_controls(label);
+  if (colored) return "\x1b[36m" + header + "\x1b[0m\n";
+  return header + "\n";
+}
+
+std::string format_diff_row(std::optional<unsigned int> old_no,
+                            std::optional<unsigned int> new_no, char marker,
+                            const std::string& code, unsigned int width,
+                            bool colored) {
+  std::string old_text =
+    old_no.has_value() ? std::to_string(*old_no) : std::string();
+  std::string new_text =
+    new_no.has_value() ? std::to_string(*new_no) : std::string();
+  if (old_text.size() < width) old_text.insert(0, width - old_text.size(), ' ');
+  if (new_text.size() < width) new_text.insert(0, width - new_text.size(), ' ');
+  std::string code_text = report::escape_controls(code);
+  if (colored) {
+    if (marker == '-') {
+      code_text.insert(0, "\x1b[31m");
+      code_text += "\x1b[0m";
+    }
+    if (marker == '+') {
+      code_text.insert(0, "\x1b[32m");
+      code_text += "\x1b[0m";
+    }
+  }
+  std::string row;
+  row += old_text;
+  row.push_back(' ');
+  row += new_text;
+  row.push_back(' ');
+  row.push_back(marker);
+  row += code_text;
+  row.push_back('\n');
+  return row;
+}
+
+void append_context_rows(std::string& out,
+                         const std::vector<std::string>& old_lines_vec,
+                         unsigned int from_line, unsigned int to_line,
+                         long long delta, unsigned int width, bool colored) {
+  for (unsigned int line = from_line; line < to_line; ++line) {
+    const long long new_no = static_cast<long long>(line) + delta;
+    out += format_diff_row(
+      line, static_cast<unsigned int>(new_no), ' ',
+      line <= old_lines_vec.size() ? old_lines_vec[line - 1] : "", width,
+      colored);
+  }
+}
+
+void append_removed_rows(std::string& out,
+                         const std::vector<std::string>& old_lines_vec,
+                         unsigned int old_start, unsigned int old_after,
+                         unsigned int width, bool colored) {
+  for (unsigned int line = old_start; line < old_after; ++line)
+    out += format_diff_row(
+      line, std::nullopt, '-',
+      line <= old_lines_vec.size() ? old_lines_vec[line - 1] : "", width,
+      colored);
+}
+
+void append_added_rows(std::string& out,
+                       const std::vector<std::string>& new_lines_vec,
+                       long long new_start, unsigned int added_count,
+                       unsigned int width, bool colored) {
+  for (unsigned int offset = 0; offset < added_count; ++offset) {
+    const long long line = new_start + offset;
+    out += format_diff_row(
+      std::nullopt, static_cast<unsigned int>(line), '+',
+      line >= 1 && static_cast<size_t>(line) <= new_lines_vec.size()
+        ? new_lines_vec[static_cast<size_t>(line - 1)]
+        : "",
+      width, colored);
+  }
+}
+
+}  // namespace
+
 std::string format_fix_diff(const std::string& path, const std::string& source,
                             const FixReport& report, bool colored) {
   if (report.applied.empty()) return {};
@@ -674,12 +865,7 @@ std::string format_fix_diff(const std::string& path, const std::string& source,
     std::to_string(std::max(old_lines, new_lines)).size();
 
   std::string out;
-  const std::string display =
-    report::escape_controls(path.starts_with('/') ? path.substr(1) : path);
-  out += colored ? "\x1b[31m--- a/" + display + "\x1b[0m\n"
-                 : "--- a/" + display + "\n";
-  out += colored ? "\x1b[32m+++ b/" + display + "\x1b[0m\n"
-                 : "+++ b/" + display + "\n";
+  append_diff_file_headers(out, path, colored);
 
   long long delta = 0;
   unsigned int emitted_to = 0;
@@ -690,88 +876,33 @@ std::string format_fix_diff(const std::string& path, const std::string& source,
     const unsigned int old_after = old_start + removed_count;
     const unsigned int added_count = edit.added;
 
-    unsigned int pre_start = emitted_to + 1;
-    if (old_start > 1) pre_start = std::max(pre_start, old_start - 1);
-    pre_start = std::min(pre_start, old_start);
+    const unsigned int pre_start = pre_context_start(emitted_to, old_start);
     const unsigned int pre_count = old_start - pre_start;
-    unsigned int post_last = std::min(old_after, old_lines);
-    if (index + 1 < edits.size()) {
-      const unsigned int next_start = edits[index + 1].line_start;
-      if (next_start > 0) post_last = std::min(post_last, next_start - 1);
-    }
     const unsigned int post_count =
-      post_last >= old_after ? (post_last + 1 - old_after) : 0;
+      post_context_count(edits, index, old_after, old_lines);
 
     const unsigned int old_hunk_start = old_start - pre_count;
     const long long new_hunk_start =
       static_cast<long long>(old_hunk_start) + delta;
     const unsigned int old_count = pre_count + removed_count + post_count;
     const unsigned int new_count = pre_count + added_count + post_count;
-    std::string label = edit.fix != nullptr
-                          ? edit.fix->rule_id + " " + edit.fix->title
-                          : std::string();
-    std::string header = "@@ -" + std::to_string(old_hunk_start) + "," +
-                         std::to_string(old_count) + " +" +
-                         std::to_string(new_hunk_start) + "," +
-                         std::to_string(new_count) + " @@";
-    if (!label.empty()) header += " " + report::escape_controls(label);
-    out += colored ? "\x1b[36m" + header + "\x1b[0m\n" : header + "\n";
+    const std::string label = edit.fix != nullptr
+                                ? edit.fix->rule_id + " " + edit.fix->title
+                                : std::string();
+    out += format_hunk_header(old_hunk_start, old_count, new_hunk_start,
+                              new_count, label, colored);
 
-    auto emit_row = [&](std::optional<unsigned int> old_no,
-                        std::optional<unsigned int> new_no, char marker,
-                        const std::string& code) {
-      std::string old_text =
-        old_no.has_value() ? std::to_string(*old_no) : std::string();
-      std::string new_text =
-        new_no.has_value() ? std::to_string(*new_no) : std::string();
-      if (old_text.size() < width)
-        old_text.insert(0, width - old_text.size(), ' ');
-      if (new_text.size() < width)
-        new_text.insert(0, width - new_text.size(), ' ');
-      std::string code_text = report::escape_controls(code);
-      if (colored) {
-        if (marker == '-') {
-          code_text.insert(0, "\x1b[31m");
-          code_text += "\x1b[0m";
-        }
-        if (marker == '+') {
-          code_text.insert(0, "\x1b[32m");
-          code_text += "\x1b[0m";
-        }
-      }
-      out += old_text;
-      out.push_back(' ');
-      out += new_text;
-      out.push_back(' ');
-      out.push_back(marker);
-      out += code_text;
-      out.push_back('\n');
-    };
-
-    for (unsigned int line = pre_start; line < old_start; ++line) {
-      const long long new_no = static_cast<long long>(line) + delta;
-      emit_row(line, static_cast<unsigned int>(new_no), ' ',
-               line <= old_lines_vec.size() ? old_lines_vec[line - 1] : "");
-    }
-    for (unsigned int line = old_start; line < old_after; ++line) {
-      emit_row(line, std::nullopt, '-',
-               line <= old_lines_vec.size() ? old_lines_vec[line - 1] : "");
-    }
+    append_context_rows(out, old_lines_vec, pre_start, old_start, delta, width,
+                        colored);
+    append_removed_rows(out, old_lines_vec, old_start, old_after, width,
+                        colored);
     const long long new_start = static_cast<long long>(old_start) + delta;
-    for (unsigned int offset = 0; offset < added_count; ++offset) {
-      const long long line = new_start + offset;
-      emit_row(std::nullopt, static_cast<unsigned int>(line), '+',
-               line >= 1 && static_cast<size_t>(line) <= new_lines_vec.size()
-                 ? new_lines_vec[static_cast<size_t>(line - 1)]
-                 : "");
-    }
+    append_added_rows(out, new_lines_vec, new_start, added_count, width,
+                      colored);
     const long long delta_after = delta + static_cast<long long>(added_count) -
                                   static_cast<long long>(removed_count);
-    for (unsigned int line = old_after; line < old_after + post_count; ++line) {
-      const long long new_no = static_cast<long long>(line) + delta_after;
-      emit_row(line, static_cast<unsigned int>(new_no), ' ',
-               line <= old_lines_vec.size() ? old_lines_vec[line - 1] : "");
-    }
+    append_context_rows(out, old_lines_vec, old_after, old_after + post_count,
+                        delta_after, width, colored);
     delta = delta_after;
     emitted_to = old_after - 1 + post_count;
   }
@@ -893,6 +1024,62 @@ bool read_target(const std::string& path_text, const std::string& root_text,
   return true;
 }
 
+void remove_temp_file(const fs::path& temp) {
+  std::error_code remove_ec;
+  fs::remove(temp, remove_ec);
+}
+
+bool write_temp_file(const fs::path& temp, const std::string& patched,
+                     std::string& error) {
+  std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+  if (!out.is_open()) {
+    error = "cannot be written";
+    return false;
+  }
+  out.write(patched.data(), static_cast<std::streamsize>(patched.size()));
+  out.close();
+  if (!out.good()) {
+    remove_temp_file(temp);
+    error = "cannot be written";
+    return false;
+  }
+  return true;
+}
+
+bool set_temp_permissions(const fs::path& temp, bool had_permissions,
+                          fs::perms kept, std::string& error) {
+  if (!had_permissions) return true;
+  std::error_code perm_ec;
+  fs::permissions(temp, kept, fs::perm_options::replace, perm_ec);
+  if (perm_ec) {
+    remove_temp_file(temp);
+    error = "cannot preserve file permissions";
+    return false;
+  }
+  return true;
+}
+
+std::optional<fs::path> create_temp_file(const fs::path& parent,
+                                         const std::string& name,
+                                         unsigned long long stamp,
+                                         const std::string& patched,
+                                         bool had_permissions, fs::perms kept,
+                                         std::string& error) {
+  for (int attempt = 0; attempt < 16; ++attempt) {
+    const std::string temp_name =
+      "." + name + "." + std::to_string(stamp + attempt) + ".tmp";
+    fs::path temp = parent / temp_name;
+    std::error_code exists_ec;
+    if (fs::exists(fs::symlink_status(temp, exists_ec))) continue;
+    if (!write_temp_file(temp, patched, error)) return std::nullopt;
+    if (!set_temp_permissions(temp, had_permissions, kept, error))
+      return std::nullopt;
+    return temp;
+  }
+  error = "cannot create a temporary file";
+  return std::nullopt;
+}
+
 }  // namespace
 
 bool read_fix_target_file(const std::string& path, const std::string& root,
@@ -927,45 +1114,15 @@ bool write_fix_target_file(const std::string& path_text,
 
   auto stamp = static_cast<unsigned long long>(
     std::chrono::steady_clock::now().time_since_epoch().count());
-  for (int attempt = 0; attempt < 16; ++attempt) {
-    const std::string temp_name =
-      "." + name + "." + std::to_string(stamp + attempt) + ".tmp";
-    const fs::path temp = parent / temp_name;
-    std::error_code exists_ec;
-    if (fs::exists(fs::symlink_status(temp, exists_ec))) continue;
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-      error = "cannot be written";
-      return false;
-    }
-    out.write(patched.data(), static_cast<std::streamsize>(patched.size()));
-    out.close();
-    if (!out.good()) {
-      std::error_code remove_ec;
-      fs::remove(temp, remove_ec);
-      error = "cannot be written";
-      return false;
-    }
-    if (had_permissions) {
-      std::error_code perm_ec;
-      fs::permissions(temp, kept, fs::perm_options::replace, perm_ec);
-      if (perm_ec) {
-        std::error_code remove_ec;
-        fs::remove(temp, remove_ec);
-        error = "cannot preserve file permissions";
-        return false;
-      }
-    }
-    std::error_code rename_ec;
-    fs::rename(temp, path, rename_ec);
-    if (rename_ec) {
-      std::error_code remove_ec;
-      fs::remove(temp, remove_ec);
-      error = "cannot replace file";
-      return false;
-    }
-    return true;
+  const auto temp = create_temp_file(parent, name, stamp, patched,
+                                     had_permissions, kept, error);
+  if (!temp.has_value()) return false;
+  std::error_code rename_ec;
+  fs::rename(*temp, path, rename_ec);
+  if (rename_ec) {
+    remove_temp_file(*temp);
+    error = "cannot replace file";
+    return false;
   }
-  error = "cannot create a temporary file";
-  return false;
+  return true;
 }
