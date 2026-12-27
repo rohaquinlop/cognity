@@ -59,6 +59,22 @@ bool has_static(TSNode method) {
   return false;
 }
 
+bool is_identifier_pattern(string_view t) {
+  return t == "identifier" || t == "shorthand_property_identifier_pattern";
+}
+
+bool is_member_pattern(string_view t) {
+  return t == "member_expression" || t == "subscript_expression";
+}
+
+bool is_assignment_pattern(string_view t) {
+  return t == "assignment_pattern" || t == "object_assignment_pattern";
+}
+
+bool is_parameter_pattern(string_view t) {
+  return t == "required_parameter" || t == "optional_parameter";
+}
+
 class Resolver {
  public:
   explicit Resolver(const string& src) : src_(src) {}
@@ -95,6 +111,43 @@ class Resolver {
     return src_.substr(a, ts_node_end_byte(n) - a);
   }
 
+  void bind_identifier(TSNode p, int scope, bool assign) {
+    if (assign)
+      assigned_.emplace_back(scope, text(p));
+    else
+      scopes_[scope].names[text(p)].other = true;
+  }
+
+  void bind_pattern_node(TSNode p, int scope, int owner, int cls, bool assign,
+                         std::vector<std::pair<TSNode, bool>>& stack) {
+    string_view t = type_of(p);
+    if (is_identifier_pattern(t)) {
+      bind_identifier(p, scope, assign);
+      return;
+    }
+    if (is_member_pattern(t)) {
+      walk(p, scope, owner, cls);
+      return;
+    }
+    if (is_assignment_pattern(t)) {
+      stack.emplace_back(field(p, "right"), true);
+      stack.emplace_back(field(p, "left"), false);
+      return;
+    }
+    if (is_parameter_pattern(t)) {
+      stack.emplace_back(field(p, "value"), true);
+      stack.emplace_back(field(p, "pattern"), false);
+      return;
+    }
+    if (t == "pair_pattern") {
+      stack.emplace_back(field(p, "value"), false);
+      return;
+    }
+    if (t == "type_annotation") return;
+    for (uint32_t i = ts_node_named_child_count(p); i > 0; --i)
+      stack.emplace_back(ts_node_named_child(p, i - 1), false);
+  }
+
   void bind_pattern(TSNode root, int scope, int owner, int cls,
                     bool assign = false) {
     std::vector<std::pair<TSNode, bool>> stack{{root, false}};
@@ -106,27 +159,7 @@ class Resolver {
         walk(p, scope, owner, cls);
         continue;
       }
-      string_view t = type_of(p);
-      if (t == "identifier" || t == "shorthand_property_identifier_pattern") {
-        if (assign)
-          assigned_.emplace_back(scope, text(p));
-        else
-          scopes_[scope].names[text(p)].other = true;
-      } else if (t == "member_expression" || t == "subscript_expression") {
-        walk(p, scope, owner, cls);
-      } else if (t == "assignment_pattern" ||
-                 t == "object_assignment_pattern") {
-        stack.emplace_back(field(p, "right"), true);
-        stack.emplace_back(field(p, "left"), false);
-      } else if (t == "required_parameter" || t == "optional_parameter") {
-        stack.emplace_back(field(p, "value"), true);
-        stack.emplace_back(field(p, "pattern"), false);
-      } else if (t == "pair_pattern") {
-        stack.emplace_back(field(p, "value"), false);
-      } else if (t != "type_annotation") {
-        for (uint32_t i = ts_node_named_child_count(p); i > 0; --i)
-          stack.emplace_back(ts_node_named_child(p, i - 1), false);
-      }
+      bind_pattern_node(p, scope, owner, cls, assign, stack);
     }
   }
 
@@ -177,72 +210,95 @@ class Resolver {
     }
   }
 
+  bool walk_class_special(TSNode n, string_view t, int scope, int owner) {
+    if (t != "class_declaration" && t != "abstract_class_declaration" &&
+        t != "class")
+      return false;
+    TSNode name = field(n, "name");
+    if (t != "class" && !ts_node_is_null(name))
+      scopes_[scope].names[text(name)].other = true;
+    const int id = static_cast<int>(classes_.size());
+    classes_.emplace_back();
+    walk(field(n, "body"), scope, owner, id);
+    return true;
+  }
+
+  bool walk_declarator_special(TSNode n, string_view t, int scope, int owner,
+                               int cls) {
+    if (t != "variable_declarator") return false;
+    bind_pattern(field(n, "name"), scope, owner, cls);
+    walk(field(n, "value"), scope, owner, cls);
+    return true;
+  }
+
+  bool walk_for_in_special(TSNode n, string_view t, int scope, int owner,
+                           int cls) {
+    if (t != "for_in_statement") return false;
+    walk(field(n, "right"), scope, owner, cls);
+    walk(field(n, "value"), scope, owner, cls);
+    bind_pattern(field(n, "left"), scope, owner, cls,
+                 ts_node_is_null(field(n, "kind")));
+    walk(field(n, "body"), scope, owner, cls);
+    return true;
+  }
+
+  bool walk_catch_special(TSNode n, string_view t, int scope, int owner,
+                          int cls) {
+    if (t != "catch_clause") return false;
+    bind_pattern(field(n, "parameter"), scope, owner, cls);
+    walk(field(n, "body"), scope, owner, cls);
+    return true;
+  }
+
+  bool walk_assignment_special(TSNode n, string_view t, int scope, int owner,
+                               int cls) {
+    if (t != "assignment_expression" && t != "augmented_assignment_expression")
+      return false;
+    bind_pattern(field(n, "left"), scope, owner, cls, true);
+    walk(field(n, "right"), scope, owner, cls);
+    return true;
+  }
+
+  bool walk_import_special(TSNode n, string_view t, int scope, int owner,
+                           int cls) {
+    if (t != "import_specifier" && t != "namespace_import" &&
+        t != "import_clause")
+      return false;
+    bind_pattern(field(n, "alias"), scope, owner, cls);
+    if (ts_node_is_null(field(n, "alias")))
+      bind_pattern(t == "import_specifier" ? field(n, "name") : n, scope, owner,
+                   cls);
+    return true;
+  }
+
   bool walk_special(TSNode n, int scope, int owner, int cls) {
     string_view t = type_of(n);
     if (is_function(t)) {
       walk_function(n, scope, owner, cls);
       return true;
     }
-    if (t == "class_declaration" || t == "abstract_class_declaration" ||
-        t == "class") {
-      TSNode name = field(n, "name");
-      if (t != "class" && !ts_node_is_null(name))
-        scopes_[scope].names[text(name)].other = true;
-      const int id = static_cast<int>(classes_.size());
-      classes_.emplace_back();
-      walk(field(n, "body"), scope, owner, id);
-      return true;
-    }
-    if (t == "variable_declarator") {
-      bind_pattern(field(n, "name"), scope, owner, cls);
-      walk(field(n, "value"), scope, owner, cls);
-      return true;
-    }
-    if (t == "for_in_statement") {
-      walk(field(n, "right"), scope, owner, cls);
-      walk(field(n, "value"), scope, owner, cls);
-      bind_pattern(field(n, "left"), scope, owner, cls,
-                   ts_node_is_null(field(n, "kind")));
-      walk(field(n, "body"), scope, owner, cls);
-      return true;
-    }
-    if (t == "catch_clause") {
-      bind_pattern(field(n, "parameter"), scope, owner, cls);
-      walk(field(n, "body"), scope, owner, cls);
-      return true;
-    }
-    if (t == "assignment_expression" ||
-        t == "augmented_assignment_expression") {
-      bind_pattern(field(n, "left"), scope, owner, cls, true);
-      walk(field(n, "right"), scope, owner, cls);
-      return true;
-    }
-    if (t == "import_specifier" || t == "namespace_import" ||
-        t == "import_clause") {
-      bind_pattern(field(n, "alias"), scope, owner, cls);
-      if (ts_node_is_null(field(n, "alias")))
-        bind_pattern(t == "import_specifier" ? field(n, "name") : n, scope,
-                     owner, cls);
-      return true;
-    }
-    return false;
+    if (walk_class_special(n, t, scope, owner)) return true;
+    if (walk_declarator_special(n, t, scope, owner, cls)) return true;
+    if (walk_for_in_special(n, t, scope, owner, cls)) return true;
+    if (walk_catch_special(n, t, scope, owner, cls)) return true;
+    if (walk_assignment_special(n, t, scope, owner, cls)) return true;
+    return walk_import_special(n, t, scope, owner, cls);
   }
 
-  [[nodiscard]] std::vector<int> callees(const Call& c) const {
-    TSNode fn = field(c.node, "function");
-    if (type_of(fn) == "identifier") {
-      const string name = text(fn);
-      for (int s = c.scope; s != kNone; s = scopes_[s].parent) {
-        auto it = scopes_[s].names.find(name);
-        if (it == scopes_[s].names.end()) continue;
-        if (it->second.other) return {};
-        return it->second.defs;
-      }
-      return {};
+  [[nodiscard]] std::vector<int> callees_identifier(const Call& c,
+                                                    TSNode fn) const {
+    const string name = text(fn);
+    for (int s = c.scope; s != kNone; s = scopes_[s].parent) {
+      auto it = scopes_[s].names.find(name);
+      if (it == scopes_[s].names.end()) continue;
+      if (it->second.other) return {};
+      return it->second.defs;
     }
-    if (type_of(fn) != "member_expression" ||
-        type_of(field(fn, "object")) != "this")
-      return {};
+    return {};
+  }
+
+  [[nodiscard]] std::vector<int> callees_this_member(const Call& c,
+                                                     TSNode fn) const {
     int s = c.scope;
     while (s != kNone && scopes_[s].arrow) s = scopes_[s].parent;
     if (s == kNone || scopes_[s].method == kNone) return {};
@@ -254,6 +310,15 @@ class Resolver {
     for (int id : it->second)
       if (defs_[id].is_static == method.is_static) out.push_back(id);
     return out;
+  }
+
+  [[nodiscard]] std::vector<int> callees(const Call& c) const {
+    TSNode fn = field(c.node, "function");
+    if (type_of(fn) == "identifier") return callees_identifier(c, fn);
+    if (type_of(fn) != "member_expression" ||
+        type_of(field(fn, "object")) != "this")
+      return {};
+    return callees_this_member(c, fn);
   }
 };
 
