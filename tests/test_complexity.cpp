@@ -3741,6 +3741,27 @@ static bool run_fix_file_tests() {
   }
 #endif
 
+  {
+    FixReport report;
+    AppliedFix fix;
+    fix.rule_id = "C007";
+    fix.title = "Merge nested if statements";
+    fix.line_start = 2;
+    fix.line_end = 3;
+    fix.replacement = "    if a and b:";
+    fix.reduction = 5;
+    fix.reduction_is_measured = false;
+    report.applied.push_back(fix);
+    LineMap map(3);
+    check(format_fix_summary("a.py", report, false, map) ==
+            "Fixed C007 at a.py:2-3 (-~5 complexity)",
+          "unmeasured summary qualifier should match plan text");
+    report.applied[0].reduction_is_measured = true;
+    check(format_fix_summary("a.py", report, false, map) ==
+            "Fixed C007 at a.py:2-3 (-5 complexity)",
+          "measured summary should omit the estimate qualifier");
+  }
+
   return ok;
 }
 

@@ -47,6 +47,15 @@ using SourceValidator = std::function<bool(const std::string&)>;
                                     const std::vector<RefactorPlan>& plans,
                                     const SourceValidator& validator);
 
+// Applies fixes to raw source bytes while plans were built from the parse-ready
+// normalized text. The decoded and normalized sources must describe the same
+// raw source. Replacement and insertion text keep the raw encoding and restore
+// syntax that Python grammar normalization rewrote.
+[[nodiscard]] FixReport apply_fixes_to_raw_source(
+  const std::string& raw_source, const std::string& decoded_source,
+  const std::string& normalized_source, Language lang,
+  const std::vector<RefactorPlan>& plans, const SourceValidator& validator);
+
 // Maps lines of text produced by later fix passes back to the lines of the
 // file before the fix run.
 class LineMap {

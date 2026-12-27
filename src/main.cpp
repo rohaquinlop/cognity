@@ -74,6 +74,7 @@ struct FileState {
   std::string original_path;
   Language lang{Language::Unknown};
   std::string raw;
+  std::string unnormalized;
   std::string decoded;
   FileAnalysis analysis;
 };
@@ -298,6 +299,8 @@ struct FixTarget {
   std::string path;
   Language lang{Language::Unknown};
   std::string text;
+  std::string unnormalized;
+  std::string normalized;
   std::vector<RefactorPlan> plans;
   bool changed{false};
   bool wrote{false};
@@ -477,14 +480,15 @@ int main(int argc, char** argv) {
       had_failure = true;
       continue;
     }
-    std::string decoded;
+    SourceDecoding decoding;
     try {
-      decoded = decode_source(source_code, lang);
+      decoding = decode_source_pair(source_code, lang);
     } catch (const std::runtime_error& e) {
       cli_helpers::print_error("Failed to process " + path + ": " + e.what());
       had_failure = true;
       continue;
     }
+    const std::string& decoded = decoding.normalized;
     FileAnalysis analysis;
     try {
       analysis = analyze_file_complexity(
@@ -513,7 +517,8 @@ int main(int argc, char** argv) {
                                     .original_path = original_path,
                                     .lang = lang,
                                     .raw = source_code,
-                                    .decoded = std::move(decoded),
+                                    .unnormalized = std::move(decoding.decoded),
+                                    .decoded = std::move(decoding.normalized),
                                     .analysis = std::move(analysis)});
   }
 
@@ -555,6 +560,8 @@ int main(int argc, char** argv) {
       target.path = state.original_path;
       target.lang = state.lang;
       target.text = std::move(raw_text);
+      target.unnormalized = state.unnormalized;
+      target.normalized = state.decoded;
       target.plans = std::move(plans);
       target.line_map = LineMap(line_count_of(target.text));
       targets.push_back(std::move(target));
@@ -575,7 +582,9 @@ int main(int argc, char** argv) {
             return false;
           }
         };
-        FixReport report = apply_fixes(target.text, target.plans, validator);
+        FixReport report = apply_fixes_to_raw_source(
+          target.text, target.unnormalized, target.normalized, target.lang,
+          target.plans, validator);
         std::vector<SkippedFix> filtered_skips;
         for (const auto& skipped : report.skipped) {
           const auto span =
@@ -629,14 +638,17 @@ int main(int argc, char** argv) {
         try {
           ts_parser_set_language(
             parser, language_info(target.lang)->grammar(target.display));
-          const std::string decoded_text =
-            decode_source(target.text, target.lang);
+          SourceDecoding decoding =
+            decode_source_pair(target.text, target.lang);
+          const std::string& decoded_text = decoding.normalized;
           FileAnalysis fresh = analyze_file_complexity(
             analysis_source_for(decoded_text, target.lang), parser, target.lang,
             cli_args.check_script, cli_args.no_ignore, false, max_allowed);
           attach_plans_to_functions(target.lang, target.display, decoded_text,
                                     fresh.functions, rule_set);
           target.plans = plans_above_threshold(fresh.functions, max_allowed);
+          target.unnormalized = std::move(decoding.decoded);
+          target.normalized = decoding.normalized;
         } catch (const std::runtime_error&) {
           target.plans.clear();
         }
@@ -655,7 +667,9 @@ int main(int argc, char** argv) {
         auto& state = file_states[target.state_index];
         state.raw = target.text;
         try {
-          state.decoded = decode_source(state.raw, state.lang);
+          SourceDecoding decoding = decode_source_pair(state.raw, state.lang);
+          state.unnormalized = std::move(decoding.decoded);
+          state.decoded = std::move(decoding.normalized);
           ts_parser_set_language(
             parser, language_info(state.lang)->grammar(state.path));
           FileAnalysis fresh = analyze_file_complexity(
@@ -898,9 +912,8 @@ int main(int argc, char** argv) {
   const bool show_plans = cli_args.suggest_refactors && !cli_args.dry_run;
 
   if (to_stdout) {
-    const std::string content = render_format(effective_formats[0], all_rows,
-                                              cli_args, baseline_ptr,
-                                              show_plans);
+    const std::string content = render_format(
+      effective_formats[0], all_rows, cli_args, baseline_ptr, show_plans);
     std::cout << content;
   } else if (has_new_formats) {
     std::vector<report::ResolvedOutput> resolved;

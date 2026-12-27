@@ -30,7 +30,7 @@ ported). Deferred behavior names its owning issue.
 | `-t, --top <TOP>` | port | Positive count; forces descending display order and truncates console output. |
 | `--plain[=bool]` | port | Prints `path:line function complexity` lines and suppresses banners/table output. Conflicts with `--quiet` on presence, even with `=false`. Escapes control and bidirectional characters. |
 | `--suggest-refactors[=bool]` | port | Shows refactor plans in text and JSON (`refactor_plans`). Python rules only; inert on non-Python languages. |
-| `--fix[=bool]` | port | Applies only safe, spliceable suggestions to functions above the threshold, rechecks the threshold each pass, and validates the parse. Python rules only; inert on non-Python languages. |
+| `--fix[=bool]` | port | Applies only safe, spliceable suggestions to functions above the threshold, rechecks the threshold each pass, and validates the parse. Preserves the declared encoding and source syntax. Python rules only; inert on non-Python languages. |
 | `--dry-run[=bool]` | port | Prints the planned diff without writing files and implies `--suggest-refactors`. Python rules only; inert on non-Python languages. |
 | `--check-script[=bool]` | port | Landed in #40; includes module scope and the `<module>` row. |
 | `--no-ignore[=bool]` | port | Includes functions suppressed by inline markers from #41. |

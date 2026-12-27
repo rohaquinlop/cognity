@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../include/file_operations.h"
 #include "../include/output.h"
 
 namespace {
@@ -69,6 +71,149 @@ struct LineIndex {
     return starts[index];
   }
 };
+
+struct NormalizedSourceLine {
+  std::string normalized;
+  std::string decoded;
+  std::vector<size_t> changed;
+};
+
+size_t leading_hspace(const std::string& text) {
+  size_t i = 0;
+  while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) ++i;
+  return i;
+}
+
+struct TextCandidate {
+  unsigned char byte{0};
+  size_t score{0};
+  size_t order{0};
+  bool set{false};
+};
+
+std::string restore_normalized_line(
+  const std::string& line,
+  const std::vector<NormalizedSourceLine>& source_lines) {
+  if (line.empty() || source_lines.empty()) return line;
+  std::vector<TextCandidate> candidates(line.size());
+  auto add_candidate = [&](size_t position, unsigned char byte, size_t score,
+                           size_t order) {
+    if (position >= candidates.size()) return;
+    auto& current = candidates[position];
+    if (!current.set || score > current.score ||
+        (score == current.score && order < current.order)) {
+      current = TextCandidate{
+        .byte = byte, .score = score, .order = order, .set = true};
+    }
+  };
+  constexpr size_t kExactScore = std::numeric_limits<size_t>::max();
+  constexpr unsigned int kMinMatch = 4;
+  for (size_t order = 0; order < source_lines.size(); ++order) {
+    const auto& source = source_lines[order];
+    if (source.changed.empty() ||
+        source.normalized.size() != source.decoded.size())
+      continue;
+    const auto& dline = source.normalized;
+    const auto& uline = source.decoded;
+    const size_t d_indent = leading_hspace(dline);
+    const size_t s_indent = leading_hspace(line);
+    if (dline.size() - d_indent == line.size() - s_indent &&
+        line.compare(s_indent, std::string::npos, dline, d_indent,
+                     std::string::npos) == 0) {
+      for (size_t changed : source.changed) {
+        if (changed < d_indent || changed >= dline.size()) continue;
+        const size_t target = s_indent + (changed - d_indent);
+        if (target < line.size() && line[target] == dline[changed])
+          add_candidate(target, static_cast<unsigned char>(uline[changed]),
+                        kExactScore, order);
+      }
+      continue;
+    }
+    if (dline.empty() || line.empty()) continue;
+    const size_t rows = dline.size() + 1;
+    const size_t cols = line.size() + 1;
+    if (rows > 4097 || cols > 4097 || rows * cols > 4'000'000) continue;
+    std::vector<unsigned int> table(rows * cols, 0);
+    auto at = [&](size_t i, size_t j) -> unsigned int& {
+      return table[i * cols + j];
+    };
+    for (size_t i = 1; i < rows; ++i) {
+      for (size_t j = 1; j < cols; ++j) {
+        if (dline[i - 1] != line[j - 1]) continue;
+        const unsigned int length = at(i - 1, j - 1) + 1;
+        at(i, j) = length;
+        if (length < kMinMatch) continue;
+        for (size_t changed : source.changed) {
+          if (changed < i - length || changed >= i) continue;
+          const size_t target = (j - length) + (changed - (i - length));
+          if (target >= line.size() || line[target] != dline[changed]) continue;
+          add_candidate(target, static_cast<unsigned char>(uline[changed]),
+                        length, order);
+        }
+      }
+    }
+  }
+  std::string out = line;
+  for (size_t i = 0; i < candidates.size(); ++i)
+    if (candidates[i].set) out[i] = static_cast<char>(candidates[i].byte);
+  return out;
+}
+
+std::string restore_normalized_text(
+  const std::string& text,
+  const std::vector<NormalizedSourceLine>& source_lines) {
+  const std::string normalized = normalized_newlines(text);
+  std::string out;
+  out.reserve(normalized.size());
+  size_t pos = 0;
+  while (pos <= normalized.size()) {
+    const size_t end = normalized.find('\n', pos);
+    const size_t length =
+      end == std::string::npos ? std::string::npos : end - pos;
+    out +=
+      restore_normalized_line(normalized.substr(pos, length), source_lines);
+    if (end == std::string::npos) break;
+    out.push_back('\n');
+    pos = end + 1;
+  }
+  return out;
+}
+
+std::vector<NormalizedSourceLine> normalized_span_lines(
+  const std::vector<std::string>& d_lines,
+  const std::vector<std::string>& u_lines, unsigned int line_start,
+  unsigned int line_end) {
+  std::vector<NormalizedSourceLine> out;
+  if (d_lines.size() != u_lines.size() || line_start == 0 ||
+      line_end < line_start)
+    return out;
+  for (unsigned int line = line_start; line <= line_end; ++line) {
+    if (line > d_lines.size()) break;
+    const auto index = static_cast<size_t>(line - 1);
+    const auto& dline = d_lines[index];
+    const auto& uline = u_lines[index];
+    if (dline.size() != uline.size()) continue;
+    std::vector<size_t> changed;
+    for (size_t i = 0; i < dline.size(); ++i)
+      if (dline[i] != uline[i]) changed.push_back(i);
+    if (changed.empty()) continue;
+    out.push_back(NormalizedSourceLine{
+      .normalized = dline, .decoded = uline, .changed = std::move(changed)});
+  }
+  return out;
+}
+
+std::optional<std::string> raw_safe_text(
+  const std::string& text,
+  const std::vector<NormalizedSourceLine>& source_lines,
+  const std::string& raw_source, Language lang) {
+  const std::string restored = restore_normalized_text(text, source_lines);
+  try {
+    return encode_source_text(restored, raw_source, lang);
+  } catch (const std::runtime_error&) {
+    return std::nullopt;
+  }
+}
 
 struct Edit {
   size_t start{0};
@@ -341,6 +486,39 @@ FixReport apply_fixes(const std::string& source,
   return report;
 }
 
+FixReport apply_fixes_to_raw_source(const std::string& raw_source,
+                                    const std::string& decoded_source,
+                                    const std::string& normalized_source,
+                                    Language lang,
+                                    const std::vector<RefactorPlan>& plans,
+                                    const SourceValidator& validator) {
+  std::vector<RefactorPlan> raw_plans = plans;
+  const auto d_lines = split_lines(normalized_source);
+  const auto u_lines = split_lines(decoded_source);
+  for (auto& plan : raw_plans) {
+    if (!plan.suggestion.has_value() || !plan_is_fixable(plan)) continue;
+    const auto source_lines =
+      normalized_span_lines(d_lines, u_lines, plan.line_start, plan.line_end);
+    auto& suggestion = *plan.suggestion;
+    auto replacement =
+      raw_safe_text(suggestion.replacement, source_lines, raw_source, lang);
+    if (!replacement.has_value()) {
+      suggestion.spliceable = false;
+      continue;
+    }
+    suggestion.replacement = std::move(*replacement);
+    for (auto& insertion : suggestion.insertions) {
+      auto text = raw_safe_text(insertion.text, source_lines, raw_source, lang);
+      if (!text.has_value()) {
+        suggestion.spliceable = false;
+        break;
+      }
+      insertion.text = std::move(*text);
+    }
+  }
+  return apply_fixes(raw_source, raw_plans, validator);
+}
+
 LineMap::LineMap(unsigned int line_count) {
   if (line_count > 0) {
     segments_.push_back(Segment{.current_start = 1,
@@ -606,7 +784,7 @@ std::string format_fix_summary(const std::string& path, const FixReport& report,
   std::vector<std::string> lines;
   for (const auto& applied : report.applied) {
     const auto span = map.original_span(applied.line_start, applied.line_end);
-    const std::string qualifier = applied.reduction_is_measured ? "" : " ~";
+    const std::string qualifier = applied.reduction_is_measured ? "" : "~";
     lines.push_back(
       colored
         ? "\x1b[32m\x1b[1mFixed\x1b[0m " + applied.rule_id + " at " +

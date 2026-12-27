@@ -237,6 +237,20 @@ if(NOT COG_RC EQUAL 0)
 endif()
 require_absent("${COG_OUT}" "C007" "ignore wins")
 require_contains("${COG_ERR}" "No refactoring rule is active" "ignore wins warning")
+# Decorator definition inner body keeps top-level nesting for rule plans.
+file(WRITE "${rule_dir}/decorator_inner.py"
+  "def deco(fn):\n    @fn\n    def inner(a, b):\n        if a:\n            if b:\n                return 1\n        return 0\n    return inner\n"
+)
+run_cog("${rule_dir}" decorator_inner.py --suggest-refactors --select C007 --output-format json --output -)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "decorator inner plan failed: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "\"complexity\": 3," "decorator inner complexity")
+require_contains("${COG_OUT}" "\"line_start\": 4," "decorator inner plan start")
+require_contains("${COG_OUT}" "\"line_end\": 6," "decorator inner plan end")
+require_contains("${COG_OUT}" "\"estimated_reduction\": 1," "decorator inner plan reduction")
+require_contains("${COG_OUT}" "\"reduction_is_measured\": true" "decorator inner measured")
+
 run_cog("${rule_dir}" order.py --suggest-refactors --plain --color no --select readability --ignore readability)
 require_absent("${COG_OUT}" "C007" "ignore group wins")
 require_contains("${COG_ERR}" "No refactoring rule is active" "ignore group wins warning")
@@ -370,6 +384,98 @@ require_contains("${normalized_text}" "def f[T = int](" "fix preserves raw synta
 require_absent("${normalized_text}" "T : int" "fix does not rewrite normalized syntax")
 require_contains("${normalized_text}" "def _check_condition_L2(a, b):" "normalized fix applied")
 
+string(ASCII 195 169 utf8_e)
+
+# Non-ASCII inside a rewritten C007 span keeps the declared Latin-1 bytes.
+file(WRITE "${raw_dir}/latin_c007.py"
+  "# -*- coding: latin-1 -*-\ndef f(a, b):\n    if a:\n        if b:\n            # caf${latin_e} comment\n            return \"caf${latin_e}\"\n    return 0\n"
+)
+run_cog("${raw_dir}" latin_c007.py --dry-run --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 1)
+  message(FATAL_ERROR "latin C007 dry-run should keep threshold failure, got ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "if a and b:" "latin C007 dry-run merge")
+require_contains("${COG_OUT}" "# caf${latin_e} comment" "latin C007 dry-run raw comment")
+require_absent("${COG_OUT}" "caf${utf8_e}" "latin C007 dry-run not UTF-8")
+run_cog("${raw_dir}" latin_c007.py --fix --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "latin C007 fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+file(READ "${raw_dir}/latin_c007.py" latin_c007_hex HEX)
+require_contains("${latin_c007_hex}" "2320636166e920636f6d6d656e74" "latin C007 raw comment")
+require_contains("${latin_c007_hex}" "72657475726e2022636166e9" "latin C007 raw body")
+require_absent("${latin_c007_hex}" "636166c3a9" "latin C007 no UTF-8 bytes")
+
+# Non-ASCII inside rewritten C002 guard and body keeps Latin-1 plus lazy import.
+file(WRITE "${raw_dir}/latin_c002.py"
+  "# -*- coding: latin-1 -*-\ndef f(items):\n    for item in items:\n        if item.active:  # caf${latin_e} guard\n            if item.ready:\n                # caf${latin_e} body\n                lazy import os\n                total = item.value\n    return 0\n"
+)
+run_cog("${raw_dir}" latin_c002.py --dry-run --select C002 --max-complexity-allowed 1 --color no)
+if(NOT COG_RC EQUAL 1)
+  message(FATAL_ERROR "latin C002 dry-run should keep threshold failure, got ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "if not item.active:  # caf${latin_e} guard" "latin C002 dry-run guard")
+require_contains("${COG_OUT}" "lazy import os" "latin C002 dry-run lazy import")
+require_absent("${COG_OUT}" "pass;import" "latin C002 dry-run not normalized")
+require_absent("${COG_OUT}" "caf${utf8_e}" "latin C002 dry-run not UTF-8")
+run_cog("${raw_dir}" latin_c002.py --fix --select C002 --max-complexity-allowed 5 --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "latin C002 fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+file(READ "${raw_dir}/latin_c002.py" latin_c002_hex HEX)
+require_contains("${latin_c002_hex}" "2320636166e9206775617264" "latin C002 raw guard")
+require_contains("${latin_c002_hex}" "2320636166e920626f6479" "latin C002 raw body")
+require_contains("${latin_c002_hex}" "6c617a7920696d706f7274206f73" "latin C002 raw lazy import")
+require_absent("${latin_c002_hex}" "636166c3a9" "latin C002 no UTF-8 bytes")
+require_absent("${latin_c002_hex}" "706173733b696d706f7274" "latin C002 no normalized lazy")
+
+# Lazy import inside a rewritten C007 body stays raw in dry-run and fix output.
+file(WRITE "${raw_dir}/lazy_body.py"
+  "def f(a, b):\n    if a:\n        if b:\n            lazy import os\n            return 1\n    return 0\n"
+)
+run_cog("${raw_dir}" lazy_body.py --dry-run --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 1)
+  message(FATAL_ERROR "lazy body dry-run should keep threshold failure, got ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "if a and b:" "lazy body dry-run merge")
+require_contains("${COG_OUT}" "lazy import os" "lazy body dry-run raw import")
+require_absent("${COG_OUT}" "pass;import" "lazy body dry-run not normalized")
+file(READ "${raw_dir}/lazy_body.py" lazy_body_before)
+require_contains("${lazy_body_before}" "lazy import os" "lazy body dry-run leaves file")
+run_cog("${raw_dir}" lazy_body.py --fix --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "lazy body fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+file(READ "${raw_dir}/lazy_body.py" lazy_body_after)
+require_contains("${lazy_body_after}" "if a and b:" "lazy body fix merge")
+require_contains("${lazy_body_after}" "lazy import os" "lazy body raw import preserved")
+require_absent("${lazy_body_after}" "pass;import" "lazy body not normalized")
+
+# Normalized comprehension/f-string splats and type defaults survive rewriting.
+file(WRITE "${raw_dir}/normalized_body.py"
+  "def f(a, b):\n    if a:\n        if b:\n            def g[T = int](x):\n                return [*x for x in x]\n            return f\"{[*x for x in a]}\"\n    return 0\n"
+)
+run_cog("${raw_dir}" normalized_body.py --dry-run --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 1)
+  message(FATAL_ERROR "normalized body dry-run should keep threshold failure, got ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "def g[T = int](x):" "normalized body dry-run type default")
+require_contains("${COG_OUT}" "return [*x for x in x]" "normalized body dry-run comprehension splat")
+require_absent("${COG_OUT}" "T : int" "normalized body dry-run not normalized type default")
+run_cog("${raw_dir}" normalized_body.py --fix --max-complexity-allowed 2 --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "normalized body fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+file(READ "${raw_dir}/normalized_body.py" normalized_body_after)
+require_contains("${normalized_body_after}" "if a and b:" "normalized body fix merge")
+require_contains("${normalized_body_after}" "def g[T = int](x):" "normalized body type default preserved")
+require_contains("${normalized_body_after}" "return [*x for x in x]" "normalized body comprehension splat preserved")
+require_contains("${normalized_body_after}" "return f\"{[*x for x in a]}\"" "normalized body f-string splat preserved")
+require_absent("${normalized_body_after}" "T : int" "normalized body no type default rewrite")
+require_absent("${normalized_body_after}" "[ x for x in x]" "normalized body no comprehension blank")
+require_absent("${normalized_body_after}" "{[ x for x in a]}" "normalized body no splat rewrite")
+
+
 # --fix refuses symlinks and paths outside the invocation root.
 set(guard_dir "${work_dir}/fix_guards")
 file(MAKE_DIRECTORY "${guard_dir}/root")
@@ -396,6 +502,20 @@ endif()
 require_contains("${COG_ERR}" "outside the directory" "outside-root fix refusal")
 file(READ "${guard_dir}/outside.py" outside_after)
 require_contains("${outside_after}" "if a:" "outside-root file unchanged")
+
+# --fix refreshes --report-ignored and stale rows after line shifts.
+set(refresh_dir "${work_dir}/fix_report_refresh")
+file(MAKE_DIRECTORY "${refresh_dir}")
+file(WRITE "${refresh_dir}/refresh.py"
+  "def high(a, b):\n    if a and b or a:\n        return 1\n    return 0\n\ndef stale(x):  # cognity: ignore\n    return x\n"
+)
+run_cog("${refresh_dir}" refresh.py --fix --max-complexity-allowed 2 --report-ignored --color no)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "refresh fix failed: ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "refresh.py:10  # cognity: ignore" "post-fix ignored line")
+require_contains("${COG_OUT}" "refresh.py:10  function=stale complexity=0" "post-fix stale line")
+require_absent("${COG_OUT}" "refresh.py:6  # cognity: ignore" "old ignored line absent")
 
 # Config select/ignore apply without deferred #52 warnings.
 set(config_dir "${work_dir}/config")

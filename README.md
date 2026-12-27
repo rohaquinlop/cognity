@@ -114,7 +114,8 @@ JSON output. `--select` and `--ignore` accept rule IDs or the groups
 `complexity` and `readability`, case-insensitively; `--ignore` wins over
 `--select`. `--fix` applies only safe, spliceable suggestions to functions
 above the threshold and rechecks the threshold after each pass. `--dry-run`
-prints the planned diff without writing files. `--explain <RULE>` prints rule
+prints the planned diff without writing files. Fixes preserve the file's
+declared encoding and original source syntax. `--explain <RULE>` prints rule
 metadata.
 
 Diff and snapshot workflows follow Complexipy 9.0.0. `--diff <ref>` compares

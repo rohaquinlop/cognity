@@ -1205,12 +1205,75 @@ std::string load_file_content(std::string& path) {
   return buffer.str();
 }
 
-std::string decode_source(const std::string& bytes, Language lang) {
-  if (lang == Language::Python)
-    return normalize_python_source(decode_python_source(bytes));
+SourceDecoding decode_source_pair(const std::string& bytes, Language lang) {
+  if (lang == Language::Python) {
+    std::string decoded = decode_python_source(bytes);
+    std::string normalized = normalize_python_source(decoded);
+    return SourceDecoding{.decoded = std::move(decoded),
+                          .normalized = std::move(normalized)};
+  }
   if (!valid_utf8(bytes)) throw std::runtime_error("is not valid UTF-8");
   const std::string_view view(bytes);
-  if (view.starts_with(kUtf8Bom))
-    return std::string(view.substr(kUtf8Bom.size()));
-  return bytes;
+  std::string decoded = view.starts_with(kUtf8Bom)
+                          ? std::string(view.substr(kUtf8Bom.size()))
+                          : std::string(bytes);
+  return SourceDecoding{.decoded = decoded, .normalized = decoded};
+}
+
+std::string decode_source(const std::string& bytes, Language lang) {
+  return decode_source_pair(bytes, lang).normalized;
+}
+
+std::string encode_source_text(const std::string& utf8,
+                               const std::string& raw_reference,
+                               Language lang) {
+  if (!valid_utf8(utf8))
+    throw std::runtime_error("replacement text is not valid UTF-8");
+  if (lang != Language::Python) return utf8;
+  const bool has_bom = std::string_view(raw_reference).starts_with(kUtf8Bom);
+  const std::string_view body =
+    has_bom ? std::string_view(raw_reference).substr(kUtf8Bom.size())
+            : std::string_view(raw_reference);
+  const Codec codec = declared_codec(body);
+  if (has_bom && codec != Codec::Utf8)
+    throw std::runtime_error("has a UTF-8 BOM but declares another encoding");
+  if (codec == Codec::Utf8) return utf8;
+  if (codec == Codec::Latin1) {
+    std::string out;
+    out.reserve(utf8.size());
+    size_t i = 0;
+    while (i < utf8.size()) {
+      const auto c = static_cast<unsigned char>(utf8[i]);
+      if (c < 0x80) {
+        out.push_back(static_cast<char>(c));
+        ++i;
+        continue;
+      }
+      size_t len = 0;
+      uint32_t cp = 0u;
+      if ((c & 0xE0u) == 0xC0u) {
+        len = 2;
+        cp = c & 0x1Fu;
+      } else if ((c & 0xF0u) == 0xE0u) {
+        len = 3;
+        cp = c & 0x0Fu;
+      } else {
+        len = 4;
+        cp = c & 0x07u;
+      }
+      for (size_t k = 1; k < len; ++k)
+        cp = (cp << 6u) | (static_cast<unsigned char>(utf8[i + k]) & 0x3Fu);
+      if (cp > 0xFFu)
+        throw std::runtime_error(
+          "replacement text cannot be encoded in latin-1");
+      out.push_back(static_cast<char>(cp));
+      i += len;
+    }
+    return out;
+  }
+  for (unsigned char c : utf8)
+    if (c >= 0x80)
+      throw std::runtime_error(
+        "replacement text cannot be encoded in the declared ASCII encoding");
+  return utf8;
 }
