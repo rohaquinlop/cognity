@@ -11,7 +11,7 @@ file(MAKE_DIRECTORY "${work_dir}")
 
 function(lsp_frame json_text out_var)
   string(LENGTH "${json_text}" len)
-  set(${out_var} "Content-Length: ${len}\r\n\r\n${json_text}" PARENT_SCOPE)
+  set(${out_var} "Content-Length: ${len}\n\n${json_text}" PARENT_SCOPE)
 endfunction()
 
 function(lsp_add list_var json_text)
