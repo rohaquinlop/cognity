@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -186,6 +187,41 @@ std::vector<Branch> branches_of(TSNode statement) {
   return out;
 }
 
+std::vector<Range> branch_ranges(TSNode statement) {
+  std::vector<Range> ranges;
+  for (const Branch& b : branches_of(statement)) {
+    if (!ts_node_is_null(b.clause))
+      ranges.push_back(range_of(b.clause));
+    else if (const std::optional<Range> body = suite_range(b.suite))
+      ranges.push_back(*body);
+  }
+  return ranges;
+}
+
+std::vector<Range> handler_ranges(TSNode n) {
+  std::vector<Range> ranges;
+  const uint32_t count = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < count; ++i) {
+    TSNode child = ts_node_named_child(n, i);
+    if (type_of(child) == "except_clause" ||
+        type_of(child) == "except_group_clause")
+      ranges.push_back(range_of(child));
+  }
+  return ranges;
+}
+
+void record_try_flow(TSNode n, Flow& flow) {
+  const std::optional<Range> body = suite_range(field(n, "body"));
+  if (!body) return;
+  flow.guards.push_back(*body);
+  flow.handlers.emplace_back(*body, handler_ranges(n));
+}
+
+void record_with_flow(TSNode n, Flow& flow) {
+  if (const std::optional<Range> body = suite_range(field(n, "body")))
+    flow.guards.push_back(*body);
+}
+
 std::optional<std::vector<TSNode>> shared_branch(TSNode statement,
                                                  uint32_t start) {
   for (const Branch& b : branches_of(statement)) {
@@ -252,29 +288,37 @@ std::optional<std::vector<Level>> pass_levels(const Flow& flow, TSNode loop,
   }
 }
 
+bool target_contains(TSNode loop, uint32_t at) {
+  const TSNode target = field(loop, "left");
+  return type_of(loop) == "for_statement" && !ts_node_is_null(target) &&
+         range_of(target).contains(at);
+}
+
+std::optional<bool> level_outcome(const Level& level, uint32_t at,
+                                  std::size_t depth, std::size_t last) {
+  const std::optional<std::size_t> index = position(level.suite, at);
+  if (!index) return std::optional<bool>{false};
+  if (*index == level.def_index) {
+    if (depth == last) return std::optional<bool>{true};
+    return std::nullopt;
+  }
+  if (*index > level.def_index || depth != last)
+    return std::optional<bool>{false};
+  return std::optional<bool>{!level.last_end || *level.last_end < *index};
+}
+
 /**
  * A `break` or `continue` between the binding and the definition can end a
  * pass after the binding ran, so the binding becomes the name's final value.
  */
 bool runs_in_order(TSNode loop, const std::vector<Level>& levels, uint32_t at) {
-  TSNode target = field(loop, "left");
-  const bool prior = type_of(loop) == "for_statement" &&
-                     !ts_node_is_null(target) && range_of(target).contains(at);
+  const bool prior = target_contains(loop, at);
   const std::size_t last = levels.size() - 1;
   for (std::size_t depth = 0; depth < levels.size(); ++depth) {
     const Level& level = levels[depth];
-    std::size_t from = 0;
-    if (!prior || depth != 0) {
-      const std::optional<std::size_t> index = position(level.suite, at);
-      if (!index) return false;
-      if (*index == level.def_index) {
-        if (depth == last) return true;
-        continue;
-      }
-      if (*index > level.def_index || depth != last) return false;
-      from = *index;
-    }
-    return depth == last && (!level.last_end || *level.last_end < from);
+    if (prior && depth == 0) return depth == last && !level.last_end;
+    const std::optional<bool> outcome = level_outcome(level, at, depth, last);
+    if (outcome) return *outcome;
   }
   return false;
 }
@@ -343,6 +387,109 @@ Binder binder(const Scope& sc, const Span& span) {
   const bool ordered =
     sc.kind == ScopeKind::Module || sc.kind == ScopeKind::Function;
   return {ordered ? &sc.flow : nullptr, span};
+}
+
+const Binding* last_binding_before(const std::vector<Binding>& bindings,
+                                   uint32_t pos) {
+  const Binding* last = nullptr;
+  for (const auto& binding : bindings)
+    if (binding.kind != BindKind::Declaration && binding.pos < pos)
+      last = &binding;
+  return last;
+}
+
+std::unordered_map<uint32_t, uint32_t> last_defs_by_block(
+  const std::vector<Binding>& bindings) {
+  std::unordered_map<uint32_t, uint32_t> last_def_in_block;
+  for (const Binding& b : bindings) {
+    if (b.kind != BindKind::Def) continue;
+    auto& d = last_def_in_block[b.block];
+    d = std::max(d, b.pos);
+  }
+  return last_def_in_block;
+}
+
+bool def_is_final_in_block(
+  const Binding& binding,
+  const std::unordered_map<uint32_t, uint32_t>& last_def_in_block) {
+  if (binding.kind != BindKind::Def) return false;
+  const auto it = last_def_in_block.find(binding.block);
+  return it != last_def_in_block.end() && binding.pos == it->second;
+}
+
+bool scope_has_searchable_names(const Scope& sc, const string& name) {
+  return !sc.star && sc.kind != ScopeKind::TypeParams &&
+         sc.names.contains(name);
+}
+
+void push_capture_children(TSNode cur, string_view t,
+                           std::vector<TSNode>& stack) {
+  const uint32_t first = t == "class_pattern" || t == "keyword_pattern" ? 1 : 0;
+  for (uint32_t i = ts_node_named_child_count(cur); i > first; --i)
+    stack.push_back(ts_node_named_child(cur, i - 1));
+}
+
+bool all_bindings_reachable(const Binder& by,
+                            const std::vector<Binding>& bindings) {
+  for (const Binding& o : bindings) {
+    if (o.kind != BindKind::Def && o.kind != BindKind::Declaration &&
+        !by.binds_before(o.at))
+      return false;
+  }
+  return true;
+}
+
+enum class WalkSpecialKind : uint8_t {
+  None,
+  Block,
+  DecoratedDefinition,
+  FunctionDefinition,
+  ClassDefinition,
+  Assignment,
+  AugmentedAssignment,
+  NamedExpression,
+  ForStatement,
+  AsPattern,
+  ExceptClause,
+  Import,
+  DeleteStatement,
+  GlobalOrNonlocal,
+  TypeAlias,
+  CaseClause
+};
+
+struct WalkSpecialEntry {
+  string_view type;
+  WalkSpecialKind kind;
+};
+
+WalkSpecialKind walk_special_kind(string_view t) {
+  static constexpr std::array<WalkSpecialEntry, 18> entries = {{
+    {.type = "block", .kind = WalkSpecialKind::Block},
+    {.type = "module", .kind = WalkSpecialKind::Block},
+    {.type = "decorated_definition",
+     .kind = WalkSpecialKind::DecoratedDefinition},
+    {.type = "function_definition",
+     .kind = WalkSpecialKind::FunctionDefinition},
+    {.type = "class_definition", .kind = WalkSpecialKind::ClassDefinition},
+    {.type = "assignment", .kind = WalkSpecialKind::Assignment},
+    {.type = "augmented_assignment",
+     .kind = WalkSpecialKind::AugmentedAssignment},
+    {.type = "named_expression", .kind = WalkSpecialKind::NamedExpression},
+    {.type = "for_statement", .kind = WalkSpecialKind::ForStatement},
+    {.type = "as_pattern", .kind = WalkSpecialKind::AsPattern},
+    {.type = "except_clause", .kind = WalkSpecialKind::ExceptClause},
+    {.type = "import_statement", .kind = WalkSpecialKind::Import},
+    {.type = "import_from_statement", .kind = WalkSpecialKind::Import},
+    {.type = "delete_statement", .kind = WalkSpecialKind::DeleteStatement},
+    {.type = "global_statement", .kind = WalkSpecialKind::GlobalOrNonlocal},
+    {.type = "nonlocal_statement", .kind = WalkSpecialKind::GlobalOrNonlocal},
+    {.type = "type_alias_statement", .kind = WalkSpecialKind::TypeAlias},
+    {.type = "case_clause", .kind = WalkSpecialKind::CaseClause},
+  }};
+  for (const WalkSpecialEntry& entry : entries)
+    if (entry.type == t) return entry.kind;
+  return WalkSpecialKind::None;
 }
 
 class Resolver {
@@ -424,35 +571,20 @@ class Resolver {
     Scope& sc = scopes_[scope];
     if (sc.kind != ScopeKind::Module && sc.kind != ScopeKind::Function) return;
     Flow& flow = sc.flow;
-    string_view t = type_of(n);
+    const string_view t = type_of(n);
     if (t == "for_statement" || t == "while_statement") {
       flow.loops.push_back(n);
-    } else if (t == "if_statement" || t == "match_statement") {
-      std::vector<Range> branches;
-      for (const Branch& b : branches_of(n)) {
-        if (!ts_node_is_null(b.clause))
-          branches.push_back(range_of(b.clause));
-        else if (auto body = suite_range(b.suite))
-          branches.push_back(*body);
-      }
-      flow.branches.push_back(std::move(branches));
-    } else if (t == "try_statement") {
-      const std::optional<Range> body = suite_range(field(n, "body"));
-      if (!body) return;
-      flow.guards.push_back(*body);
-      std::vector<Range> handlers;
-      uint32_t m = ts_node_named_child_count(n);
-      for (uint32_t i = 0; i < m; ++i) {
-        TSNode ch = ts_node_named_child(n, i);
-        if (type_of(ch) == "except_clause" ||
-            type_of(ch) == "except_group_clause")
-          handlers.push_back(range_of(ch));
-      }
-      flow.handlers.emplace_back(*body, std::move(handlers));
-    } else if (t == "with_statement") {
-      if (auto body = suite_range(field(n, "body")))
-        flow.guards.push_back(*body);
+      return;
     }
+    if (t == "if_statement" || t == "match_statement") {
+      flow.branches.push_back(branch_ranges(n));
+      return;
+    }
+    if (t == "try_statement") {
+      record_try_flow(n, flow);
+      return;
+    }
+    if (t == "with_statement") record_with_flow(n, flow);
   }
 
   void bind_targets(TSNode target, int scope, uint32_t pos, uint32_t block,
@@ -474,25 +606,34 @@ class Resolver {
     }
   }
 
+  void bind_dotted_capture(TSNode cur, int scope, uint32_t pos,
+                           uint32_t block) {
+    if (ts_node_named_child_count(cur) == 1)
+      bind(scope, cur, BindKind::Other, pos, block);
+  }
+
+  void bind_capture_node(TSNode cur, int scope, uint32_t pos, uint32_t block,
+                         int owner, std::vector<TSNode>& stack) {
+    const string_view t = type_of(cur);
+    if (t == "dotted_name") {
+      bind_dotted_capture(cur, scope, pos, block);
+      return;
+    }
+    if (t == "splat_pattern" || t == "as_pattern_target") {
+      bind_targets(cur, scope, pos, block, BindKind::Other, owner);
+      return;
+    }
+    push_capture_children(cur, t, stack);
+  }
+
   void bind_captures(TSNode pattern, int scope, uint32_t pos, uint32_t block,
                      int owner) {
     std::vector<TSNode> stack{pattern};
     while (!stack.empty()) {
       TSNode cur = stack.back();
       stack.pop_back();
-      if (ts_node_is_null(cur)) continue;
-      string_view t = type_of(cur);
-      if (t == "dotted_name") {
-        if (ts_node_named_child_count(cur) == 1)
-          bind(scope, cur, BindKind::Other, pos, block);
-      } else if (t == "splat_pattern" || t == "as_pattern_target") {
-        bind_targets(cur, scope, pos, block, BindKind::Other, owner);
-      } else {
-        const uint32_t first =
-          t == "class_pattern" || t == "keyword_pattern" ? 1 : 0;
-        for (uint32_t i = ts_node_named_child_count(cur); i > first; --i)
-          stack.push_back(ts_node_named_child(cur, i - 1));
-      }
+      if (!ts_node_is_null(cur))
+        bind_capture_node(cur, scope, pos, block, owner, stack);
     }
   }
 
@@ -694,84 +835,178 @@ class Resolver {
     }
   }
 
-  bool walk_special(TSNode n, int scope, int owner, uint32_t block) {
-    string_view t = type_of(n);
-    if (t == "block" || t == "module") {
-      walk_children(n, scope, owner, ts_node_start_byte(n));
-    } else if (t == "decorated_definition") {
-      TSNode def = field(n, "definition");
-      uint32_t m = ts_node_named_child_count(n);
-      for (uint32_t i = 0; i < m; ++i) {
-        TSNode ch = ts_node_named_child(n, i);
-        if (type_of(ch) == "decorator") walk(ch, scope, owner, block);
-      }
-      if (type_of(def) == "class_definition")
-        walk_class(def, n, scope, owner, block);
-      else
-        walk_def(def, n, scope, owner, block);
-    } else if (t == "function_definition") {
-      walk_def(n, TSNode{}, scope, owner, block);
-    } else if (t == "class_definition") {
-      walk_class(n, n, scope, owner, block);
-    } else if (t == "assignment") {
-      walk(field(n, "right"), scope, owner, block);
-      const BindKind kind = ts_node_is_null(field(n, "right"))
-                              ? BindKind::Declaration
-                              : BindKind::Other;
-      bind_targets(field(n, "left"), scope, ts_node_end_byte(n), block, kind,
-                   owner);
-    } else if (t == "augmented_assignment") {
-      walk(field(n, "right"), scope, owner, block);
-      bind_targets(field(n, "left"), scope, ts_node_end_byte(n), block,
-                   BindKind::Other, owner);
-    } else if (t == "named_expression") {
-      walk(field(n, "value"), scope, owner, block);
-      bind_targets(field(n, "name"), walrus_scope(scope), ts_node_end_byte(n),
-                   block, BindKind::Other, owner);
-    } else if (t == "for_statement") {
-      walk(field(n, "right"), scope, owner, block);
-      TSNode left = field(n, "left");
-      bind_targets(left, scope, ts_node_end_byte(left), block, BindKind::Other,
-                   owner);
-      walk(field(n, "body"), scope, owner, block);
-      walk(field(n, "alternative"), scope, owner, block);
-    } else if (t == "as_pattern") {
-      walk(ts_node_named_child(n, 0), scope, owner, block);
-      bind_targets(field(n, "alias"), scope, ts_node_end_byte(n), block,
-                   BindKind::Other, owner);
-    } else if (t == "except_clause") {
-      walk_except(n, scope, owner, block);
-    } else if (t == "import_statement" || t == "import_from_statement") {
-      walk_import(n, scope, block);
-    } else if (t == "delete_statement") {
-      bind_targets(ts_node_named_child(n, 0), scope, ts_node_end_byte(n), block,
-                   BindKind::Delete, owner);
-    } else if (t == "global_statement" || t == "nonlocal_statement") {
-      auto& set = t == "global_statement" ? scopes_[scope].globals
-                                          : scopes_[scope].nonlocals;
-      uint32_t m = ts_node_named_child_count(n);
-      for (uint32_t i = 0; i < m; ++i)
-        set.insert(text(ts_node_named_child(n, i)));
-    } else if (t == "type_alias_statement") {
-      TSNode name = ts_node_named_child(n, 0);
-      while (!ts_node_is_null(name) && type_of(name) != "identifier" &&
-             ts_node_named_child_count(name) > 0)
-        name = ts_node_named_child(name, 0);
-      if (!ts_node_is_null(name) && type_of(name) == "identifier")
-        bind(scope, name, BindKind::Other, ts_node_end_byte(n), block);
-    } else if (t == "case_clause") {
-      uint32_t m = ts_node_named_child_count(n);
-      for (uint32_t i = 0; i < m; ++i) {
-        TSNode ch = ts_node_named_child(n, i);
-        if (type_of(ch) == "case_pattern")
-          bind_captures(ch, scope, ts_node_end_byte(ch), block, owner);
-        else
-          walk(ch, scope, owner, block);
-      }
-    } else {
-      return false;
+  void walk_decorated_special(TSNode n, int scope, int owner, uint32_t block) {
+    const TSNode def = field(n, "definition");
+    const uint32_t m = ts_node_named_child_count(n);
+    for (uint32_t i = 0; i < m; ++i) {
+      TSNode ch = ts_node_named_child(n, i);
+      if (type_of(ch) == "decorator") walk(ch, scope, owner, block);
     }
-    return true;
+    if (type_of(def) == "class_definition")
+      walk_class(def, n, scope, owner, block);
+    else
+      walk_def(def, n, scope, owner, block);
+  }
+
+  void walk_assignment_special(TSNode n, int scope, int owner, uint32_t block) {
+    walk(field(n, "right"), scope, owner, block);
+    const BindKind kind = ts_node_is_null(field(n, "right"))
+                            ? BindKind::Declaration
+                            : BindKind::Other;
+    bind_targets(field(n, "left"), scope, ts_node_end_byte(n), block, kind,
+                 owner);
+  }
+
+  void walk_augmented_special(TSNode n, int scope, int owner, uint32_t block) {
+    walk(field(n, "right"), scope, owner, block);
+    bind_targets(field(n, "left"), scope, ts_node_end_byte(n), block,
+                 BindKind::Other, owner);
+  }
+
+  void walk_named_special(TSNode n, int scope, int owner, uint32_t block) {
+    walk(field(n, "value"), scope, owner, block);
+    bind_targets(field(n, "name"), walrus_scope(scope), ts_node_end_byte(n),
+                 block, BindKind::Other, owner);
+  }
+
+  void walk_for_special(TSNode n, int scope, int owner, uint32_t block) {
+    walk(field(n, "right"), scope, owner, block);
+    const TSNode left = field(n, "left");
+    bind_targets(left, scope, ts_node_end_byte(left), block, BindKind::Other,
+                 owner);
+    walk(field(n, "body"), scope, owner, block);
+    walk(field(n, "alternative"), scope, owner, block);
+  }
+
+  void walk_as_pattern_special(TSNode n, int scope, int owner, uint32_t block) {
+    walk(ts_node_named_child(n, 0), scope, owner, block);
+    bind_targets(field(n, "alias"), scope, ts_node_end_byte(n), block,
+                 BindKind::Other, owner);
+  }
+
+  void walk_delete_special(TSNode n, int scope, int owner, uint32_t block) {
+    bind_targets(ts_node_named_child(n, 0), scope, ts_node_end_byte(n), block,
+                 BindKind::Delete, owner);
+  }
+
+  void add_scope_names(TSNode n, std::unordered_set<string>& names) {
+    const uint32_t m = ts_node_named_child_count(n);
+    for (uint32_t i = 0; i < m; ++i)
+      names.insert(text(ts_node_named_child(n, i)));
+  }
+
+  void walk_global_special(TSNode n, int scope) {
+    std::unordered_set<string>& names = type_of(n) == "global_statement"
+                                          ? scopes_[scope].globals
+                                          : scopes_[scope].nonlocals;
+    add_scope_names(n, names);
+  }
+
+  void walk_type_alias_special(TSNode n, int scope, uint32_t block) {
+    TSNode name = ts_node_named_child(n, 0);
+    while (!ts_node_is_null(name) && type_of(name) != "identifier" &&
+           ts_node_named_child_count(name) > 0)
+      name = ts_node_named_child(name, 0);
+    if (!ts_node_is_null(name) && type_of(name) == "identifier")
+      bind(scope, name, BindKind::Other, ts_node_end_byte(n), block);
+  }
+
+  void walk_case_clause_special(TSNode n, int scope, int owner,
+                                uint32_t block) {
+    const uint32_t m = ts_node_named_child_count(n);
+    for (uint32_t i = 0; i < m; ++i) {
+      TSNode ch = ts_node_named_child(n, i);
+      if (type_of(ch) == "case_pattern")
+        bind_captures(ch, scope, ts_node_end_byte(ch), block, owner);
+      else
+        walk(ch, scope, owner, block);
+    }
+  }
+
+  bool walk_special(TSNode n, int scope, int owner, uint32_t block) {
+    switch (walk_special_kind(type_of(n))) {
+      case WalkSpecialKind::None:
+        return false;
+      case WalkSpecialKind::Block:
+        walk_children(n, scope, owner, ts_node_start_byte(n));
+        return true;
+      case WalkSpecialKind::DecoratedDefinition:
+        walk_decorated_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::FunctionDefinition:
+        walk_def(n, TSNode{}, scope, owner, block);
+        return true;
+      case WalkSpecialKind::ClassDefinition:
+        walk_class(n, n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::Assignment:
+        walk_assignment_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::AugmentedAssignment:
+        walk_augmented_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::NamedExpression:
+        walk_named_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::ForStatement:
+        walk_for_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::AsPattern:
+        walk_as_pattern_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::ExceptClause:
+        walk_except(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::Import:
+        walk_import(n, scope, block);
+        return true;
+      case WalkSpecialKind::DeleteStatement:
+        walk_delete_special(n, scope, owner, block);
+        return true;
+      case WalkSpecialKind::GlobalOrNonlocal:
+        walk_global_special(n, scope);
+        return true;
+      case WalkSpecialKind::TypeAlias:
+        walk_type_alias_special(n, scope, block);
+        return true;
+      case WalkSpecialKind::CaseClause:
+        walk_case_clause_special(n, scope, owner, block);
+        return true;
+    }
+    return false;
+  }
+
+  int lookup_module_scope(int scope, const Scope& sc,
+                          const string& name) const {
+    return sc.names.contains(name) && !sc.star ? scope : kNone;
+  }
+
+  std::optional<int> lookup_class_scope(int scope, const Scope& sc,
+                                        const string& name, uint32_t pos,
+                                        bool start) const {
+    if (!start) return std::nullopt;
+    const auto it = sc.names.find(name);
+    if (it == sc.names.end()) return std::nullopt;
+    const Binding* last = last_binding_before(it->second, pos);
+    if (last && last->kind != BindKind::Delete) return scope;
+    return lookup_module(name);
+  }
+
+  std::optional<int> lookup_named_scope(int scope, const Scope& sc,
+                                        const string& name) const {
+    if (sc.globals.contains(name)) return lookup_module(name);
+    if (!sc.nonlocals.contains(name) && sc.names.contains(name)) return scope;
+    return std::nullopt;
+  }
+
+  std::optional<int> lookup_in_scope(int scope, const Scope& sc,
+                                     const string& name, uint32_t pos,
+                                     bool start) const {
+    if (sc.kind == ScopeKind::Class)
+      return lookup_class_scope(scope, sc, name, pos, start);
+    if (sc.kind == ScopeKind::TypeParams)
+      return sc.names.contains(name) ? std::optional<int>{scope} : std::nullopt;
+    return lookup_named_scope(scope, sc, name);
   }
 
   int lookup(int scope, const string& name, uint32_t pos) const {
@@ -779,29 +1014,10 @@ class Resolver {
     int s = scope;
     while (s != kNone) {
       const Scope& sc = scopes_[s];
-      auto it = sc.names.find(name);
-      const bool bound = it != sc.names.end();
-      switch (sc.kind) {
-        case ScopeKind::Module:
-          return bound && !sc.star ? s : kNone;
-        case ScopeKind::Class:
-          if (start && bound) {
-            const Binding* last = nullptr;
-            for (const auto& b : it->second)
-              if (b.kind != BindKind::Declaration && b.pos < pos) last = &b;
-            if (last && last->kind != BindKind::Delete) return s;
-            if (!last) return lookup_module(name);
-            if (last->kind == BindKind::Delete) return lookup_module(name);
-          }
-          break;
-        case ScopeKind::TypeParams:
-          if (bound) return s;
-          break;
-        default:
-          if (sc.globals.contains(name)) return lookup_module(name);
-          if (!sc.nonlocals.contains(name) && bound) return s;
-          break;
-      }
+      if (sc.kind == ScopeKind::Module) return lookup_module_scope(s, sc, name);
+      if (const std::optional<int> result =
+            lookup_in_scope(s, sc, name, pos, start))
+        return *result;
       start = false;
       s = sc.parent;
     }
@@ -813,30 +1029,27 @@ class Resolver {
     return m.names.contains(name) && !m.star ? kModule : kNone;
   }
 
+  void append_visible_defs(
+    const Scope& sc, const std::vector<Binding>& bindings,
+    const std::unordered_map<uint32_t, uint32_t>& last_def_in_block,
+    std::vector<int>& out) const {
+    for (const Binding& b : bindings) {
+      if (!def_is_final_in_block(b, last_def_in_block)) continue;
+      const Binder by = binder(sc, defs_[b.id].span);
+      if (all_bindings_reachable(by, bindings)) out.push_back(b.id);
+    }
+  }
+
   const std::vector<int>& defs_of(int scope, const string& name) const {
-    auto key = std::make_pair(scope, name);
-    auto cached = defs_cache_.find(key);
+    const auto key = std::make_pair(scope, name);
+    const auto cached = defs_cache_.find(key);
     if (cached != defs_cache_.end()) return cached->second;
     std::vector<int> out;
     const Scope& sc = scopes_[scope];
-    auto it = sc.names.find(name);
-    if (!sc.star && sc.kind != ScopeKind::TypeParams && it != sc.names.end()) {
-      std::unordered_map<uint32_t, uint32_t> last_def_in_block;
-      for (const auto& b : it->second) {
-        if (b.kind != BindKind::Def) continue;
-        auto& d = last_def_in_block[b.block];
-        d = std::max(d, b.pos);
-      }
-      for (const auto& b : it->second) {
-        if (b.kind != BindKind::Def || b.pos != last_def_in_block[b.block])
-          continue;
-        const Binder by = binder(sc, defs_[b.id].span);
-        if (std::ranges::all_of(it->second, [&](const Binding& o) {
-              return o.kind == BindKind::Def ||
-                     o.kind == BindKind::Declaration || by.binds_before(o.at);
-            }))
-          out.push_back(b.id);
-      }
+    if (scope_has_searchable_names(sc, name)) {
+      const auto it = sc.names.find(name);
+      const auto last = last_defs_by_block(it->second);
+      append_visible_defs(sc, it->second, last, out);
     }
     return defs_cache_.emplace(key, std::move(out)).first->second;
   }
