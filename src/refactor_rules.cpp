@@ -65,6 +65,39 @@ std::vector<std::string> expand_groups(
   return out;
 }
 
+std::vector<std::string> known_rule_names(
+  const std::vector<RuleMetadata>& known_rules) {
+  std::vector<std::string> known;
+  known.reserve(known_rules.size() + 2);
+  for (const auto& meta : known_rules) known.push_back(trim_upper(meta.id));
+  known.emplace_back("COMPLEXITY");
+  known.emplace_back("READABILITY");
+  return known;
+}
+
+void append_unique(std::vector<std::string>& out,
+                   const std::vector<std::string>& ids) {
+  for (const auto& id : ids)
+    if (std::ranges::find(out, id) == out.end()) out.push_back(id);
+}
+
+std::vector<std::string> collect_unknown_ids(
+  const std::vector<std::string>& select_split,
+  const std::vector<std::string>& ignore_split,
+  const std::vector<std::string>& known) {
+  std::vector<std::string> unknown;
+  for (const auto* source : {&select_split, &ignore_split}) {
+    for (const auto& raw : *source) {
+      std::string id = trim_upper(raw);
+      if (std::ranges::find(known, id) == known.end()) unknown.push_back(id);
+    }
+  }
+  std::ranges::sort(unknown);
+  const auto tail = std::ranges::unique(unknown);
+  unknown.erase(tail.begin(), tail.end());
+  return unknown;
+}
+
 }  // namespace
 
 std::string_view rule_category_name(RuleCategory category) {
@@ -127,38 +160,17 @@ std::pair<RuleSet, std::vector<std::string>> RuleSet::resolve(
   const std::vector<std::string>& select,
   const std::vector<std::string>& ignore,
   const std::vector<RuleMetadata>& known_rules) {
-  std::vector<std::string> known;
-  known.reserve(known_rules.size() + 2);
-  for (const auto& meta : known_rules) known.push_back(trim_upper(meta.id));
-  known.emplace_back("COMPLEXITY");
-  known.emplace_back("READABILITY");
-
+  const auto known = known_rule_names(known_rules);
   auto select_split = split_ids(select);
   auto ignore_split = split_ids(ignore);
   auto select_ids = expand_groups(normalize_ids(select_split), known_rules);
   auto ignore_ids = expand_groups(normalize_ids(ignore_split), known_rules);
-
-  std::vector<std::string> unknown;
-  for (const auto* source : {&select_split, &ignore_split}) {
-    for (const auto& raw : *source) {
-      std::string id = trim_upper(raw);
-      if (std::ranges::find(known, id) == known.end()) unknown.push_back(id);
-    }
-  }
-  std::ranges::sort(unknown);
-  const auto tail = std::ranges::unique(unknown);
-  unknown.erase(tail.begin(), tail.end());
+  auto unknown = collect_unknown_ids(select_split, ignore_split, known);
 
   RuleSet set;
   set.has_allowed_ = !select_split.empty();
-  if (set.has_allowed_) {
-    for (const auto& id : select_ids)
-      if (std::ranges::find(set.allowed_, id) == set.allowed_.end())
-        set.allowed_.push_back(id);
-  }
-  for (const auto& id : ignore_ids)
-    if (std::ranges::find(set.denied_, id) == set.denied_.end())
-      set.denied_.push_back(id);
+  if (set.has_allowed_) append_unique(set.allowed_, select_ids);
+  append_unique(set.denied_, ignore_ids);
   return {std::move(set), std::move(unknown)};
 }
 

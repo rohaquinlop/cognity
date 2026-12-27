@@ -32,20 +32,25 @@ static inline bool env_no_color() {
   return v != nullptr;  // https://no-color.org/
 }
 
+#ifdef _WIN32
+bool try_enable_vt_mode(DWORD handle_id) {
+  HANDLE h = GetStdHandle(handle_id);
+  if (h == INVALID_HANDLE_VALUE || h == NULL) return false;
+  DWORD mode = 0;
+  if (!GetConsoleMode(h, &mode)) return false;
+  if (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) return true;
+  DWORD new_mode = mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+  return SetConsoleMode(h, new_mode) != 0;
+}
+#endif
+
 static inline void enable_win_vt_if_possible(ColorConfig& cfg, bool for_stdout,
                                              bool for_stderr) {
 #ifdef _WIN32
-  auto try_enable = [](DWORD handle_id) -> bool {
-    HANDLE h = GetStdHandle(handle_id);
-    if (h == INVALID_HANDLE_VALUE || h == NULL) return false;
-    DWORD mode = 0;
-    if (!GetConsoleMode(h, &mode)) return false;
-    if (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) return true;
-    DWORD new_mode = mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-    return SetConsoleMode(h, new_mode) != 0;
-  };
-  if (for_stdout) cfg.ansi_enabled_stdout = try_enable(STD_OUTPUT_HANDLE);
-  if (for_stderr) cfg.ansi_enabled_stderr = try_enable(STD_ERROR_HANDLE);
+  if (for_stdout)
+    cfg.ansi_enabled_stdout = try_enable_vt_mode(STD_OUTPUT_HANDLE);
+  if (for_stderr)
+    cfg.ansi_enabled_stderr = try_enable_vt_mode(STD_ERROR_HANDLE);
 #else
   (void)cfg;
   (void)for_stdout;
@@ -272,6 +277,142 @@ std::string snippet_lines(const std::string& code, unsigned int start_line) {
   return out;
 }
 
+static size_t find_plan_byte_index(const std::string& source_line,
+                                   unsigned int column_start) {
+  size_t column = 1;
+  for (size_t j = 0; j < source_line.size(); ++j) {
+    const auto c = static_cast<unsigned char>(source_line[j]);
+    if ((c & 0xC0u) != 0x80u) {
+      if (column == column_start) return j;
+      ++column;
+    }
+  }
+  return source_line.size();
+}
+
+static std::string trimmed_source_tail(const std::string& source_line,
+                                       size_t byte_index) {
+  const std::string tail = source_line.substr(byte_index);
+  size_t width = 0;
+  while (width < tail.size() && (tail[width] == ' ' || tail[width] == '\t'))
+    ++width;
+  std::string trimmed = tail.substr(width);
+  while (!trimmed.empty() &&
+         std::isspace(static_cast<unsigned char>(trimmed.back())))
+    trimmed.pop_back();
+  return trimmed;
+}
+
+static void print_plan_source_excerpt(
+  const RefactorPlan& plan, const std::vector<std::string>& source_lines) {
+  if (plan.column_start == 0 || plan.line_start == 0 ||
+      plan.line_start > source_lines.size())
+    return;
+  const std::string& source_line = source_lines[plan.line_start - 1];
+  const size_t byte_index =
+    find_plan_byte_index(source_line, plan.column_start);
+  const std::string trimmed = trimmed_source_tail(source_line, byte_index);
+  std::string gutter = "          ";
+  std::string number = std::to_string(plan.line_start);
+  if (number.size() < 5) gutter += std::string(5 - number.size(), ' ');
+  gutter += number + " | ";
+  std::string blank = "          " + std::string(5 + 1, ' ') + "| ";
+  std::cout << "          " << blank << '\n';
+  std::cout << "          " << gutter << escape_controls(source_line) << '\n';
+  std::cout << "          " << blank << std::string(plan.column_start - 1, ' ')
+            << std::string(trimmed.size(), '^') << '\n';
+  std::cout << "          " << blank << '\n';
+}
+
+static void print_plan_details(const RefactorPlan& plan) {
+  std::cout << "          Category: " << category_icon(plan.category) << ' '
+            << rule_category_name(plan.category)
+            << " | Applicability: " << applicability_icon(plan.applicability)
+            << ' ' << applicability_name(plan.applicability) << '\n';
+  std::cout << "          Lines " << plan.line_start << '-' << plan.line_end
+            << " -> "
+            << (plan.reduction_is_measured ? "Reduction: -"
+                                           : "Estimated reduction: -~")
+            << plan.estimated_reduction << " complexity ("
+            << plan.current_complexity << " -> "
+            << plan.estimated_complexity_after << ")\n";
+  if (!plan.description.empty())
+    std::cout << "\n          " << escape_controls(plan.description) << '\n';
+  if (!plan.explanation.empty())
+    std::cout << "\n          > " << escape_controls(plan.explanation) << '\n';
+}
+
+static std::string join_source_lines(
+  const std::vector<std::string>& source_lines, const RefactorPlan& plan) {
+  std::string original;
+  for (unsigned int line = plan.line_start; line <= plan.line_end; ++line) {
+    if (line > plan.line_start) original.push_back('\n');
+    original += source_lines[line - 1];
+  }
+  return original;
+}
+
+static void print_suggestion_body(
+  const RefactorPlan& plan, const CodeSuggestion& suggestion,
+  const std::vector<std::string>& source_lines) {
+  if (!suggestion.description.empty())
+    std::cout << "          " << escape_controls(suggestion.description)
+              << '\n';
+  if (plan.line_start >= 1 && plan.line_end <= source_lines.size() &&
+      plan.line_start <= plan.line_end) {
+    const std::string original = join_source_lines(source_lines, plan);
+    if (!original.empty()) {
+      std::cout << "\n          Original:\n"
+                << snippet_lines(original, plan.line_start) << '\n';
+    }
+  }
+  for (const auto& insertion : suggestion.insertions) {
+    std::cout << "\n          Insert before line " << insertion.before_line
+              << ":\n"
+              << snippet_lines(insertion.text, insertion.before_line) << '\n';
+  }
+  if (!suggestion.replacement.empty()) {
+    std::cout << "\n          Replacement:\n"
+              << snippet_lines(suggestion.replacement, plan.line_start) << '\n';
+  }
+}
+
+static void print_plan_suggestion(
+  const RefactorPlan& plan, const std::vector<std::string>& source_lines) {
+  if (plan.suggestion.has_value()) {
+    const auto& suggestion = *plan.suggestion;
+    std::cout << "\n          Suggestion: "
+              << applicability_icon(suggestion.applicability) << ' '
+              << applicability_name(suggestion.applicability) << '\n';
+    print_suggestion_body(plan, suggestion, source_lines);
+  } else if (plan.help.has_value()) {
+    std::cout << "\n          Help:\n          " << escape_controls(*plan.help)
+              << '\n';
+  }
+}
+
+static void print_plan_references(const RefactorPlan& plan) {
+  if (plan.doc_url.empty() && plan.references.empty()) return;
+  std::cout << "\n          References:\n";
+  if (!plan.doc_url.empty())
+    std::cout << "            " << escape_controls(plan.doc_url) << '\n';
+  for (const auto& ref : plan.references)
+    std::cout << "            " << escape_controls(ref) << '\n';
+}
+
+static void print_plan(const Row& row, const RefactorPlan& plan, size_t index,
+                       const std::vector<std::string>& source_lines) {
+  std::cout << "\n      [" << (index + 1) << "] "
+            << escape_controls(plan.rule_id) << ' '
+            << escape_controls(plan.title) << '\n';
+  std::cout << "          --> " << escape_controls(row.file) << ':'
+            << plan.line_start << ':' << plan.column_start << '\n';
+  print_plan_source_excerpt(plan, source_lines);
+  print_plan_details(plan);
+  print_plan_suggestion(plan, source_lines);
+  print_plan_references(plan);
+}
+
 void print_plan_block(const Row& row,
                       const std::vector<std::string>& source_lines) {
   const auto& plans = row.fn.refactor_plans;
@@ -281,109 +422,8 @@ void print_plan_block(const Row& row,
     std::cout << "      Each estimate is independent and assumes applying that "
                  "suggestion alone -- they don't sum.\n";
   }
-  for (size_t i = 0; i < plans.size(); ++i) {
-    const RefactorPlan& plan = plans[i];
-    std::cout << "\n      [" << (i + 1) << "] " << escape_controls(plan.rule_id)
-              << ' ' << escape_controls(plan.title) << '\n';
-    std::cout << "          --> " << escape_controls(row.file) << ':'
-              << plan.line_start << ':' << plan.column_start << '\n';
-    if (plan.column_start > 0 && plan.line_start >= 1 &&
-        plan.line_start <= source_lines.size()) {
-      const std::string& source_line = source_lines[plan.line_start - 1];
-      size_t byte_index = source_line.size();
-      size_t column = 1;
-      for (size_t j = 0; j < source_line.size(); ++j) {
-        const auto c = static_cast<unsigned char>(source_line[j]);
-        if ((c & 0xC0u) != 0x80u) {
-          if (column == plan.column_start) {
-            byte_index = j;
-            break;
-          }
-          ++column;
-        }
-      }
-      const std::string tail = source_line.substr(byte_index);
-      size_t width = 0;
-      while (width < tail.size() && (tail[width] == ' ' || tail[width] == '\t'))
-        ++width;
-      std::string trimmed = tail.substr(width);
-      while (!trimmed.empty() &&
-             std::isspace(static_cast<unsigned char>(trimmed.back())))
-        trimmed.pop_back();
-      std::string gutter = "          ";
-      std::string number = std::to_string(plan.line_start);
-      if (number.size() < 5) gutter += std::string(5 - number.size(), ' ');
-      gutter += number + " | ";
-      std::string blank = "          " + std::string(5 + 1, ' ') + "| ";
-      std::cout << "          " << blank << '\n';
-      std::cout << "          " << gutter << escape_controls(source_line)
-                << '\n';
-      std::cout << "          " << blank
-                << std::string(
-                     plan.column_start > 0 ? plan.column_start - 1 : 0, ' ')
-                << std::string(trimmed.size(), '^') << '\n';
-      std::cout << "          " << blank << '\n';
-    }
-    std::cout << "          Category: " << category_icon(plan.category) << ' '
-              << rule_category_name(plan.category)
-              << " | Applicability: " << applicability_icon(plan.applicability)
-              << ' ' << applicability_name(plan.applicability) << '\n';
-    std::cout << "          Lines " << plan.line_start << '-' << plan.line_end
-              << " -> "
-              << (plan.reduction_is_measured ? "Reduction: -"
-                                             : "Estimated reduction: -~")
-              << plan.estimated_reduction << " complexity ("
-              << plan.current_complexity << " -> "
-              << plan.estimated_complexity_after << ")\n";
-    if (!plan.description.empty())
-      std::cout << "\n          " << escape_controls(plan.description) << '\n';
-    if (!plan.explanation.empty())
-      std::cout << "\n          > " << escape_controls(plan.explanation)
-                << '\n';
-    if (plan.suggestion.has_value()) {
-      const auto& suggestion = *plan.suggestion;
-      std::cout << "\n          Suggestion: "
-                << applicability_icon(suggestion.applicability) << ' '
-                << applicability_name(suggestion.applicability) << '\n';
-      if (!suggestion.description.empty())
-        std::cout << "          " << escape_controls(suggestion.description)
-                  << '\n';
-      if (plan.line_start >= 1 && plan.line_end <= source_lines.size() &&
-          plan.line_start <= plan.line_end) {
-        std::string original;
-        for (unsigned int line = plan.line_start; line <= plan.line_end;
-             ++line) {
-          if (line > plan.line_start) original.push_back('\n');
-          original += source_lines[line - 1];
-        }
-        if (!original.empty()) {
-          std::cout << "\n          Original:\n"
-                    << snippet_lines(original, plan.line_start) << '\n';
-        }
-      }
-      for (const auto& insertion : suggestion.insertions) {
-        std::cout << "\n          Insert before line " << insertion.before_line
-                  << ":\n"
-                  << snippet_lines(insertion.text, insertion.before_line)
-                  << '\n';
-      }
-      if (!suggestion.replacement.empty()) {
-        std::cout << "\n          Replacement:\n"
-                  << snippet_lines(suggestion.replacement, plan.line_start)
-                  << '\n';
-      }
-    } else if (plan.help.has_value()) {
-      std::cout << "\n          Help:\n          "
-                << escape_controls(*plan.help) << '\n';
-    }
-    if (!plan.doc_url.empty() || !plan.references.empty()) {
-      std::cout << "\n          References:\n";
-      if (!plan.doc_url.empty())
-        std::cout << "            " << escape_controls(plan.doc_url) << '\n';
-      for (const auto& ref : plan.references)
-        std::cout << "            " << escape_controls(ref) << '\n';
-    }
-  }
+  for (size_t i = 0; i < plans.size(); ++i)
+    print_plan(row, plans[i], i, source_lines);
   if (row.fn.additional_refactor_plans > 0) {
     std::cout << "\n      ... and " << row.fn.additional_refactor_plans
               << (row.fn.additional_refactor_plans == 1 ? " more suggestion"
@@ -392,17 +432,40 @@ void print_plan_block(const Row& row,
   }
 }
 
-}  // namespace
+static int decimal_digits(unsigned int value) {
+  int digits = 1;
+  while (value >= 10) {
+    value /= 10;
+    ++digits;
+  }
+  return digits;
+}
 
-void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
-                 int max_complexity_allowed, bool ignore_complexity, bool quiet,
-                 DetailType detail, bool failed, bool plain, int top,
-                 ColorMode color, bool suggest_refactors) {
-  // Quiet mode: suppress all output entirely
-  if (quiet) return;
+struct TableWidths {
+  int file;
+  int fn;
+  int cc;
+};
 
-  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed,
-              true);
+static TableWidths measure_table_widths(const std::vector<Row>& rows,
+                                        int max_fn_width) {
+  TableWidths widths{.file = 4, .fn = 8, .cc = 20};
+  for (const auto& r : rows) {
+    widths.file =
+      std::max(widths.file, static_cast<int>(escape_controls(r.file).size()));
+    std::string suffix = "@" + std::to_string(r.fn.row + 1);
+    widths.fn = std::max(
+      widths.fn,
+      static_cast<int>(escape_controls(r.fn.name).size() + suffix.size()));
+    widths.cc = std::max(widths.cc, decimal_digits(r.fn.complexity));
+  }
+  if (max_fn_width > 0)
+    widths.fn = std::max(8, std::min(widths.fn, max_fn_width));
+  return widths;
+}
+
+static void group_and_sort_rows(std::vector<Row>& rows, SortType sort,
+                                int top) {
   const SortType display_sort = top > 0 ? DESC : sort;
   std::vector<std::vector<Row>> groups;
   for (auto& row : rows) {
@@ -422,110 +485,134 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
     if (static_cast<size_t>(top) < rows.size())
       rows.resize(static_cast<size_t>(top));
   }
+}
+
+static void print_plain_plans(const Row& row) {
+  for (const auto& plan : row.fn.refactor_plans) {
+    const char* qualifier = plan.reduction_is_measured ? "" : "~";
+    std::cout << "  " << escape_controls(plan.rule_id) << ' '
+              << escape_controls(plan.title) << " (-" << qualifier
+              << plan.estimated_reduction << ")\n";
+  }
+  if (row.fn.additional_refactor_plans > 0) {
+    std::cout << "  ... and " << row.fn.additional_refactor_plans
+              << (row.fn.additional_refactor_plans == 1
+                    ? " more suggestion\n"
+                    : " more suggestions\n");
+  }
+}
+
+static void print_plain_rows(const std::vector<Row>& rows,
+                             bool suggest_refactors) {
+  for (const auto& r : rows) {
+    std::cout << escape_controls(r.file) << ':' << row_line_start(r) << ' '
+              << escape_controls(r.fn.name) << ' ' << r.fn.complexity << '\n';
+    if (suggest_refactors) print_plain_plans(r);
+  }
+}
+
+static void print_table_header(const TableWidths& widths,
+                               const term::Painter& painter) {
+  const std::string file_header = "File";
+  const std::string func_header = "Function";
+  const std::string cc_header = "cognitive complexity";
+  if (painter.out_enabled) std::cout << term::code(term::Style::bold);
+  std::cout << std::left << std::setw(widths.file) << file_header << "  "
+            << std::left << std::setw(widths.fn) << func_header << "  "
+            << std::left << std::setw(widths.cc) << cc_header;
+  if (painter.out_enabled) std::cout << term::code(term::Style::reset);
+  std::cout << '\n';
+}
+
+static std::string fit_function_name(const Row& r, int fn_w) {
+  std::string suffix = " @ " + std::to_string(r.fn.row + 1);
+  std::string base = escape_controls(r.fn.name);
+  std::string fn_name = base + suffix;
+  if (std::cmp_greater(fn_name.size(), fn_w)) {
+    int avail = fn_w - static_cast<int>(suffix.size());
+    if (avail > 3) {
+      fn_name = base.substr(0, static_cast<size_t>(avail - 3)) + "..." + suffix;
+    } else if (avail > 0) {
+      fn_name = base.substr(0, static_cast<size_t>(avail)) + suffix;
+    } else {
+      fn_name = suffix.size() > static_cast<size_t>(fn_w)
+                  ? suffix.substr(0, static_cast<size_t>(fn_w))
+                  : suffix;
+    }
+  }
+  return fn_name;
+}
+
+static void print_threshold_note(const Row& r, int max_complexity_allowed,
+                                 const term::Painter& painter) {
+  const bool allowed = r.passing.has_value() && *r.passing;
+  std::string note =
+    allowed ? "  (ALLOWED)"
+            : "  (exceeds " + std::to_string(max_complexity_allowed) + ")";
+  if (painter.out_enabled) {
+    std::cout << term::code(allowed ? term::Style::yellow : term::Style::red)
+              << note << term::code(term::Style::reset);
+  } else {
+    std::cout << note;
+  }
+}
+
+static void print_row_metrics(const Row& r, const TableWidths& widths,
+                              int max_complexity_allowed,
+                              bool ignore_complexity,
+                              const term::Painter& painter) {
+  bool exceeds = std::cmp_greater(r.fn.complexity, max_complexity_allowed);
+  if (painter.out_enabled) {
+    std::cout << term::code(exceeds ? term::Style::red : term::Style::green)
+              << std::setw(widths.cc) << r.fn.complexity
+              << term::code(term::Style::reset);
+  } else {
+    std::cout << std::setw(widths.cc) << r.fn.complexity;
+  }
+  if (!r.delta_note.empty()) std::cout << r.delta_note;
+  if ((!ignore_complexity) && exceeds)
+    print_threshold_note(r, max_complexity_allowed, painter);
+}
+
+static void print_table_row(const Row& r, const TableWidths& widths,
+                            int max_complexity_allowed, bool ignore_complexity,
+                            bool suggest_refactors,
+                            const term::Painter& painter) {
+  std::string fn_name = fit_function_name(r, widths.fn);
+  std::cout << std::left << std::setw(widths.file) << escape_controls(r.file)
+            << "  " << std::left << std::setw(widths.fn) << fn_name << "  ";
+  print_row_metrics(r, widths, max_complexity_allowed, ignore_complexity,
+                    painter);
+  std::cout << '\n';
+  if (suggest_refactors && !r.fn.refactor_plans.empty())
+    print_plan_block(r, read_source_lines(r.file));
+}
+
+}  // namespace
+
+void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
+                 int max_complexity_allowed, bool ignore_complexity, bool quiet,
+                 DetailType detail, bool failed, bool plain, int top,
+                 ColorMode color, bool suggest_refactors) {
+  // Quiet mode: suppress all output entirely
+  if (quiet) return;
+
+  filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed,
+              true);
+  group_and_sort_rows(rows, sort, top);
 
   if (plain) {
-    for (const auto& r : rows) {
-      std::cout << escape_controls(r.file) << ':' << row_line_start(r) << ' '
-                << escape_controls(r.fn.name) << ' ' << r.fn.complexity << '\n';
-      if (suggest_refactors) {
-        for (const auto& plan : r.fn.refactor_plans) {
-          const char* qualifier = plan.reduction_is_measured ? "" : "~";
-          std::cout << "  " << escape_controls(plan.rule_id) << ' '
-                    << escape_controls(plan.title) << " (-" << qualifier
-                    << plan.estimated_reduction << ")\n";
-        }
-        if (r.fn.additional_refactor_plans > 0) {
-          std::cout << "  ... and " << r.fn.additional_refactor_plans
-                    << (r.fn.additional_refactor_plans == 1
-                          ? " more suggestion\n"
-                          : " more suggestions\n");
-        }
-      }
-    }
+    print_plain_rows(rows, suggest_refactors);
     return;
   }
 
   term::Painter painter;
   painter.init(false, false, color, plain);
-
-  const std::string file_header = "File";
-  const std::string func_header = "Function";
-  const std::string cc_header = "cognitive complexity";
-
-  auto digits = [](unsigned int v) -> int {
-    int d = 1;
-    while (v >= 10) {
-      v /= 10;
-      ++d;
-    }
-    return d;
-  };
-
-  int file_w = static_cast<int>(file_header.size());
-  int fn_w = static_cast<int>(func_header.size());
-  int cc_w = static_cast<int>(cc_header.size());
+  const TableWidths widths = measure_table_widths(rows, max_fn_width);
+  print_table_header(widths, painter);
   for (const auto& r : rows) {
-    file_w = std::max(file_w, static_cast<int>(escape_controls(r.file).size()));
-    std::string suffix = "@" + std::to_string(r.fn.row + 1);
-    fn_w = std::max(fn_w, static_cast<int>(escape_controls(r.fn.name).size() +
-                                           suffix.size()));
-    cc_w = std::max(cc_w, digits(r.fn.complexity));
-  }
-  if (max_fn_width > 0) fn_w = std::max(8, std::min(fn_w, max_fn_width));
-
-  if (painter.out_enabled) std::cout << term::code(term::Style::bold);
-  std::cout << std::left << std::setw(file_w) << file_header << "  "
-            << std::left << std::setw(fn_w) << func_header << "  " << std::left
-            << std::setw(cc_w) << cc_header;
-  if (painter.out_enabled) std::cout << term::code(term::Style::reset);
-  std::cout << '\n';
-
-  for (const auto& r : rows) {
-    std::string suffix = " @ " + std::to_string(r.fn.row + 1);
-    std::string base = escape_controls(r.fn.name);
-    std::string fn_name = base + suffix;
-    if (static_cast<int>(fn_name.size()) > fn_w) {
-      int avail = fn_w - static_cast<int>(suffix.size());
-      if (avail > 3) {
-        fn_name =
-          base.substr(0, static_cast<size_t>(avail - 3)) + "..." + suffix;
-      } else if (avail > 0) {
-        fn_name = base.substr(0, static_cast<size_t>(avail)) + suffix;
-      } else {
-        fn_name = suffix.size() > static_cast<size_t>(fn_w)
-                    ? suffix.substr(0, static_cast<size_t>(fn_w))
-                    : suffix;
-      }
-    }
-
-    std::cout << std::left << std::setw(file_w) << escape_controls(r.file)
-              << "  " << std::left << std::setw(fn_w) << fn_name << "  ";
-    bool exceeds = r.fn.complexity > (unsigned)max_complexity_allowed;
-    if (painter.out_enabled) {
-      std::cout << term::code(exceeds ? term::Style::red : term::Style::green)
-                << std::setw(cc_w) << r.fn.complexity
-                << term::code(term::Style::reset);
-    } else {
-      std::cout << std::setw(cc_w) << r.fn.complexity;
-    }
-    if (!r.delta_note.empty()) std::cout << r.delta_note;
-    if ((!ignore_complexity) && exceeds) {
-      const bool allowed = r.passing.has_value() && *r.passing;
-      std::string note =
-        allowed ? "  (ALLOWED)"
-                : "  (exceeds " + std::to_string(max_complexity_allowed) + ")";
-      if (painter.out_enabled) {
-        std::cout << term::code(allowed ? term::Style::yellow
-                                        : term::Style::red)
-                  << note << term::code(term::Style::reset);
-      } else {
-        std::cout << note;
-      }
-    }
-    std::cout << '\n';
-    if (suggest_refactors && !r.fn.refactor_plans.empty()) {
-      print_plan_block(r, read_source_lines(r.file));
-    }
+    print_table_row(r, widths, max_complexity_allowed, ignore_complexity,
+                    suggest_refactors, painter);
   }
 }
 
