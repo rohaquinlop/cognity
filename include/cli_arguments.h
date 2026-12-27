@@ -46,7 +46,7 @@ struct CLI_ARGUMENTS {
   bool force_exclude = false;   // --force-exclude
   std::string config_path;      // --config
   bool isolated = false;        // --isolated
-  // Reserved option parsing for #52 and #53.
+  // Refactoring rule options (#52) and reserved option parsing (#53).
   std::vector<std::string> select;
   std::vector<std::string> ignore;
   bool snapshot_create = false;

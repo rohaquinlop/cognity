@@ -24,6 +24,8 @@ class IgnoreScanner {
     unsigned end_row{0};
     unsigned marker_row{0};
     std::string text;
+    std::vector<std::string> rules{};
+    bool whole_function{true};
   };
 
   [[nodiscard]] bool standalone_before(const MarkerComment& comment,

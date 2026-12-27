@@ -59,16 +59,15 @@ inline void print_usage() {
        "       --diff-only <ref>        Show a git diff without enforcement\n"
        "       --staged[=true|false]    Compare staged changes\n"
        "       --cache-dir <path>       Analysis cache directory\n"
+       "       --select <list>          Refactoring rule selection\n"
+       "       --ignore <list>          Refactoring rule ignore list\n"
+       "       --suggest-refactors[=true|false]\n"
+       "                                Show refactor plans\n"
+       "       --fix[=true|false]       Apply safe fixes\n"
+       "       --dry-run[=true|false]   Show fixes without writing\n"
+       "       --explain <RULE>         Explain a refactoring rule\n"
        "  -h,  --help                   Show this help and exit\n"
        "  -V,  --version                Show version and exit\n"
-       "\n"
-       "Reserved options (parsed; behavior lands with #52):\n"
-       "       --select <list>          Refactoring rule selection (#52)\n"
-       "       --ignore <list>          Refactoring rule ignore list (#52)\n"
-       "       --suggest-refactors[=true|false] (#52)\n"
-       "       --fix[=true|false]       Apply safe fixes (#52)\n"
-       "       --dry-run[=true|false]   Show fixes without writing (#52)\n"
-       "       --explain <RULE>         Explain a refactoring rule (#52)\n"
        "\n"
        "Note: place options after paths; directories are scanned recursively.\n"
        "\n"
@@ -145,6 +144,13 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
       if (!parsed.has_staged && file_cfg.diff_staged.has_value())
         cli_args.staged = *file_cfg.diff_staged;
     }
+    if (file_cfg.present.select) cli_args.select = file_cfg.args.select;
+    if (file_cfg.present.ignore) cli_args.ignore = file_cfg.args.ignore;
+    if (file_cfg.present.suggest_refactors)
+      cli_args.suggest_refactors = file_cfg.args.suggest_refactors;
+    if (file_cfg.present.fix) cli_args.fix = file_cfg.args.fix;
+    if (file_cfg.present.dry_run) cli_args.dry_run = file_cfg.args.dry_run;
+    if (file_cfg.present.explain) cli_args.explain = file_cfg.args.explain;
   }
 
   // Apply CLI overrides where present.
@@ -192,6 +198,7 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
   if (parsed.has_fix) cli_args.fix = parsed.args.fix;
   if (parsed.has_dry_run) cli_args.dry_run = parsed.args.dry_run;
   if (parsed.has_explain) cli_args.explain = parsed.args.explain;
+  if (cli_args.fix || cli_args.dry_run) cli_args.suggest_refactors = true;
 
   return cli_args;
 }

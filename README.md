@@ -49,6 +49,13 @@ cognity src --color no --sort desc
 # Respect excludes for explicit file arguments
 cognity src/generated.py --exclude 'src/generated/**' --force-exclude
 
+# Show refactor plans, select rules, and preview safe fixes
+cognity src --suggest-refactors --select readability
+cognity src --fix --dry-run
+
+# Explain a refactoring rule
+cognity --explain C007
+
 # Report inline ignore markers and stale markers
 cognity src --report-ignored
 cognity src --no-ignore
@@ -96,7 +103,20 @@ Inline ignore markers follow #41: `cognity: ignore` is canonical, and
 `complexipy: ignore` and `noqa: complexipy` are compatibility aliases.
 `--no-ignore` analyzes suppressed functions. `--report-ignored` lists marker
 locations. Cognity also reports ignore comments that are no longer necessary
-because their function is within the allowed complexity.
+because their function is within the allowed complexity. Bracketed markers
+such as `# complexipy: ignore[C007]` suppress specific rule IDs only.
+
+Refactoring rules use a language-neutral rule and plan model. Rule providers
+plug into the registry per language; Python is the only provider now and
+implements rules compatible with Complexipy 9.0.0. Rule flags are inert on
+languages without a provider. `--suggest-refactors` shows plans in text and
+JSON output. `--select` and `--ignore` accept rule IDs or the groups
+`complexity` and `readability`, case-insensitively; `--ignore` wins over
+`--select`. `--fix` applies only safe, spliceable suggestions to functions
+above the threshold and rechecks the threshold after each pass. `--dry-run`
+prints the planned diff without writing files. Fixes preserve the file's
+declared encoding and original source syntax. `--explain <RULE>` prints rule
+metadata.
 
 Diff and snapshot workflows follow Complexipy 9.0.0. `--diff <ref>` compares
 the working tree against a git reference and exits 1 for a NEW or REGRESSED
@@ -165,7 +185,11 @@ cache-dir = ".complexipy_cache"
 ```
 
 `cognity.toml` accepts the same keys and also snake_case names such as
-`max_complexity`. `[diff]` sets the default comparison policy:
+`max_complexity`. Config keys `select` and `ignore` configure rule selection
+for the Python rule provider. `--suggest-refactors`, `--fix`, `--dry-run`, and
+`--explain` are CLI-only; config keys with those names are ignored.
+
+`[diff]` sets the default comparison policy:
 
 ```toml
 [diff]
@@ -176,12 +200,10 @@ staged = true # compare staged changes by default
 `branch = ""` disables the section, including `staged`. CLI flags override
 config values. Only `branch` and `staged` under `[diff]` apply; top-level
 `staged` and `diff_only` keys are ignored, matching Complexipy. Config values
-that change the exit-code gate print a warning
-unless the matching CLI flag or `--isolated` pins the run. Config `paths`,
-`output`, and `cache-dir` must stay inside the invocation directory; pass
-paths outside it on the command line. Keys owned by #52 (`select`, `ignore`,
-`explain`, and the fix flags) are validated and produce a warning because they
-are ignored until #52 lands.
+that change the exit-code gate print a warning unless the matching CLI flag or
+`--isolated` pins the run. Config `paths`, `output`, and `cache-dir` must stay
+inside the invocation directory; pass paths outside it on the command line.
+`snapshot-create`, `snapshot-ignore`, and `cache-dir` apply from config.
 
 ## Supported Languages
 

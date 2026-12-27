@@ -109,6 +109,7 @@ struct FunctionSpan {
   unsigned int complexity{0};
   uint32_t start_byte{0};
   uint32_t end_byte{0};
+  std::vector<std::string> suppressed_rules;
 };
 
 }  // namespace
@@ -196,6 +197,18 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   auto builder = info->make_builder();
   auto func_nodes = builder->build_functions(root_node, source);
   scored.ignore_hits = builder->ignore_hits();
+  auto attach_suppressed = [&](FunctionSpan& span) {
+    for (const auto& hit : scored.ignore_hits) {
+      if (hit.whole_function || hit.rules.empty()) continue;
+      if (hit.def_start_byte < span.start_byte ||
+          hit.def_start_byte > span.end_byte)
+        continue;
+      for (const auto& rule : hit.rules)
+        if (std::ranges::find(span.suppressed_rules, rule) ==
+            span.suppressed_rules.end())
+          span.suppressed_rules.push_back(rule);
+    }
+  };
   GSGNode module_node;
   if (include_module)
     module_node = builder->build_module(root_node, source, check_script);
@@ -220,21 +233,23 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
       lines.push_back(build_line_complexity_from_loc(r.call, 1));
     }
     functions_complexity += c;
-    scored.spans.push_back(
-      FunctionSpan{.name = fn.name,
-                   .start_row = fn.loc.row,
-                   .end_row = row_for_byte(starts, fn.loc.end_byte),
-                   .complexity = c,
-                   .start_byte = fn.loc.start_byte,
-                   .end_byte = fn.loc.end_byte});
-    scored.functions.push_back(
-      FunctionComplexity{.name = fn.name,
-                         .complexity = c,
-                         .row = fn.loc.row,
-                         .start_col = fn.loc.start_col,
-                         .end_col = fn.loc.end_col,
-                         .lines = std::move(lines),
-                         .end_row = row_for_byte(starts, fn.loc.end_byte)});
+    FunctionSpan span{.name = fn.name,
+                      .start_row = fn.loc.row,
+                      .end_row = row_for_byte(starts, fn.loc.end_byte),
+                      .complexity = c,
+                      .start_byte = fn.loc.start_byte,
+                      .end_byte = fn.loc.end_byte};
+    attach_suppressed(span);
+    scored.spans.push_back(span);
+    FunctionComplexity fc{.name = fn.name,
+                          .complexity = c,
+                          .row = fn.loc.row,
+                          .start_col = fn.loc.start_col,
+                          .end_col = fn.loc.end_col,
+                          .lines = std::move(lines),
+                          .end_row = row_for_byte(starts, fn.loc.end_byte)};
+    fc.suppressed_rule_ids = span.suppressed_rules;
+    scored.functions.push_back(std::move(fc));
   }
   if (include_module) {
     auto [module_complexity, module_lines] =
@@ -312,6 +327,7 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
     }
     if (spans != nullptr) {
       for (const auto& hit : hits) {
+        if (!hit.whole_function) continue;
         const FunctionSpan* match = nullptr;
         for (const auto& span : *spans) {
           if (hit.def_start_byte < span.start_byte ||

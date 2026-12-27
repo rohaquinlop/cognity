@@ -11,8 +11,8 @@ ported). Deferred behavior names its owning issue.
 |---|---|---|
 | `[PATHS]...` | port | Paths are scanned recursively; unsupported extensions are skipped. |
 | `-e, --exclude <EXCLUDE>` | port | Repeatable comma-separated list. Cognity keeps `-x` as an old alias. |
-| `--select <SELECT>` | adapt | Parsed into `CLI_ARGUMENTS.select`. Rule behavior is deferred to #52; rejected on Python until #52, inert on non-Python languages. |
-| `--ignore <IGNORE>` | adapt | Parsed into `CLI_ARGUMENTS.ignore`. Rule behavior is deferred to #52; rejected on Python until #52, inert on non-Python languages. |
+| `--select <SELECT>` | port | Selects rule IDs or groups (`complexity`, `readability`), case-insensitively. Python rules only; inert on non-Python languages. |
+| `--ignore <IGNORE>` | port | Ignores rule IDs or groups (`complexity`, `readability`), case-insensitively, and wins over `--select`. Python rules only; inert on non-Python languages. |
 | `--max-complexity-allowed <N>` | port | Cognity keeps `--max-complexity` and `-mx` as old aliases. |
 | `--snapshot-create[=bool]` | port | Writes `complexipy-snapshot.json` with functions above the threshold. Preserves entries for files outside the run, drops deleted files on rewrite, and keys duplicate names as `name#2`, `name#3`. |
 | `--snapshot-ignore[=bool]` | port | Skips snapshot comparison and rewriting, falling back to the absolute threshold. |
@@ -29,18 +29,27 @@ ported). Deferred behavior names its owning issue.
 | `--staged[=bool]` | port | Compares the git index against `HEAD` or the selected reference. Outside a git repository it warns and the staged diff does not decide the exit code. |
 | `-t, --top <TOP>` | port | Positive count; forces descending display order and truncates console output. |
 | `--plain[=bool]` | port | Prints `path:line function complexity` lines and suppresses banners/table output. Conflicts with `--quiet` on presence, even with `=false`. Escapes control and bidirectional characters. |
-| `--suggest-refactors[=bool]` | adapt | Parsed; behavior is deferred to #52. Rejected on Python until #52, inert on non-Python languages. |
-| `--fix[=bool]` | adapt | Parsed; behavior is deferred to #52. Rejected on Python until #52, inert on non-Python languages. |
-| `--dry-run[=bool]` | adapt | Parsed; behavior is deferred to #52. Rejected on Python until #52, inert on non-Python languages. |
+| `--suggest-refactors[=bool]` | port | Shows refactor plans in text and JSON (`refactor_plans`). Python rules only; inert on non-Python languages. |
+| `--fix[=bool]` | port | Applies only safe, spliceable suggestions to functions above the threshold, rechecks the threshold each pass, and validates the parse. Preserves the declared encoding and source syntax. Python rules only; inert on non-Python languages. |
+| `--dry-run[=bool]` | port | Prints the planned diff without writing files and implies `--suggest-refactors`. Python rules only; inert on non-Python languages. |
 | `--check-script[=bool]` | port | Landed in #40; includes module scope and the `<module>` row. |
 | `--no-ignore[=bool]` | port | Includes functions suppressed by inline markers from #41. |
 | `--report-ignored[=bool]` | port | Lists suppressed locations from the shared builder ignore scanner, skipped files, and writes `complexipy-ignored.json` when JSON output is selected. Quiet mode still writes the JSON file and prints the saved-path notice. |
 | `--force-exclude[=bool]` | port | Applies `--exclude` patterns to explicit file arguments using discovery from #46. Missing or unreadable explicit inputs still fail with exit 1. Empty success is allowed only when an explicit file was actually excluded. |
 | `--isolated[=bool]` | port | Skips config loading; conflicts with `--config`. |
 | `--config <PATH>` | port | Loads only the named config file using #48 validation. |
-| `--explain <RULE>` | adapt | Parsed and rejected until #52 lands the rule registry. |
+| `--explain <RULE>` | port | Prints rule metadata. Unknown IDs exit 1 and list valid rule IDs. |
 | `-h, --help` | port | Lists implemented and reserved options. |
 | `-V, --version` | port | Cognity keeps long `--version` and adds `-V`. |
+
+## Refactoring rules and plan model
+
+Refactoring rules use the language-neutral rule and plan model in
+`include/refactor_rules.h`. Language providers register with the rule registry;
+no Python syntax belongs in shared rule types. Python is the only registered
+provider now and implements rules compatible with Complexipy 9.0.0. Rule flags
+are inert on languages without a provider. Inline bracketed markers such as
+`# complexipy: ignore[C007]` suppress specific rule IDs only.
 
 ## Cognity extensions kept
 
@@ -75,10 +84,12 @@ Complexipy. Console output escapes control and bidirectional characters.
 
 Exit codes match Complexipy 9.0.0: `0` success, `1` threshold failure or run
 error, and `2` CLI usage or parse error. `scripts/check.sh` keeps its own exit
-codes. Config keys owned by #52 are validated and warn that they are ignored
-until #52 lands. The #53 keys (`snapshot-create`, `snapshot-ignore`,
-`cache-dir`, and `[diff]`) apply; config values that change the gate print a
-warning unless a CLI flag or `--isolated` pins the run.
+codes. Config keys `select` and `ignore` configure rule selection for the
+Python rule provider. `--suggest-refactors`, `--fix`, `--dry-run`, and
+`--explain` are CLI-only; config keys with those names are ignored. The #53
+keys (`snapshot-create`, `snapshot-ignore`, `cache-dir`, and `[diff]`) apply;
+config values that change the gate print a warning unless a CLI flag or
+`--isolated` pins the run.
 
 ## Diff, snapshot, and cache
 

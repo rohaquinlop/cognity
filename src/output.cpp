@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 #include <iomanip>
 #include <ranges>
 #include <utility>
@@ -197,9 +198,9 @@ static void filter_rows(std::vector<Row>& rows, int max_complexity_allowed,
 
 std::string render_json(std::vector<Row> rows, SortType /*sort*/,
                         int max_complexity_allowed, bool ignore_complexity,
-                        DetailType detail, bool failed) {
+                        DetailType detail, bool failed, bool include_plans) {
   filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed);
-  return serialize_json(rows);
+  return serialize_json(rows, include_plans);
 }
 
 std::string render_csv(std::vector<Row> rows, SortType sort,
@@ -223,10 +224,180 @@ void print_csv(std::vector<Row> rows, SortType sort, int max_complexity_allowed,
                           ignore_complexity, detail, false);
 }
 
+namespace {
+
+std::vector<std::string> read_source_lines(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in.is_open()) return {};
+  std::string content((std::istreambuf_iterator<char>(in)),
+                      std::istreambuf_iterator<char>());
+  std::vector<std::string> lines;
+  size_t pos = 0;
+  while (pos < content.size()) {
+    size_t end = pos;
+    while (end < content.size() && content[end] != '\r' && content[end] != '\n')
+      ++end;
+    lines.push_back(content.substr(pos, end - pos));
+    if (end >= content.size()) break;
+    if (content[end] == '\r' && end + 1 < content.size() &&
+        content[end + 1] == '\n')
+      pos = end + 2;
+    else
+      pos = end + 1;
+  }
+  return lines;
+}
+
+std::string snippet_lines(const std::string& code, unsigned int start_line) {
+  std::vector<std::string> lines;
+  size_t pos = 0;
+  while (pos < code.size()) {
+    size_t end = pos;
+    while (end < code.size() && code[end] != '\r' && code[end] != '\n') ++end;
+    lines.push_back(code.substr(pos, end - pos));
+    if (end >= code.size()) break;
+    if (code[end] == '\r' && end + 1 < code.size() && code[end + 1] == '\n')
+      pos = end + 2;
+    else
+      pos = end + 1;
+  }
+  std::string out;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (i > 0) out.push_back('\n');
+    out += "          " + std::string(12, ' ');
+    const std::string number = std::to_string(start_line + i);
+    if (number.size() < 4) out += std::string(4 - number.size(), ' ');
+    out += number + " | " + escape_controls(lines[i]);
+  }
+  return out;
+}
+
+void print_plan_block(const Row& row,
+                      const std::vector<std::string>& source_lines) {
+  const auto& plans = row.fn.refactor_plans;
+  if (plans.empty()) return;
+  std::cout << "\n      Refactor Suggestions:\n";
+  if (plans.size() > 1) {
+    std::cout << "      Each estimate is independent and assumes applying that "
+                 "suggestion alone -- they don't sum.\n";
+  }
+  for (size_t i = 0; i < plans.size(); ++i) {
+    const RefactorPlan& plan = plans[i];
+    std::cout << "\n      [" << (i + 1) << "] " << escape_controls(plan.rule_id)
+              << ' ' << escape_controls(plan.title) << '\n';
+    std::cout << "          --> " << escape_controls(row.file) << ':'
+              << plan.line_start << ':' << plan.column_start << '\n';
+    if (plan.column_start > 0 && plan.line_start >= 1 &&
+        plan.line_start <= source_lines.size()) {
+      const std::string& source_line = source_lines[plan.line_start - 1];
+      size_t byte_index = source_line.size();
+      size_t column = 1;
+      for (size_t j = 0; j < source_line.size(); ++j) {
+        const auto c = static_cast<unsigned char>(source_line[j]);
+        if ((c & 0xC0u) != 0x80u) {
+          if (column == plan.column_start) {
+            byte_index = j;
+            break;
+          }
+          ++column;
+        }
+      }
+      const std::string tail = source_line.substr(byte_index);
+      size_t width = 0;
+      while (width < tail.size() && (tail[width] == ' ' || tail[width] == '\t'))
+        ++width;
+      std::string trimmed = tail.substr(width);
+      while (!trimmed.empty() &&
+             std::isspace(static_cast<unsigned char>(trimmed.back())))
+        trimmed.pop_back();
+      std::string gutter = "          ";
+      std::string number = std::to_string(plan.line_start);
+      if (number.size() < 5) gutter += std::string(5 - number.size(), ' ');
+      gutter += number + " | ";
+      std::string blank = "          " + std::string(5 + 1, ' ') + "| ";
+      std::cout << "          " << blank << '\n';
+      std::cout << "          " << gutter << escape_controls(source_line)
+                << '\n';
+      std::cout << "          " << blank
+                << std::string(
+                     plan.column_start > 0 ? plan.column_start - 1 : 0, ' ')
+                << std::string(trimmed.size(), '^') << '\n';
+      std::cout << "          " << blank << '\n';
+    }
+    std::cout << "          Category: " << category_icon(plan.category) << ' '
+              << rule_category_name(plan.category)
+              << " | Applicability: " << applicability_icon(plan.applicability)
+              << ' ' << applicability_name(plan.applicability) << '\n';
+    std::cout << "          Lines " << plan.line_start << '-' << plan.line_end
+              << " -> "
+              << (plan.reduction_is_measured ? "Reduction: -"
+                                             : "Estimated reduction: -~")
+              << plan.estimated_reduction << " complexity ("
+              << plan.current_complexity << " -> "
+              << plan.estimated_complexity_after << ")\n";
+    if (!plan.description.empty())
+      std::cout << "\n          " << escape_controls(plan.description) << '\n';
+    if (!plan.explanation.empty())
+      std::cout << "\n          > " << escape_controls(plan.explanation)
+                << '\n';
+    if (plan.suggestion.has_value()) {
+      const auto& suggestion = *plan.suggestion;
+      std::cout << "\n          Suggestion: "
+                << applicability_icon(suggestion.applicability) << ' '
+                << applicability_name(suggestion.applicability) << '\n';
+      if (!suggestion.description.empty())
+        std::cout << "          " << escape_controls(suggestion.description)
+                  << '\n';
+      if (plan.line_start >= 1 && plan.line_end <= source_lines.size() &&
+          plan.line_start <= plan.line_end) {
+        std::string original;
+        for (unsigned int line = plan.line_start; line <= plan.line_end;
+             ++line) {
+          if (line > plan.line_start) original.push_back('\n');
+          original += source_lines[line - 1];
+        }
+        if (!original.empty()) {
+          std::cout << "\n          Original:\n"
+                    << snippet_lines(original, plan.line_start) << '\n';
+        }
+      }
+      for (const auto& insertion : suggestion.insertions) {
+        std::cout << "\n          Insert before line " << insertion.before_line
+                  << ":\n"
+                  << snippet_lines(insertion.text, insertion.before_line)
+                  << '\n';
+      }
+      if (!suggestion.replacement.empty()) {
+        std::cout << "\n          Replacement:\n"
+                  << snippet_lines(suggestion.replacement, plan.line_start)
+                  << '\n';
+      }
+    } else if (plan.help.has_value()) {
+      std::cout << "\n          Help:\n          "
+                << escape_controls(*plan.help) << '\n';
+    }
+    if (!plan.doc_url.empty() || !plan.references.empty()) {
+      std::cout << "\n          References:\n";
+      if (!plan.doc_url.empty())
+        std::cout << "            " << escape_controls(plan.doc_url) << '\n';
+      for (const auto& ref : plan.references)
+        std::cout << "            " << escape_controls(ref) << '\n';
+    }
+  }
+  if (row.fn.additional_refactor_plans > 0) {
+    std::cout << "\n      ... and " << row.fn.additional_refactor_plans
+              << (row.fn.additional_refactor_plans == 1 ? " more suggestion"
+                                                        : " more suggestions")
+              << '\n';
+  }
+}
+
+}  // namespace
+
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
                  int max_complexity_allowed, bool ignore_complexity, bool quiet,
                  DetailType detail, bool failed, bool plain, int top,
-                 ColorMode color) {
+                 ColorMode color, bool suggest_refactors) {
   // Quiet mode: suppress all output entirely
   if (quiet) return;
 
@@ -253,9 +424,24 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   }
 
   if (plain) {
-    for (const auto& r : rows)
+    for (const auto& r : rows) {
       std::cout << escape_controls(r.file) << ':' << row_line_start(r) << ' '
                 << escape_controls(r.fn.name) << ' ' << r.fn.complexity << '\n';
+      if (suggest_refactors) {
+        for (const auto& plan : r.fn.refactor_plans) {
+          const char* qualifier = plan.reduction_is_measured ? "" : "~";
+          std::cout << "  " << escape_controls(plan.rule_id) << ' '
+                    << escape_controls(plan.title) << " (-" << qualifier
+                    << plan.estimated_reduction << ")\n";
+        }
+        if (r.fn.additional_refactor_plans > 0) {
+          std::cout << "  ... and " << r.fn.additional_refactor_plans
+                    << (r.fn.additional_refactor_plans == 1
+                          ? " more suggestion\n"
+                          : " more suggestions\n");
+        }
+      }
+    }
     return;
   }
 
@@ -337,6 +523,9 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
       }
     }
     std::cout << '\n';
+    if (suggest_refactors && !r.fn.refactor_plans.empty()) {
+      print_plan_block(r, read_source_lines(r.file));
+    }
   }
 }
 
