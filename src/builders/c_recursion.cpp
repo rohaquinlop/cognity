@@ -83,25 +83,30 @@ Kind param_kind(TSNode p, const string& src) {
   return Kind::Unknown;
 }
 
-Kind argument_kind(TSNode a, const string& src) {
-  string_view t = type_of(a);
-  if (t == "unary_expression") {
-    const string_view op = slice(src, field(a, "operator"));
-    TSNode arg = field(a, "argument");
-    return (op == "-" || op == "+") && type_of(arg) == "number_literal"
-             ? argument_kind(arg, src)
-             : Kind::Unknown;
-  }
-  if (t == "char_literal") return Kind::Char;
-  if (t == "true" || t == "false") return Kind::Bool;
-  if (t != "number_literal") return Kind::Unknown;
-  string_view text = slice(src, a);
+Kind number_literal_kind(string_view text) {
   if (text.starts_with('-') || text.starts_with('+')) text.remove_prefix(1);
   if (text.starts_with("0x") || text.starts_with("0X"))
     return text.find_first_of("pP") != string_view::npos ? Kind::Floating
                                                          : Kind::Integer;
   return text.find_first_of(".eE") != string_view::npos ? Kind::Floating
                                                         : Kind::Integer;
+}
+
+Kind unary_argument_kind(TSNode a, const string& src) {
+  const string_view op = slice(src, field(a, "operator"));
+  TSNode arg = field(a, "argument");
+  if ((op == "-" || op == "+") && type_of(arg) == "number_literal")
+    return number_literal_kind(slice(src, arg));
+  return Kind::Unknown;
+}
+
+Kind argument_kind(TSNode a, const string& src) {
+  string_view t = type_of(a);
+  if (t == "unary_expression") return unary_argument_kind(a, src);
+  if (t == "char_literal") return Kind::Char;
+  if (t == "true" || t == "false") return Kind::Bool;
+  if (t != "number_literal") return Kind::Unknown;
+  return number_literal_kind(slice(src, a));
 }
 
 void signature(TSNode def, const string& src, Def& d) {
@@ -167,6 +172,58 @@ bool is_region(string_view t) {
          t == "catch_clause" || t == "lambda_expression";
 }
 
+bool is_local_declaration_node(string_view t) {
+  return t == "parameter_declaration" ||
+         t == "optional_parameter_declaration" || t == "declaration";
+}
+
+bool skip_function_declarator(TSNode cur, string_view t) {
+  if (t == "function_declarator") return true;
+  return t == "abstract_function_declarator" &&
+         type_of(ts_node_parent(cur)) != "lambda_expression";
+}
+
+void collect_loop_locals(TSNode cur, const string& src,
+                         std::vector<Local>& out) {
+  TSNode body = field(cur, "body");
+  if (ts_node_is_null(body)) return;
+  TSNode decl = innermost_declarator(field(cur, "declarator"), true);
+  if (ts_node_is_null(decl)) return;
+  const bool binding = type_of(decl) == "structured_binding_declarator";
+  const uint32_t k = binding ? ts_node_named_child_count(decl) : 1;
+  for (uint32_t i = 0; i < k; ++i) {
+    TSNode name = binding ? ts_node_named_child(decl, i) : decl;
+    if (type_of(name) != "identifier") continue;
+    out.push_back({.name = string(slice(src, name)),
+                   .from = ts_node_start_byte(body),
+                   .start = ts_node_start_byte(cur),
+                   .end = ts_node_end_byte(cur)});
+  }
+}
+
+bool is_declarator_field(TSNode cur, uint32_t i) {
+  const char* f = ts_node_field_name_for_child(cur, i);
+  return f && string_view(f) == "declarator";
+}
+
+void collect_declarator_locals(TSNode cur, TSNode reg, const string& src,
+                               std::vector<Local>& out) {
+  const string_view t = type_of(cur);
+  if (!is_local_declaration_node(t)) return;
+  uint32_t m = ts_node_child_count(cur);
+  for (uint32_t i = 0; i < m; ++i) {
+    if (!is_declarator_field(cur, i)) continue;
+    TSNode decl = ts_node_child(cur, i);
+    if (t == "declaration" && declares_function(decl)) continue;
+    TSNode name = declared_name(decl);
+    if (ts_node_is_null(name)) continue;
+    out.push_back({.name = string(slice(src, name)),
+                   .from = ts_node_end_byte(name),
+                   .start = ts_node_start_byte(reg),
+                   .end = ts_node_end_byte(reg)});
+  }
+}
+
 void collect_locals(TSNode n, TSNode region, const string& src,
                     std::vector<Local>& out) {
   if (ts_node_is_null(n)) return;
@@ -176,41 +233,10 @@ void collect_locals(TSNode n, TSNode region, const string& src,
     stack.pop_back();
     string_view t = type_of(cur);
     if (is_region(t)) reg = cur;
-    if (t == "function_declarator" ||
-        (t == "abstract_function_declarator" &&
-         type_of(ts_node_parent(cur)) != "lambda_expression"))
-      continue;
-    TSNode body = t == "for_range_loop" ? field(cur, "body") : TSNode{};
-    if (!ts_node_is_null(body)) {
-      TSNode decl = innermost_declarator(field(cur, "declarator"), true);
-      const bool binding = !ts_node_is_null(decl) &&
-                           type_of(decl) == "structured_binding_declarator";
-      const uint32_t k = binding ? ts_node_named_child_count(decl) : 1;
-      for (uint32_t i = 0; i < k && !ts_node_is_null(decl); ++i) {
-        TSNode name = binding ? ts_node_named_child(decl, i) : decl;
-        if (type_of(name) != "identifier") continue;
-        out.push_back({.name = string(slice(src, name)),
-                       .from = ts_node_start_byte(body),
-                       .start = ts_node_start_byte(cur),
-                       .end = ts_node_end_byte(cur)});
-      }
-    }
-    if (t == "parameter_declaration" || t == "optional_parameter_declaration" ||
-        t == "declaration") {
-      uint32_t m = ts_node_child_count(cur);
-      for (uint32_t i = 0; i < m; ++i) {
-        const char* f = ts_node_field_name_for_child(cur, i);
-        if (!f || string_view(f) != "declarator") continue;
-        TSNode decl = ts_node_child(cur, i);
-        if (t == "declaration" && declares_function(decl)) continue;
-        TSNode name = declared_name(decl);
-        if (!ts_node_is_null(name))
-          out.push_back({.name = string(slice(src, name)),
-                         .from = ts_node_end_byte(name),
-                         .start = ts_node_start_byte(reg),
-                         .end = ts_node_end_byte(reg)});
-      }
-    }
+    if (skip_function_declarator(cur, t)) continue;
+    if (t == "for_range_loop") collect_loop_locals(cur, src, out);
+    if (is_local_declaration_node(t))
+      collect_declarator_locals(cur, reg, src, out);
     uint32_t m = ts_node_named_child_count(cur);
     for (uint32_t i = 0; i < m; ++i)
       stack.emplace_back(ts_node_named_child(cur, i), reg);
@@ -235,6 +261,32 @@ std::vector<Kind> argument_kinds(TSNode call, const string& src) {
   return kinds;
 }
 
+bool has_unknown_kind(const std::vector<Kind>& kinds) {
+  for (Kind k : kinds)
+    if (k == Kind::Unknown) return true;
+  return false;
+}
+
+struct CandidateMatch {
+  bool exact{false};
+  bool mismatch{false};
+};
+
+CandidateMatch match_candidate(const Def& def, const std::vector<Kind>& kinds) {
+  const std::vector<Kind>& params = def.params;
+  bool match = false;
+  CandidateMatch result;
+  for (std::size_t i = 0; i < kinds.size() && i < params.size(); ++i) {
+    if (params[i] == Kind::Unknown) continue;
+    if (params[i] == kinds[i])
+      match = true;
+    else
+      result.mismatch = true;
+  }
+  result.exact = match && !result.mismatch;
+  return result;
+}
+
 /**
  * Narrows C++ overloads by literal argument kinds. A candidate is dropped
  * only for a known parameter kind that differs from the argument, and only
@@ -244,28 +296,148 @@ std::vector<Kind> argument_kinds(TSNode call, const string& src) {
 void narrow_by_kinds(const std::vector<Def>& defs,
                      const std::vector<Kind>& kinds,
                      std::vector<std::size_t>& out) {
-  if (out.size() < 2 ||
-      std::ranges::any_of(kinds, [](Kind k) { return k == Kind::Unknown; }))
-    return;
+  if (out.size() < 2 || has_unknown_kind(kinds)) return;
   std::vector<bool> mismatch(out.size(), false);
   bool exact = false;
   for (std::size_t c = 0; c < out.size(); ++c) {
-    const std::vector<Kind>& params = defs[out[c]].params;
-    bool match = false;
-    for (std::size_t i = 0; i < kinds.size() && i < params.size(); ++i) {
-      if (params[i] == Kind::Unknown) continue;
-      if (params[i] == kinds[i])
-        match = true;
-      else
-        mismatch[c] = true;
-    }
-    exact = exact || (match && !mismatch[c]);
+    const CandidateMatch result = match_candidate(defs[out[c]], kinds);
+    mismatch[c] = result.mismatch;
+    exact = exact || result.exact;
   }
   if (!exact) return;
   std::vector<std::size_t> kept;
   for (std::size_t c = 0; c < out.size(); ++c)
     if (!mismatch[c]) kept.push_back(out[c]);
   out = std::move(kept);
+}
+
+void index_functions(
+  const std::vector<GSGNode>& funcs,
+  std::unordered_map<uint32_t, std::size_t>& by_start,
+  std::unordered_map<string, std::vector<std::size_t>>& by_name,
+  std::vector<Def>& defs, std::vector<uint32_t>& starts) {
+  for (std::size_t i = 0; i < funcs.size(); ++i) {
+    starts[i] = funcs[i].loc.start_byte;
+    by_start[starts[i]] = i;
+    defs[i].name = funcs[i].name;
+    defs[i].scope = scope_of(funcs[i].name);
+    by_name[funcs[i].name].push_back(i);
+  }
+}
+
+bool arity_matches(const Def& def, uint32_t args) {
+  if (args < def.min_args) return false;
+  return def.max_args == kVariadic || args <= def.max_args;
+}
+
+std::vector<std::size_t> matching_overloads(const std::vector<std::size_t>& ids,
+                                            const std::vector<Def>& defs,
+                                            const std::vector<Kind>& kinds,
+                                            bool cpp) {
+  const auto args = static_cast<uint32_t>(kinds.size());
+  std::vector<std::size_t> out;
+  for (std::size_t id : ids)
+    if (arity_matches(defs[id], args)) out.push_back(id);
+  if (cpp) narrow_by_kinds(defs, kinds, out);
+  return out;
+}
+
+std::vector<std::size_t> resolve_in_scope(
+  const std::string& scope, const std::string& name,
+  const std::vector<Kind>& kinds,
+  const std::unordered_map<string, std::vector<std::size_t>>& by_name,
+  const std::vector<Def>& defs, bool cpp) {
+  std::string prefix = scope;
+  while (true) {
+    std::string key = prefix;
+    if (!key.empty()) key += "::";
+    key += name;
+    auto it = by_name.find(key);
+    if (it != by_name.end())
+      return matching_overloads(it->second, defs, kinds, cpp);
+    if (prefix.empty()) return {};
+    prefix = scope_of(prefix);
+  }
+}
+
+std::string call_target_name(TSNode call, TSNode fn,
+                             const std::vector<Local>& locals,
+                             const std::string& src) {
+  const string_view ft = type_of(fn);
+  if (ft == "qualified_identifier") return std::string(slice(src, fn));
+  if (ft == "identifier") {
+    string name(slice(src, fn));
+    if (!hidden(locals, name, ts_node_start_byte(call))) return name;
+    return {};
+  }
+  if (ft == "field_expression" && type_of(field(fn, "argument")) == "this")
+    return std::string(slice(src, field(fn, "field")));
+  return {};
+}
+
+void add_call_edges(
+  TSNode call, std::size_t owner, const std::string& src, bool cpp,
+  const std::unordered_map<string, std::vector<std::size_t>>& by_name,
+  const std::vector<Def>& defs, const std::vector<std::vector<Local>>& locals,
+  std::vector<std::vector<CallEdge>>& edges) {
+  TSNode fn = field(call, "function");
+  const string name = call_target_name(call, fn, locals[owner], src);
+  if (name.empty()) return;
+  const auto kinds = argument_kinds(call, src);
+  const auto callees =
+    resolve_in_scope(defs[owner].scope, name, kinds, by_name, defs, cpp);
+  for (std::size_t callee : callees)
+    edges[owner].push_back(
+      {.callee = callee, .call = ExprBuilderBase::loc(call)});
+}
+
+void collect_definition_info(
+  TSNode root, std::size_t function_count, const std::string& src,
+  const std::unordered_map<uint32_t, std::size_t>& by_start,
+  std::vector<Def>& defs, std::vector<std::vector<Local>>& locals) {
+  std::vector<std::pair<TSNode, std::size_t>> stack{{root, function_count}};
+  while (!stack.empty()) {
+    auto [n, owner] = stack.back();
+    stack.pop_back();
+    const string_view t = type_of(n);
+    if (t == "function_definition") {
+      auto it = by_start.find(ts_node_start_byte(n));
+      if (it != by_start.end()) {
+        owner = it->second;
+        signature(n, src, defs[owner]);
+        collect_locals(
+          field(function_declarator(field(n, "declarator")), "parameters"), n,
+          src, locals[owner]);
+        collect_locals(field(n, "body"), n, src, locals[owner]);
+      }
+    }
+    uint32_t m = ts_node_named_child_count(n);
+    for (uint32_t i = m; i > 0; --i)
+      stack.emplace_back(ts_node_named_child(n, i - 1), owner);
+  }
+}
+
+void collect_call_edges(
+  TSNode root, std::size_t function_count, const std::string& src, bool cpp,
+  const std::unordered_map<uint32_t, std::size_t>& by_start,
+  const std::unordered_map<string, std::vector<std::size_t>>& by_name,
+  const std::vector<Def>& defs, const std::vector<std::vector<Local>>& locals,
+  std::vector<std::vector<CallEdge>>& edges) {
+  std::vector<std::pair<TSNode, std::size_t>> stack{{root, function_count}};
+  while (!stack.empty()) {
+    auto [n, owner] = stack.back();
+    stack.pop_back();
+    const string_view t = type_of(n);
+    if (t == "function_definition") {
+      auto it = by_start.find(ts_node_start_byte(n));
+      if (it != by_start.end()) owner = it->second;
+    } else if (t == "call_expression" && owner < function_count) {
+      add_call_edges(n, owner, src, cpp, by_name, defs, locals, edges);
+    }
+    uint32_t m = ts_node_named_child_count(n);
+    for (uint32_t i = m; i > 0; --i)
+      stack.emplace_back(ts_node_named_child(n, i - 1), owner);
+  }
 }
 
 }  // namespace
@@ -278,79 +450,11 @@ std::vector<RecursiveDef> CLikeGSGBuilder::recursive_defs(TSNode root,
   std::unordered_map<string, std::vector<std::size_t>> by_name;
   std::vector<Def> defs(funcs.size());
   std::vector<uint32_t> starts(funcs.size());
-  for (std::size_t i = 0; i < funcs.size(); ++i) {
-    starts[i] = funcs[i].loc.start_byte;
-    by_start[starts[i]] = i;
-    defs[i].name = funcs[i].name;
-    defs[i].scope = scope_of(funcs[i].name);
-    by_name[funcs[i].name].push_back(i);
-  }
-
-  auto text = [&](TSNode n) { return string(slice(src, n)); };
-  auto resolve = [&](
-                   const string& scope, const string& name,
-                   const std::vector<Kind>& kinds) -> std::vector<std::size_t> {
-    const auto args = static_cast<uint32_t>(kinds.size());
-    string prefix = scope;
-    while (true) {
-      string key = prefix;
-      if (!key.empty()) key += "::";
-      key += name;
-      auto it = by_name.find(key);
-      if (it != by_name.end()) {
-        std::vector<std::size_t> out;
-        for (std::size_t id : it->second)
-          if (args >= defs[id].min_args &&
-              (defs[id].max_args == kVariadic || args <= defs[id].max_args))
-            out.push_back(id);
-        if (cpp_) narrow_by_kinds(defs, kinds, out);
-        return out;
-      }
-      if (prefix.empty()) return {};
-      prefix = scope_of(prefix);
-    }
-  };
-
+  index_functions(funcs, by_start, by_name, defs, starts);
   std::vector<std::vector<CallEdge>> edges(funcs.size());
   std::vector<std::vector<Local>> locals(funcs.size());
-  for (const bool calls : {false, true}) {
-    std::vector<std::pair<TSNode, std::size_t>> stack{{root, funcs.size()}};
-    while (!stack.empty()) {
-      auto [n, owner] = stack.back();
-      stack.pop_back();
-      string_view t = type_of(n);
-      if (t == "function_definition") {
-        auto it = by_start.find(ts_node_start_byte(n));
-        if (it != by_start.end()) {
-          owner = it->second;
-          if (!calls) {
-            signature(n, src, defs[owner]);
-            collect_locals(
-              field(function_declarator(field(n, "declarator")), "parameters"),
-              n, src, locals[owner]);
-            collect_locals(field(n, "body"), n, src, locals[owner]);
-          }
-        }
-      } else if (calls && t == "call_expression" && owner < funcs.size()) {
-        TSNode fn = field(n, "function");
-        string_view ft = type_of(fn);
-        string name;
-        if (ft == "qualified_identifier" ||
-            (ft == "identifier" &&
-             !hidden(locals[owner], text(fn), ts_node_start_byte(n))))
-          name = text(fn);
-        else if (ft == "field_expression" &&
-                 type_of(field(fn, "argument")) == "this")
-          name = text(field(fn, "field"));
-        if (!name.empty())
-          for (std::size_t callee :
-               resolve(defs[owner].scope, name, argument_kinds(n, src)))
-            edges[owner].push_back({.callee = callee, .call = loc(n)});
-      }
-      uint32_t m = ts_node_named_child_count(n);
-      for (uint32_t i = m; i > 0; --i)
-        stack.emplace_back(ts_node_named_child(n, i - 1), owner);
-    }
-  }
+  collect_definition_info(root, funcs.size(), src, by_start, defs, locals);
+  collect_call_edges(root, funcs.size(), src, cpp_, by_start, by_name, defs,
+                     locals, edges);
   return recursive_defs_from_graph(starts, edges);
 }
