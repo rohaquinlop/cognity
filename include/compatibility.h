@@ -1,6 +1,10 @@
 #ifndef COMPATIBILITY_H
 #define COMPATIBILITY_H
 
+#ifndef COGNITY_VERSION
+#error "COGNITY_VERSION must be defined by the build"
+#endif
+
 // Compatibility identifiers for workflows written for Complexipy 9.0.0.
 // These values are stable compatibility contract. Keep them unchanged.
 // Cognity code, comments, and documentation use Cognity terms elsewhere.
@@ -108,15 +112,7 @@ inline const char* driver_name(bool compat_complexipy) {
 }
 
 inline const char* driver_version(bool compat_complexipy) {
-#ifndef COGNITY_VERSION
-  constexpr const char* kFallbackVersion = "0.1";
-#endif
-  if (compat_complexipy) return kDriverVersion;
-#ifdef COGNITY_VERSION
-  return COGNITY_VERSION;
-#else
-  return kFallbackVersion;
-#endif
+  return compat_complexipy ? kDriverVersion : COGNITY_VERSION;
 }
 
 inline const char* driver_uri(bool compat_complexipy) {
