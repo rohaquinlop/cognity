@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(cognity VERSION 0.1 LANGUAGES C CXX)
+project(cognity VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -287,4 +287,10 @@ add_test(
   COMMAND ${CMAKE_COMMAND}
     -DCOGNITY=$<TARGET_FILE:cognity>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_check_complexity.cmake
+)
+
+include(GNUInstallDirs)
+install(
+  TARGETS cognity cognity_lsp
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

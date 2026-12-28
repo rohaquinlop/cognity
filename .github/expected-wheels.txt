@@ -1,0 +1,12 @@
+# The wheel set a release is expected to publish.
+#
+# One entry per wheel, holding everything after the `cognity-<version>-`
+# prefix. The verification step in the wheels workflow compares the built set
+# against this file before anything reaches PyPI.
+#
+# A missing entry fails the release. An extra entry only warns.
+py3-none-macosx_11_0_arm64
+py3-none-macosx_11_0_x86_64
+py3-none-manylinux_2_28_aarch64
+py3-none-manylinux_2_28_x86_64
+py3-none-win_amd64
