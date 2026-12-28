@@ -4319,7 +4319,9 @@ static bool test_path_utils() {
         "component check should reject a parent");
   const auto trailing = lexical_root / "sub";
   const auto trailing_text =
-    trailing.string() + std::filesystem::path::preferred_separator;
+    trailing.string() +
+    std::string(1,
+                static_cast<char>(std::filesystem::path::preferred_separator));
   check(path_utils::normalize_path(trailing_text) == trailing,
         "normalize should remove a trailing separator");
 
