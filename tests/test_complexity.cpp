@@ -3880,26 +3880,27 @@ static bool run_cli_tests() {
         "compat gitlab shape and fingerprint");
       check(report::serialize_gitlab(rows, 5) == "[]\n", "gitlab empty report");
       auto sarif = parse_json_checked(report::serialize_sarif(rows, 2));
-      check(sarif["version"] == "2.1.0" &&
-              sarif["runs"][0]["tool"]["driver"]["name"] == "cognity" &&
-              sarif["runs"][0]["tool"]["driver"]["version"] == "0.1" &&
-              sarif["runs"][0]["tool"]["driver"]["informationUri"] ==
-                "https://github.com/rohaquinlop/cognity" &&
-              sarif["runs"][0]["tool"]["driver"]["rules"][0]["id"] == "CC001" &&
-              sarif["runs"][0]["tool"]["driver"]["rules"][0]["name"] ==
-                "CognitiveComplexity" &&
-              sarif["runs"][0]["tool"]["driver"]["rules"][0]["helpUri"] ==
-                "https://github.com/rohaquinlop/cognity/blob/main/README.md" &&
-              sarif["runs"][0]["results"].size() == 1 &&
-              sarif["runs"][0]["results"][0]["ruleId"] == "CC001" &&
-              sarif["runs"][0]["results"][0]["level"] == "warning" &&
-              sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
-                   ["region"]["endLine"] == 5 &&
-              sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
-                   ["region"]["startLine"] == 1 &&
-              sarif["runs"][0]["results"][0]["locations"][0]["logicalLocations"]
-                   [0]["name"] == "live",
-            "sarif default shape");
+      check(
+        sarif["version"] == "2.1.0" &&
+          sarif["runs"][0]["tool"]["driver"]["name"] == "cognity" &&
+          sarif["runs"][0]["tool"]["driver"]["version"] == COGNITY_VERSION &&
+          sarif["runs"][0]["tool"]["driver"]["informationUri"] ==
+            "https://github.com/rohaquinlop/cognity" &&
+          sarif["runs"][0]["tool"]["driver"]["rules"][0]["id"] == "CC001" &&
+          sarif["runs"][0]["tool"]["driver"]["rules"][0]["name"] ==
+            "CognitiveComplexity" &&
+          sarif["runs"][0]["tool"]["driver"]["rules"][0]["helpUri"] ==
+            "https://github.com/rohaquinlop/cognity/blob/main/README.md" &&
+          sarif["runs"][0]["results"].size() == 1 &&
+          sarif["runs"][0]["results"][0]["ruleId"] == "CC001" &&
+          sarif["runs"][0]["results"][0]["level"] == "warning" &&
+          sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+               ["region"]["endLine"] == 5 &&
+          sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+               ["region"]["startLine"] == 1 &&
+          sarif["runs"][0]["results"][0]["locations"][0]["logicalLocations"][0]
+               ["name"] == "live",
+        "sarif default shape");
       check(sarif["runs"][0]["results"][0]["partialFingerprints"].contains(
               "cognityFindingHash/v1") &&
               !sarif["runs"][0]["results"][0]["partialFingerprints"].contains(

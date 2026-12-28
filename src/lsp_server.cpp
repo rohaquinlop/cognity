@@ -19,6 +19,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../include/cognitive_complexity.h"
+#include "../include/compatibility.h"
 #include "../include/config.h"
 #include "../include/file_operations.h"
 #include "../include/languages.h"
@@ -37,11 +38,6 @@ namespace fs = std::filesystem;
 constexpr const char* kServerName = "cognity-lsp";
 constexpr size_t kMaxHeaderLineBytes = 8192;
 constexpr size_t kMaxFrameBytes = size_t{256} * 1024 * 1024;
-#ifdef COGNITY_VERSION
-constexpr const char* kServerVersion = COGNITY_VERSION;
-#else
-constexpr const char* kServerVersion = "0.1";
-#endif
 
 std::string to_lower_ascii(std::string text) {
   for (char& c : text) {
@@ -708,9 +704,10 @@ class Server {
   }
 
   void send_initialize_result(const json& id) {
-    const json result = {
-      {"capabilities", {{"textDocumentSync", 1}}},
-      {"serverInfo", {{"name", kServerName}, {"version", kServerVersion}}}};
+    const json result = {{"capabilities", {{"textDocumentSync", 1}}},
+                         {"serverInfo",
+                          {{"name", kServerName},
+                           {"version", compatibility::driver_version(false)}}}};
     send_result(id, result);
   }
 

@@ -238,7 +238,8 @@ target_link_libraries(cognity_tests PRIVATE
   tree_sitter
   nlohmann_json::nlohmann_json
 )
-target_compile_definitions(cognity_tests PRIVATE ${COGNITY_NODE_TYPES_DEFS})
+target_compile_definitions(cognity_tests PRIVATE ${COGNITY_NODE_TYPES_DEFS}
+  COGNITY_VERSION="${PROJECT_VERSION}")
 
 enable_testing()
 add_test(NAME cognity_complexity_tests COMMAND cognity_tests)
@@ -252,12 +253,14 @@ add_test(
   NAME cognity_cli_check_script
   COMMAND ${CMAKE_COMMAND}
     -DCOGNITY=$<TARGET_FILE:cognity>
+    -DPROJECT_VERSION=${PROJECT_VERSION}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_check_script.cmake
 )
 add_test(
   NAME cognity_cli_parity
   COMMAND ${CMAKE_COMMAND}
     -DCOGNITY=$<TARGET_FILE:cognity>
+    -DPROJECT_VERSION=${PROJECT_VERSION}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_parity.cmake
 )
 add_test(
