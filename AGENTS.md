@@ -7,6 +7,12 @@ languages.
 
 Read this file first. Then load only the context packs that the task needs:
 
+## Project status
+
+Cognity is unreleased. Do not label changes as breaking changes or add
+`BREAKING CHANGE:` notes to commits, pull requests, issues, or docs. There is
+no released Cognity API, output format, or config contract to preserve.
+
 - `.agents/context/architecture.md` — data flow, file ownership, and invariants.
 - `.agents/context/scoring.md` — paper rules, Complexipy parity, and language decisions.
 - `.agents/context/testing.md` — fixtures, rule tables, coverage gate, and proof.
