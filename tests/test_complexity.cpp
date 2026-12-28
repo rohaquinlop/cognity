@@ -4305,8 +4305,8 @@ static bool test_path_utils() {
     std::cerr << "Path utils test: " << message << "\n";
     ok = false;
   };
-  const std::filesystem::path lexical_root = "/tmp/project";
-  const std::filesystem::path lexical_sibling = "/tmp/project-other";
+  const std::filesystem::path lexical_root = "project";
+  const std::filesystem::path lexical_sibling = "project-other";
   check(path_utils::path_within_components(lexical_root, lexical_root),
         "component check should accept the root itself");
   check(
@@ -4315,9 +4315,12 @@ static bool test_path_utils() {
   check(
     !path_utils::path_within_components(lexical_root, lexical_sibling / "a.py"),
     "component check should reject a sibling prefix");
-  check(!path_utils::path_within_components(lexical_root, "/tmp"),
+  check(!path_utils::path_within_components(lexical_root / "sub", lexical_root),
         "component check should reject a parent");
-  check(path_utils::normalize_path("/tmp/project/") == "/tmp/project",
+  const auto trailing = lexical_root / "sub";
+  const auto trailing_text =
+    trailing.string() + std::filesystem::path::preferred_separator;
+  check(path_utils::normalize_path(trailing_text) == trailing,
         "normalize should remove a trailing separator");
 
   {
@@ -4344,6 +4347,8 @@ static bool test_path_utils() {
     check(!path_utils::is_within_project(project, project_sibling / "a.py"),
           "project check should reject an absolute sibling");
     check(!path_utils::is_within_project(project, "../project-sibling"),
+          "project check should reject a sibling escape");
+    check(!path_utils::is_within_project(project, ".."),
           "project check should reject a parent escape");
 
     std::filesystem::path ancestor;
