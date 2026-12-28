@@ -92,11 +92,20 @@ fs::path resolve_cache_dir(const std::string& invocation_path,
          compatibility::cache_dir_name(compat_complexipy);
 }
 
+fs::path normalize_path(fs::path path) {
+  path = path.lexically_normal();
+  while (path.has_parent_path() && path.filename().empty() &&
+         path != path.root_path())
+    path = path.parent_path();
+  return path;
+}
+
 bool is_within(const fs::path& root, const fs::path& candidate) {
   std::error_code ec;
-  const fs::path absolute_root = fs::weakly_canonical(root, ec);
+  const fs::path absolute_root = normalize_path(fs::weakly_canonical(root, ec));
   if (ec) return false;
-  const fs::path absolute_candidate = fs::weakly_canonical(candidate, ec);
+  const fs::path absolute_candidate =
+    normalize_path(fs::weakly_canonical(candidate, ec));
   if (ec) return false;
   auto root_it = absolute_root.begin();
   auto cand_it = absolute_candidate.begin();

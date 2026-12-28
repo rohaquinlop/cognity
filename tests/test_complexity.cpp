@@ -3287,6 +3287,26 @@ static bool run_cache_tests() {
   }
 
   {
+    ConfigTempDir dir("cache_relative_invocation");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    std::error_code ec;
+    const auto previous = std::filesystem::current_path(ec);
+    check(!ec, "relative cache test should read working directory");
+    if (!ec) {
+      std::filesystem::current_path(dir.path, ec);
+      check(!ec, "relative cache test should enter temp directory");
+      if (!ec) {
+        (void)remember_previous_functions(".", {"mod.py"}, make_files(),
+                                          std::nullopt);
+        std::filesystem::current_path(previous, ec);
+        check(!ec, "relative cache test should restore working directory");
+      }
+    }
+    check(std::filesystem::exists(dir.path / ".cognity_cache" / ".gitignore"),
+          "relative invocation path should create default cache files");
+  }
+
+  {
     ConfigTempDir dir("cache_compat");
     write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
     (void)remember_previous_functions(dir.path.string(), {"mod.py"},
