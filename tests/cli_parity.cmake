@@ -1,6 +1,9 @@
 if(NOT DEFINED COGNITY)
   message(FATAL_ERROR "COGNITY executable path is required")
 endif()
+if(NOT DEFINED PROJECT_VERSION)
+  message(FATAL_ERROR "PROJECT_VERSION is required")
+endif()
 
 set(work_dir "${CMAKE_CURRENT_BINARY_DIR}/cognity_cli_parity")
 file(REMOVE_RECURSE "${work_dir}")
