@@ -1,12 +1,15 @@
 # Cognity
 
-Minimal, fast cognitive complexity across languages — powered by Tree‑sitter.
+Cognity is a multi-language cognitive complexity tool. It uses Tree-sitter to
+parse Python, JavaScript, TypeScript/TSX, C, and C++, and reports cognitive
+complexity for each function.
 
 > Cognitive complexity measures how hard code is to understand.
 
-Use Cognity to scan code, list function‑level complexity, and keep reviews focused on what’s hardest to read.
+Use Cognity to scan code, list function-level complexity, and keep reviews
+focused on what is hardest to read.
 
-— [Installation](#installation) • [Quick Start](#quick-start) • [Configuration](#configuration) • [Build](#build)
+— [Installation](#installation) • [Quick Start](#quick-start) • [Configuration](#configuration) • [Refactoring Rules](docs/refactoring-rules.md) • [Compatibility](#compatibility-with-complexipy-900) • [Build](#build)
 
 ## Installation
 
@@ -79,13 +82,15 @@ cognity --help
 cognity lsp
 ```
 
+## Output and Ordering
+
 Output formats are `csv`, `json`, `gitlab`, and `sarif`. `--output -` writes
-one selected format to stdout. Without `--output`, output formats write
-`complexipy-results.<ext>` in the working directory. Report paths are relative
-to the invocation directory when files are inside it. `--plain` prints
-`path:line function complexity` lines. `--failed` filters to functions over the
-threshold. `--top N` shows the N highest-complexity functions. `--color`
-accepts `auto`, `yes`, or `no`.
+one selected format to stdout. Without `--output`, output formats write the
+compatibility file name `complexipy-results.<ext>` in the working directory.
+Report paths are relative to the invocation directory when files are inside
+it. `--plain` prints `path:line function complexity` lines. `--failed` filters
+to functions over the threshold. `--top N` shows the N highest-complexity
+functions. `--color` accepts `auto`, `yes`, or `no`.
 
 JSON, GitLab, and SARIF keep file and stored function order. CSV sorts by
 complexity; `asc` keeps stable tie order and `desc` reverses tie order.
@@ -98,67 +103,76 @@ Legacy `-json`/`-csv` aliases write JSON/CSV to stdout like
 Report paths, SARIF URIs, and fingerprints use the same normalized paths as
 machine reports. Console output escapes control and bidirectional characters.
 
-Exit codes match Complexipy 9.0.0: `0` success, `1` threshold failure or run
-error, and `2` CLI usage or parse error. `scripts/check.sh` keeps its own exit
-code convention.
+Exit codes are `0` for success, `1` for a threshold failure or run error, and
+`2` for a CLI usage or parse error. These values match the compatibility
+contract. `scripts/check.sh` keeps its own exit code convention.
 
-Inline ignore markers follow #41: `cognity: ignore` is canonical, and
+## Inline Ignores
+
+`cognity: ignore` is the canonical inline ignore marker. The markers
 `complexipy: ignore` and `noqa: complexipy` are compatibility aliases.
 `--no-ignore` analyzes suppressed functions. `--report-ignored` lists marker
 locations. Cognity also reports ignore comments that are no longer necessary
 because their function is within the allowed complexity. Bracketed markers
-such as `# complexipy: ignore[C007]` suppress specific rule IDs only.
+such as `# cognity: ignore[C007]` and the compatibility form
+`# complexipy: ignore[C007]` suppress specific rule IDs only.
+
+The ignored report uses the compatibility file name `complexipy-ignored.json`
+when JSON output is selected. Quiet mode still writes that file and prints the
+saved-path notice.
+
+## Refactoring Rules
 
 Refactoring rules use a language-neutral rule and plan model. Rule providers
-plug into the registry per language; Python is the only provider now and
-implements rules compatible with Complexipy 9.0.0. Rule flags are inert on
-languages without a provider. `--suggest-refactors` shows plans in text and
-JSON output. `--select` and `--ignore` accept rule IDs or the groups
-`complexity` and `readability`, case-insensitively; `--ignore` wins over
-`--select`. `--fix` applies only safe, spliceable suggestions to functions
-above the threshold and rechecks the threshold after each pass. `--dry-run`
-prints the planned diff without writing files. Fixes preserve the file's
-declared encoding and original source syntax. `--explain <RULE>` prints rule
-metadata.
+plug into the registry per language. Python is the only provider now and
+implements the seven rules documented in
+[docs/refactoring-rules.md](docs/refactoring-rules.md). Rule flags are inert on
+languages without a provider.
 
-Diff and snapshot workflows follow Complexipy 9.0.0. `--diff <ref>` compares
-the working tree against a git reference and exits 1 for a NEW or REGRESSED
-function above the threshold. A file move or function rename passes when the
-body is unchanged and the removed function is at least as complex.
-`--diff-only <ref>` shows the same report without the diff gate. When both
-`--diff` and `--diff-only` are set, Cognity warns and uses `--diff-only`.
-`--staged` compares the git index against `HEAD` or the selected reference.
+`--suggest-refactors` shows plans in text and JSON output. `--select` and
+`--ignore` accept rule IDs or the groups `complexity` and `readability`,
+case-insensitively; `--ignore` wins over `--select`. `--fix` applies only safe,
+spliceable suggestions to functions above the threshold and rechecks the
+threshold after each pass. `--dry-run` prints the planned diff without writing
+files. Fixes preserve the file's declared encoding and original source syntax.
+`--explain <RULE>` prints rule metadata. Config keys `select` and `ignore`
+configure rule selection; `--suggest-refactors`, `--fix`, `--dry-run`, and
+`--explain` are CLI-only.
+
+## Diff, Snapshots, and Cache
+
+`--diff <ref>` compares the working tree against a git reference and exits 1
+for a NEW or REGRESSED function above the threshold. A file move or function
+rename passes when the body is unchanged and the removed function is at least
+as complex. `--diff-only <ref>` shows the same report without the diff gate.
+When both `--diff` and `--diff-only` are set, Cognity warns and uses
+`--diff-only`. `--staged` compares the git index against `HEAD` or the selected
+reference.
+
 Nested repositories compare at the gitlink commit the outer repository pins;
 unpinned nested repositories and missing pinned commits warn and report as
 NEW. Without git, or with a missing reference, Cognity prints a warning and
 treats the affected functions as NEW. Ignore marker stripping in diff checks
 follows each language's comment syntax (`#`, `//`, and `/* */`).
-`--snapshot-create` writes `complexipy-snapshot.json`;
-`--snapshot-ignore` skips snapshot checks. Snapshots keep entries for files
-outside the run and key duplicate function names as `name#2`, `name#3`.
-`--cache-dir` selects the per-function cache directory; previous complexity
-appears in console output as a delta note. All supported languages use the
-same function identity rules.
 
-See [docs/cli-parity.md](docs/cli-parity.md) for the full Complexipy 9.0.0
-option table and deferred issue ownership.
+`--snapshot-create` writes the compatibility snapshot file
+`complexipy-snapshot.json`; `--snapshot-ignore` skips snapshot checks.
+Snapshots keep entries for files outside the run and key duplicate function
+names as `name#2`, `name#3`.
 
-Example text output
-```bash
-src/parser.py
-  Function           cognitive complexity
-  parse_items@12     4
-```
+`--cache-dir` selects the per-function cache directory. The compatibility
+default is `.complexipy_cache`. Previous complexity appears in console output
+as a delta note. All supported languages use the same function identity rules.
 
 ## Configuration
 
 Cognity reads one config file from the invocation directory. It checks these
 files in order and uses the first valid file:
 
-1. `complexipy.toml`
-2. `.complexipy.toml`
-3. `pyproject.toml` under `[tool.complexipy]`
-4. `cognity.toml`
+1. `complexipy.toml` (compatibility config name)
+2. `.complexipy.toml` (compatibility config name)
+3. `pyproject.toml` under `[tool.complexipy]` (compatibility config name)
+4. `cognity.toml` (Cognity config file)
 
 Config files are not merged. A lower-precedence file with settings produces a
 shadow warning. An invalid or skipped file produces a warning and falls through
@@ -167,7 +181,7 @@ must stay inside the invocation directory unless supplied on the CLI. Use
 `--config <path>` to load a specific file and `--isolated` to skip config files.
 
 ```toml
-# complexipy.toml, .complexipy.toml, or [tool.complexipy] in pyproject.toml
+# cognity.toml
 paths = ["src", "include"]
 exclude = ["node_modules", "dist"]
 max-complexity-allowed = 15
@@ -193,8 +207,9 @@ workspace-diagnostics = false # also analyze files that are not open
 ```
 
 `cognity.toml` accepts the same keys and also snake_case names such as
-`max_complexity`. Config keys `select` and `ignore` configure rule selection
-for the Python rule provider. `--suggest-refactors`, `--fix`, `--dry-run`, and
+`max_complexity`. The compatibility config names accept the same setting
+schema. Config keys `select` and `ignore` configure rule selection for the
+Python rule provider. `--suggest-refactors`, `--fix`, `--dry-run`, and
 `--explain` are CLI-only; config keys with those names are ignored.
 
 `[diff]` sets the default comparison policy:
@@ -207,19 +222,18 @@ staged = true # compare staged changes by default
 
 `branch = ""` disables the section, including `staged`. CLI flags override
 config values. Only `branch` and `staged` under `[diff]` apply; top-level
-`staged` and `diff_only` keys are ignored, matching Complexipy. Config values
-that change the exit-code gate print a warning unless the matching CLI flag or
-`--isolated` pins the run. Config `paths`, `output`, and `cache-dir` must stay
-inside the invocation directory; pass paths outside it on the command line.
+`staged` and `diff_only` keys are ignored. Config values that change the
+exit-code gate print a warning unless the matching CLI flag or `--isolated`
+pins the run. Config `paths`, `output`, and `cache-dir` must stay inside the
+invocation directory; pass paths outside it on the command line.
 `snapshot-create`, `snapshot-ignore`, and `cache-dir` apply from config.
 
 The `[lsp]` section uses one configuration model for every supported language.
-Python settings match Complexipy; JavaScript, TypeScript, C, and C++ use the
-same defaults: `max-complexity-allowed = 15`, `diagnostics = true`,
-`diagnostic-range = "name"`, and `workspace-diagnostics = false`. The server
-also accepts `inlay-hints`, `per-line-hints`, and `hover` for Complexipy
-configuration compatibility; those features are deferred. See
-[docs/editors.md](docs/editors.md) for editor setup and settings.
+All supported languages use the same defaults: `max-complexity-allowed = 15`,
+`diagnostics = true`, `diagnostic-range = "name"`, and
+`workspace-diagnostics = false`. The server also accepts `inlay-hints`,
+`per-line-hints`, and `hover` as compatibility settings; those features are
+deferred. See [docs/editors.md](docs/editors.md) for editor setup and settings.
 
 ## Language Server
 
@@ -235,11 +249,11 @@ cognity lsp
 cognity-lsp
 ```
 
-The first argument `lsp` reserves the command line, matching Complexipy. To
-analyze a path named `lsp`, run `cognity -- lsp`. Diagnostics include
-`severity`, `range`, `code`, `source`, and a message with the function
-complexity and threshold. See [docs/editors.md](docs/editors.md) for editor
-configuration and the `[lsp]` settings.
+The first argument `lsp` reserves the command line. To analyze a path named
+`lsp`, run `cognity -- lsp`. Diagnostics include `severity`, `range`, `code`,
+`source`, and a message with the function complexity and threshold. See
+[docs/editors.md](docs/editors.md) for editor configuration and the `[lsp]`
+settings.
 
 ## Supported Languages
 
@@ -251,6 +265,38 @@ configuration and the `[lsp]` settings.
 Unsupported files are skipped. If filters match nothing, Cognity reports: `No matching source files found`.
 
 Note on quiet mode: with `-q/--quiet`, Cognity prints nothing and returns only an exit code (0 if no function exceeds `-mx`, 1 if any do or a run error occurs, 2 on a CLI parse error). `--report-ignored` with JSON output still writes `complexipy-ignored.json` and prints the saved-path notice.
+
+## Compatibility with Complexipy 9.0.0
+
+Cognity is an independent multi-language tool. It also keeps an explicit,
+stable compatibility contract with Complexipy 9.0.0. Compatibility values are
+intentional and do not change the Cognity product identity. They let existing
+Complexipy configuration files, inline markers, CI jobs, and report consumers
+work with Cognity.
+
+The Python scoring reference is Complexipy 9.0.0. The compatibility contract
+keeps these values exact and stable:
+
+- Config names: `complexipy.toml`, `.complexipy.toml`, and `pyproject.toml`
+  under `[tool.complexipy]`.
+- Snapshot file: `complexipy-snapshot.json`.
+- Cache directory default: `.complexipy_cache`.
+- Ignored report file: `complexipy-ignored.json`.
+- Default report files: `complexipy-results.*`.
+- Ignore markers: `complexipy: ignore` and `noqa: complexipy`.
+- GitLab `check_name`: `complexipy/cognitive-complexity`.
+- SARIF driver name `complexipy`, driver version `9.0.0`, information URI
+  `https://complexipy.com/`, rule ID `CC001`, rule help URI
+  `https://complexipy.com/understanding-scores/`, and fingerprint key
+  `complexipyFindingHash/v1`.
+- Python refactoring rule IDs and metadata compatibility with Complexipy
+  9.0.0, documented in [docs/refactoring-rules.md](docs/refactoring-rules.md).
+- CLI option names and exit codes: `0` success, `1` threshold failure or run
+  error, and `2` CLI usage or parse error.
+
+The full CLI behavior and compatibility notes are in
+[docs/cli-parity.md](docs/cli-parity.md). Editor integration and compatibility
+settings are in [docs/editors.md](docs/editors.md).
 
 ## Build
 

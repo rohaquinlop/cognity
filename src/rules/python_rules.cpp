@@ -37,8 +37,8 @@ const std::vector<RuleMetadata>& python_metadata() {
         "returns",
       .applicability = Applicability::Informational,
       .effectiveness = 4,
-      .doc_url = "https://complexipy.com/refactoring-rules/"
-                 "#c001-flatten-nested-conditions",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c001-flatten-nested-conditions",
     },
     RuleMetadata{
       .id = "C002",
@@ -48,7 +48,8 @@ const std::vector<RuleMetadata>& python_metadata() {
         "Use continue guards at the top of loops to reduce nesting",
       .applicability = Applicability::MachineApplicable,
       .effectiveness = 3,
-      .doc_url = "https://complexipy.com/refactoring-rules/#c002-loop-guards",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c002-loop-guards",
     },
     RuleMetadata{
       .id = "C003",
@@ -58,8 +59,8 @@ const std::vector<RuleMetadata>& python_metadata() {
         "Extract complex code blocks into separate helper functions",
       .applicability = Applicability::Informational,
       .effectiveness = 2,
-      .doc_url = "https://complexipy.com/refactoring-rules/"
-                 "#c003-extract-helper-function",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c003-extract-helper-function",
     },
     RuleMetadata{
       .id = "C004",
@@ -68,8 +69,8 @@ const std::vector<RuleMetadata>& python_metadata() {
       .description = "Split long elif chains into separate handlers",
       .applicability = Applicability::Informational,
       .effectiveness = 2,
-      .doc_url =
-        "https://complexipy.com/refactoring-rules/#c004-split-dispatcher",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c004-split-dispatcher",
     },
     RuleMetadata{
       .id = "C005",
@@ -79,8 +80,8 @@ const std::vector<RuleMetadata>& python_metadata() {
         "Extract complex boolean conditions into named predicate functions",
       .applicability = Applicability::MachineApplicable,
       .effectiveness = 2,
-      .doc_url =
-        "https://complexipy.com/refactoring-rules/#c005-extract-predicate",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c005-extract-predicate",
     },
     RuleMetadata{
       .id = "C011",
@@ -90,8 +91,8 @@ const std::vector<RuleMetadata>& python_metadata() {
         "Flatten nested try/except blocks by combining or restructuring",
       .applicability = Applicability::Informational,
       .effectiveness = 2,
-      .doc_url =
-        "https://complexipy.com/refactoring-rules/#c011-flatten-tryexcept",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c011-flatten-tryexcept",
     },
     RuleMetadata{
       .id = "C007",
@@ -101,8 +102,8 @@ const std::vector<RuleMetadata>& python_metadata() {
         "Merge nested if statements into a single if with combined conditions",
       .applicability = Applicability::MachineApplicable,
       .effectiveness = 5,
-      .doc_url =
-        "https://complexipy.com/refactoring-rules/#c007-collapsible-if",
+      .doc_url = "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+                 "refactoring-rules.md#c007-collapsible-if",
     },
   };
   return metadata;
@@ -156,7 +157,7 @@ bool type_is_any(const string& type,
   return false;
 }
 
-// Matches Complexipy's split_lines: breaks on \r, \n, and \r\n.
+// Matches the reference line splitter: breaks on \r, \n, and \r\n.
 std::vector<string> split_lines(const string& text) {
   std::vector<string> out;
   size_t pos = 0;
@@ -236,7 +237,7 @@ unsigned int node_column_start(const LineIndex& index, TSNode node) {
 }
 
 // ---------------------------------------------------------------------------
-// Boolean expression counting, compatible with Complexipy's count_bool_ops for
+// Boolean expression counting, compatible with the reference implementation for
 // the shapes that produce refactor plans.
 
 bool is_ident_char(char c) {
@@ -3624,7 +3625,7 @@ bool has_active_function_rule(const RuleSet& function_rules) {
 void collect_module_regions(TSNode root, uint32_t top_count,
                             const string& source, const LineIndex& index,
                             std::vector<PyRegion>& regions) {
-  // Module regions mirror Complexipy's without_definitions(node, true):
+  // Module regions mirror the reference without_definitions(node, true):
   // class bodies stay, and function bodies (including nested ones) are
   // stripped to pass.
   for (uint32_t i = 0; i < top_count; ++i) {

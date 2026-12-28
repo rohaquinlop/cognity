@@ -2470,11 +2470,11 @@ static bool run_config_tests() {
     auto candidates = config_candidates(dir.path.string());
     check(candidates.size() == 4, "expected four config candidates");
     if (candidates.size() == 4) {
-      check(candidates[0].kind == ConfigFileKind::ComplexipyToml &&
-              candidates[1].kind == ConfigFileKind::DotComplexipyToml &&
+      check(candidates[0].kind == ConfigFileKind::CompatToml &&
+              candidates[1].kind == ConfigFileKind::DotCompatToml &&
               candidates[2].kind == ConfigFileKind::PyprojectToml &&
               candidates[3].kind == ConfigFileKind::CognityToml,
-            "candidate order should be Complexipy chain then cognity.toml");
+            "candidate order should be compatibility chain then cognity.toml");
     }
 
     auto result = load_config(dir.path.string());

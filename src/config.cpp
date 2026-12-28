@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../include/cli_helpers.h"
+#include "../include/compatibility.h"
 #include "../include/config.h"
 #include "../include/gsg.h"
 #include "../include/languages.h"
@@ -1090,7 +1091,8 @@ static bool parse_toml(std::string_view text, TomlDocument& doc,
 }
 
 static bool is_pyproject_path(const std::vector<std::string>& path) {
-  return path.size() >= 2 && path[0] == "tool" && path[1] == "complexipy";
+  return path.size() >= 2 && path[0] == "tool" &&
+         path[1] == compatibility::kName;
 }
 
 static bool has_pyproject_section(const TomlDocument& doc) {
@@ -1597,7 +1599,8 @@ static bool apply_nested_key(const std::vector<std::string>& effective,
 static bool apply_pyproject_tool_table(const TomlValue& value,
                                        LoadedConfig& cfg, std::string& error) {
   if (value.kind != TomlKind::Table) {
-    error = "invalid value for \"tool.complexipy\" at line " +
+    error = std::string("invalid value for \"") +
+            compatibility::kPyprojectSection + "\" at line " +
             std::to_string(value.loc.line) + ", column " +
             std::to_string(value.loc.column);
     return false;
@@ -1853,8 +1856,9 @@ static std::string join_display_path(const std::string& directory,
 }
 
 static ConfigFileKind kind_for_name(const std::string& name) {
-  if (name == "complexipy.toml") return ConfigFileKind::ComplexipyToml;
-  if (name == ".complexipy.toml") return ConfigFileKind::DotComplexipyToml;
+  if (name == compatibility::kConfigToml) return ConfigFileKind::CompatToml;
+  if (name == compatibility::kDotConfigToml)
+    return ConfigFileKind::DotCompatToml;
   if (name == "pyproject.toml") return ConfigFileKind::PyprojectToml;
   if (name == "cognity.toml") return ConfigFileKind::CognityToml;
   return ConfigFileKind::Named;
@@ -1866,7 +1870,7 @@ static ConfigLoadResult load_explicit_config(const std::string& config_path) {
   string file_name = display.filename().string();
   ConfigFileKind kind = file_name == "pyproject.toml"
                           ? ConfigFileKind::PyprojectToml
-                          : ConfigFileKind::ComplexipyToml;
+                          : ConfigFileKind::CompatToml;
   LoadedConfig cfg;
   string message;
   CandidateOutcome outcome =
@@ -1876,7 +1880,8 @@ static ConfigLoadResult load_explicit_config(const std::string& config_path) {
     return result;
   }
   if (outcome == CandidateOutcome::NoSection) {
-    result.error = display.string() + " has no [tool.complexipy] section";
+    result.error = display.string() + " has no [" +
+                   compatibility::kPyprojectSection + "] section";
     return result;
   }
   if (outcome == CandidateOutcome::Error) {
@@ -2019,11 +2024,11 @@ static void append_config_warnings(const LoadedConfig& config,
   if (config.present.snapshot_create && config.args.snapshot_create &&
       !parsed.has_snapshot_create) {
     result.warnings.push_back(
-      source +
-      " sets snapshot-create = true, so this run rewrites "
-      "complexipy-snapshot.json before checking against it, and every "
-      "current violation passes. Pass the matching flag, --isolated, or "
-      "--config <file> to pin the gate in CI.");
+      source + " sets snapshot-create = true, so this run rewrites " +
+      compatibility::kSnapshotFile +
+      " before checking against it, and every current violation passes. "
+      "Pass the matching flag, --isolated, or --config <file> to pin the "
+      "gate in CI.");
   }
   const bool section_active =
     !(config.diff_branch.has_value() && config.diff_branch->empty());
@@ -2053,7 +2058,8 @@ static void append_config_warnings(const LoadedConfig& config,
 std::vector<ConfigCandidate> config_candidates(
   const std::string& invocation_directory) {
   static constexpr std::array<const char*, 4> kNames = {
-    "complexipy.toml", ".complexipy.toml", "pyproject.toml", "cognity.toml"};
+    compatibility::kConfigToml, compatibility::kDotConfigToml, "pyproject.toml",
+    "cognity.toml"};
   std::vector<ConfigCandidate> candidates;
   for (const char* name : kNames) {
     std::string display = join_display_path(invocation_directory, name);
@@ -2123,7 +2129,7 @@ LoadedConfig load_cognity_toml(const std::string& filepath) {
   string file_name = path.filename().string();
   ConfigFileKind kind = file_name == "pyproject.toml"
                           ? ConfigFileKind::PyprojectToml
-                          : ConfigFileKind::ComplexipyToml;
+                          : ConfigFileKind::CompatToml;
   string message;
   CandidateOutcome outcome =
     load_candidate(path, path, kind, std::nullopt, cfg, message);

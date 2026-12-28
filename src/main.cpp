@@ -21,6 +21,7 @@
 #include "../include/cli_arguments.h"
 #include "../include/cli_helpers.h"
 #include "../include/cognitive_complexity.h"
+#include "../include/compatibility.h"
 #include "../include/config.h"
 #include "../include/diff.h"
 #include "../include/file_operations.h"
@@ -258,7 +259,7 @@ bool write_ignored_json(const std::vector<IgnoredRow>& ignored,
   std::filesystem::path dir =
     std::filesystem::path(resolved[0].path).parent_path();
   if (dir.empty()) dir = ".";
-  saved_path = (dir / "complexipy-ignored.json").string();
+  saved_path = (dir / compatibility::kIgnoredJson).string();
   std::string json = "[\n";
   for (size_t i = 0; i < ignored.size(); ++i) {
     const auto& row = ignored[i];
@@ -1240,7 +1241,8 @@ int main(int argc, char** argv) {
   std::ranges::sort(ignored_rows, ignored_row_less);
   std::ranges::sort(removable_rows, removable_row_less);
 
-  const std::string snapshot_path = "./complexipy-snapshot.json";
+  const std::string snapshot_path =
+    std::string("./") + compatibility::kSnapshotFile;
   SnapshotEvaluation snap = evaluate_snapshot(
     cli_args.snapshot_create, cli_args.snapshot_ignore, !cli_args.dry_run,
     snapshot_path, max_allowed, file_entries);

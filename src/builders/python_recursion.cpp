@@ -323,7 +323,7 @@ bool runs_in_order(TSNode loop, const std::vector<Level>& levels, uint32_t at) {
   return false;
 }
 
-/** Ported from Complexipy 9.0.0 `recursion.rs` (`Binder`). */
+/** Ported from the reference implementation `recursion.rs` (`Binder`). */
 class Binder {
  public:
   /**

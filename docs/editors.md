@@ -12,9 +12,8 @@ cognity-lsp
 ```
 
 The server uses stdio JSON-RPC with `Content-Length` framing and full document
-sync. The first argument `lsp` is reserved, matching Complexipy. To analyze a
-path named `lsp`, run `cognity -- lsp`. Trailing arguments after `lsp` are
-ignored.
+sync. The first argument `lsp` starts the server. Trailing arguments after
+`lsp` are ignored. To analyze a path named `lsp`, run `cognity -- lsp`.
 
 ## Features
 
@@ -40,13 +39,14 @@ cognitive complexity 18 exceeds the allowed 15
 
 ## Configuration
 
-The server reads the same config chain as the CLI from each workspace root:
-`complexipy.toml`, `.complexipy.toml`, `pyproject.toml` under
-`[tool.complexipy]`, then `cognity.toml`. The top-level
-`max-complexity-allowed`, `exclude`, `paths`, `no-ignore`, and `languages`
-settings apply to all supported languages.
+The server reads the same config chain as the CLI from each workspace root.
+Cognity checks `cognity.toml` and the compatibility config names described in
+[Complexipy Compatibility Settings](#complexipy-compatibility-settings). The
+top-level `max-complexity-allowed`, `exclude`, `paths`, `no-ignore`, and
+`languages` settings apply to all supported languages.
 
 ```toml
+# cognity.toml
 max-complexity-allowed = 15
 exclude = ["vendor/**"]
 
@@ -56,17 +56,9 @@ diagnostic-range = "name" # name or function
 workspace-diagnostics = false
 ```
 
-The same settings work in `pyproject.toml`:
-
-```toml
-[tool.complexipy]
-max-complexity-allowed = 15
-
-[tool.complexipy.lsp]
-diagnostics = true
-diagnostic-range = "name"
-workspace-diagnostics = false
-```
+The same settings work in `cognity.toml`, `complexipy.toml`,
+`.complexipy.toml`, and `pyproject.toml` under `[tool.complexipy]`.
+`cognity.toml` also accepts snake_case names such as `max_complexity`.
 
 | Key | Default | Description |
 | -- | -- | -- |
@@ -79,8 +71,34 @@ workspace-diagnostics = false
 | `lsp.workspace-diagnostics` | `false` | Also publish warnings for files that are not open. |
 
 The defaults are identical for Python, JavaScript, TypeScript, C, and C++.
-Complexipy's `inlay-hints`, `per-line-hints`, and `hover` keys are accepted for
-config compatibility and have no effect in this release.
+
+## Complexipy Compatibility Settings
+
+The server accepts these compatibility config names from the Complexipy 9.0.0
+contract. It checks them in this order and uses the first valid file:
+
+1. `complexipy.toml`
+2. `.complexipy.toml`
+3. `pyproject.toml` under `[tool.complexipy]`
+4. `cognity.toml`
+
+The same settings work in the compatibility config names:
+
+```toml
+[tool.complexipy]
+max-complexity-allowed = 15
+
+[tool.complexipy.lsp]
+diagnostics = true
+diagnostic-range = "name"
+workspace-diagnostics = false
+```
+
+Python settings match Complexipy 9.0.0. JavaScript, TypeScript, C, and C++ use
+the same defaults: `max-complexity-allowed = 15`, `diagnostics = true`,
+`diagnostic-range = "name"`, and `workspace-diagnostics = false`. The
+compatibility keys `inlay-hints`, `per-line-hints`, and `hover` are accepted
+and have no effect in this release.
 
 ## Neovim
 
@@ -102,7 +120,7 @@ vim.lsp.enable("cognity")
 
 Use `cmd = { "cognity-lsp" }` when the standalone binary is preferred.
 
-## Other editors
+## Other Editors
 
 Configure the editor to start `cognity lsp` or `cognity-lsp` for the supported
 file extensions. The server writes only protocol frames to stdout; logs go to

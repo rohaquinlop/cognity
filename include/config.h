@@ -56,7 +56,7 @@ struct LoadedConfig {
   args{};  // values parsed (only meaningful where present.* = true)
   ConfigPresence present{};  // which keys were explicitly provided
   LspSettings lsp{};
-  // Complexipy-compatible path and diff settings, validated before use.
+  // Compatibility path and diff settings, validated before use.
   std::optional<std::string> output;
   std::optional<std::string> cache_dir;
   bool cache_dir_not_string = false;
@@ -66,8 +66,8 @@ struct LoadedConfig {
 };
 
 enum class ConfigFileKind : std::uint8_t {
-  ComplexipyToml,
-  DotComplexipyToml,
+  CompatToml,
+  DotCompatToml,
   PyprojectToml,
   CognityToml,
   Named,
@@ -79,8 +79,8 @@ struct ConfigCandidate {
 };
 
 // Config files searched in the invocation directory, in precedence order:
-// complexipy.toml, .complexipy.toml, pyproject.toml ([tool.complexipy]),
-// then cognity.toml. Only existing paths are returned.
+// compatibility config files (see compatibility.h), then cognity.toml.
+// Only existing paths are returned.
 std::vector<ConfigCandidate> config_candidates(
   const std::string& invocation_directory);
 
@@ -97,7 +97,7 @@ struct ConfigLoadResult {
 
 // Discover and load the first valid config file for the invocation directory.
 // With isolated=true no config file is read. With config_path set only that
-// file is read: a file named pyproject.toml uses its [tool.complexipy] section,
+// file is read: a file named pyproject.toml uses its compatibility section,
 // any other file is read whole. Warnings describe skipped files and shadowed
 // lower-precedence files.
 ConfigLoadResult load_config(const std::string& invocation_directory,
@@ -121,7 +121,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
                                       const CLI_PARSE_RESULT& parsed);
 
 // Backward-compatible single-file loader. Supports the same TOML syntax and
-// keys as load_config, with pyproject.toml read from [tool.complexipy].
+// keys as load_config, with pyproject.toml read from its compatibility section.
 // Invalid files return an unloaded config. New code should use load_config or
 // resolve_config.
 LoadedConfig load_cognity_toml(const std::string& filepath);

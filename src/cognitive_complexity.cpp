@@ -1,4 +1,5 @@
 #include "../include/cognitive_complexity.h"
+#include "../include/compatibility.h"
 #include "../include/file_operations.h"
 #include "../include/gsg.h"
 #include "../include/languages.h"
@@ -31,7 +32,9 @@ bool ascii_ieq(std::string_view text, size_t pos, std::string_view word) {
 }
 
 bool has_marker_keyword(std::string_view source) {
-  for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
+  for (const std::string_view word :
+       {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
+        compatibility::kNoqaMarker}) {
     for (size_t i = 0; i + word.size() <= source.size(); ++i)
       if (ascii_ieq(source, i, word)) return true;
   }
@@ -84,7 +87,9 @@ unsigned int row_for_byte(const std::vector<size_t>& starts, size_t byte) {
 }
 
 bool marker_word_at(std::string_view source, size_t pos, size_t end) {
-  for (const std::string_view word : {"cognity", "complexipy", "noqa"}) {
+  for (const std::string_view word :
+       {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
+        compatibility::kNoqaMarker}) {
     const size_t word_end = pos + word.size();
     if (word_end > end || !ascii_ieq(source, pos, word)) continue;
     if (word_end < end && marker_ident(source[word_end])) continue;

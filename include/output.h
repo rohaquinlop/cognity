@@ -14,6 +14,7 @@
 
 #include "./cli_arguments.h"
 #include "./cognitive_complexity.h"
+#include "./compatibility.h"
 
 namespace term {
 
@@ -544,7 +545,9 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
       sha256_hex("CC001:" + path + ":" + row.fn.name + ":" +
                  std::to_string(function_rank_in_file(rows, row)) + ":0");
     out += "\n  {\n";
-    out += "    \"check_name\": \"complexipy/cognitive-complexity\",\n";
+    out += R"(    "check_name": ")";
+    out += compatibility::kCheckName;
+    out += "\",\n";
     out += "    \"description\": ";
     append_json_string(
       out, "Function '" + row.fn.name + "' has cognitive complexity " +
@@ -620,7 +623,9 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
                  std::to_string(max_complexity_allowed) + ".");
     results += "\n          },\n";
     results += "          \"partialFingerprints\": {\n";
-    results += "            \"complexipyFindingHash/v1\": ";
+    results += "            \"";
+    results += compatibility::kFindingHashKey;
+    results += "\": ";
     append_json_string(results, fingerprint);
     results += "\n          },\n";
     results += R"(          "ruleId": "CC001")";
@@ -643,12 +648,16 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
     out += "      \"results\": [" + results + "\n      ],\n";
   }
   out += "      \"tool\": {\n        \"driver\": {\n";
-  out += "          \"informationUri\": \"https://complexipy.com/\",\n";
-  out += "          \"name\": \"complexipy\",\n";
+  out += R"(          "informationUri": ")";
+  out += compatibility::kDriverUri;
+  out += "\",\n";
+  out += R"(          "name": ")";
+  out += compatibility::kDriverName;
+  out += "\",\n";
   out += "          \"rules\": [\n            {\n";
-  out +=
-    "              \"helpUri\": "
-    "\"https://complexipy.com/understanding-scores/\",\n";
+  out += R"(              "helpUri": ")";
+  out += compatibility::kHelpUri;
+  out += "\",\n";
   out += "              \"id\": \"CC001\",\n";
   out += "              \"name\": \"CognitiveComplexity\",\n";
   out += "              \"properties\": {\n                \"tags\": [\n";
@@ -673,15 +682,15 @@ struct ResolvedOutput {
   OutputFormat format) {
   switch (format) {
     case OutputFormat::Csv:
-      return "complexipy-results.csv";
+      return compatibility::kResultsCsv;
     case OutputFormat::Json:
-      return "complexipy-results.json";
+      return compatibility::kResultsJson;
     case OutputFormat::Gitlab:
-      return "complexipy-results.gitlab.json";
+      return compatibility::kResultsGitlab;
     case OutputFormat::Sarif:
-      return "complexipy-results.sarif";
+      return compatibility::kResultsSarif;
   }
-  return "complexipy-results.json";
+  return compatibility::kResultsJson;
 }
 
 [[nodiscard]] inline bool is_directory_output_hint(const std::string& output) {
