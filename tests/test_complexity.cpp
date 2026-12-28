@@ -23,6 +23,7 @@
 #include "../include/gitignore.h"
 #include "../include/languages.h"
 #include "../include/output.h"
+#include "../include/path_utils.h"
 #include "../include/recursion.h"
 #include "../include/rules/python_rules.h"
 #include "../include/sourcing.h"
@@ -4297,6 +4298,75 @@ static bool run_fix_file_tests() {
   return ok;
 }
 
+static bool test_path_utils() {
+  bool ok = true;
+  auto check = [&](bool condition, const std::string& message) {
+    if (condition) return;
+    std::cerr << "Path utils test: " << message << "\n";
+    ok = false;
+  };
+  const std::filesystem::path lexical_root = "project";
+  const std::filesystem::path lexical_sibling = "project-other";
+  check(path_utils::path_within_components(lexical_root, lexical_root),
+        "component check should accept the root itself");
+  check(
+    path_utils::path_within_components(lexical_root, lexical_root / "src/a.py"),
+    "component check should accept a child");
+  check(
+    !path_utils::path_within_components(lexical_root, lexical_sibling / "a.py"),
+    "component check should reject a sibling prefix");
+  check(!path_utils::path_within_components(lexical_root / "sub", lexical_root),
+        "component check should reject a parent");
+  const auto trailing = lexical_root / "sub";
+  const auto trailing_text =
+    trailing.string() +
+    std::string(1,
+                static_cast<char>(std::filesystem::path::preferred_separator));
+  check(path_utils::normalize_path(trailing_text) == trailing,
+        "normalize should remove a trailing separator");
+
+  {
+    ConfigTempDir base("path_utils");
+    const auto project = base.path / "project";
+    const auto project_sibling = base.path / "project-sibling";
+    const auto target = project / "src/a.py";
+    write_config_file(target, "def f():\n    return 0\n");
+    std::filesystem::create_directories(project_sibling);
+
+    check(path_utils::is_within_canonical(project, project),
+          "canonical root should contain itself");
+    check(path_utils::is_within_canonical(project, target),
+          "canonical root should contain a child file");
+    check(!path_utils::is_within_canonical(project, project_sibling),
+          "canonical root should reject a sibling prefix");
+    check(!path_utils::is_within_canonical(project, project_sibling / "a.py"),
+          "canonical root should reject a sibling child");
+
+    check(path_utils::is_within_project(project, "src/a.py"),
+          "project check should accept a relative child");
+    check(!path_utils::is_within_project(project, "../project-sibling/a.py"),
+          "project check should reject a sibling escape");
+    check(!path_utils::is_within_project(project, project_sibling / "a.py"),
+          "project check should reject an absolute sibling");
+    check(!path_utils::is_within_project(project, "../project-sibling"),
+          "project check should reject a sibling escape");
+    check(!path_utils::is_within_project(project, ".."),
+          "project check should reject a parent escape");
+
+    std::filesystem::path ancestor;
+    check(path_utils::find_existing_ancestor(project / "missing/deep.py",
+                                             ancestor) &&
+            ancestor == project,
+          "ancestor lookup should find the nearest existing directory");
+    std::filesystem::path resolved;
+    check(path_utils::resolve_with_canonical_prefix(project / "missing/deep.py",
+                                                    resolved) &&
+            resolved == std::filesystem::canonical(project) / "missing/deep.py",
+          "canonical prefix should resolve missing children under the root");
+  }
+  return ok;
+}
+
 int main() {
   const std::vector<std::tuple<std::string, Language, unsigned int>>
     file_totals = {
@@ -5711,6 +5781,7 @@ int main() {
   if (!run_cache_tests()) ok = false;
   if (!run_cli_tests()) ok = false;
   if (!run_fix_file_tests()) ok = false;
+  if (!test_path_utils()) ok = false;
 
   const std::vector<std::pair<std::string_view, Language>> tokens = {
     {"py", Language::Python},
