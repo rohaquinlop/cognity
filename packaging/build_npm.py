@@ -80,7 +80,7 @@ def build_main(version, output_dir):
     package_dir = output_dir / "cognity"
     if package_dir.exists():
         shutil.rmtree(package_dir)
-    shutil.copytree(MAIN_TEMPLATE / "bin", package_dir / "bin")
+    shutil.copytree(MAIN_TEMPLATE / "entries", package_dir / "bin")
     for script in (package_dir / "bin").glob("*.js"):
         script.chmod(0o755)
 
