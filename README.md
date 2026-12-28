@@ -13,10 +13,17 @@ focused on what is hardest to read.
 
 ## Installation
 
-- From source (CMake ≥ 3.16, C++20+):
-  - `cmake -S . -B build`
+- From PyPI with platform wheels (both `cognity` and `cognity-lsp`):
+  - `pip install cognity`
+  - Or `uv tool install cognity`
+  - Wheels cover Linux x86_64/aarch64 (glibc 2.28+), macOS 11+ x86_64/arm64,
+    and Windows x86_64.
+  - Other platforms build from source with CMake.
+- From source (CMake ≥ 3.16, C++23 compiler):
+  - `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`
   - `cmake --build build -j`
-  - The binary is at `build/cognity`
+  - `cmake --install build --prefix "$HOME/.local"`
+  - The binary is also at `build/cognity`.
 
 ## Quick Start
 
@@ -315,7 +322,7 @@ Default Cognity-native values:
 - Cache directory: `.cognity_cache`. Cache support files use Cognity text.
 - GitLab `check_name`: `cognity/cognitive-complexity`.
 - SARIF driver name `cognity`, driver version equal to the project version
-  (currently `0.1`), information URI `https://github.com/rohaquinlop/cognity`,
+  (currently `0.1.0`), information URI `https://github.com/rohaquinlop/cognity`,
   rule ID `CC001`, rule help URI
   `https://github.com/rohaquinlop/cognity/blob/main/README.md`, and
   fingerprint key `cognityFindingHash/v1`.
@@ -349,7 +356,7 @@ settings are in [docs/editors.md](docs/editors.md).
 
 Requirements
 - CMake ≥ 3.16
-- C++20+ compiler (C++23 enabled)
+- C++23 compiler
 
 Build
 - `cmake -S . -B build`

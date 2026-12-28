@@ -1,0 +1,62 @@
+name: Python Wheel Check
+
+on:
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - packaging/**
+      - .github/expected-wheels.txt
+      - .github/workflows/wheels.yml
+      - .github/workflows/wheel-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  linux-wheel:
+    name: Linux wheel smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build wheel in manylinux container
+        shell: bash
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$PWD:/work" \
+            -w /work \
+            quay.io/pypa/manylinux_2_28_x86_64 \
+            bash -euo pipefail -c '
+              cmake -S . -B build-wheel \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/work/dist/install
+              cmake --build build-wheel --parallel
+              cmake --install build-wheel
+              python3 packaging/build_wheel.py \
+                --install-dir dist/install \
+                --platform manylinux_2_28_x86_64 \
+                --output-dir dist
+              auditwheel show dist/cognity-*.whl
+            '
+
+      - name: Smoke test installed wheel
+        shell: bash
+        run: |
+          python3 -m venv smoke-venv
+          smoke-venv/bin/python -m pip install --quiet --upgrade pip
+          smoke-venv/bin/python -m pip install --quiet dist/cognity-*.whl
+          expected="cognity $(python3 -c 'import re; from pathlib import Path; text=Path("CMakeLists.txt").read_text(); print(re.search(r"project\(\s*cognity\s+VERSION\s+([^ )]+)", text).group(1))')"
+          actual="$(smoke-venv/bin/cognity --version)"
+          test "$actual" = "$expected"
+          printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > smoke_sample.py
+          smoke-venv/bin/cognity smoke_sample.py --plain --color no |
+            grep -q "smoke_sample.py:1 f 1"
+          test -x smoke-venv/bin/cognity-lsp

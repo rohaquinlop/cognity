@@ -210,7 +210,7 @@ accepted in both modes. The `--compat complexipy` option (or
   text.
 - GitLab `check_name`: `cognity/cognitive-complexity`.
 - SARIF driver name `cognity`, driver version equal to the project version
-  (currently `0.1`), information URI `https://github.com/rohaquinlop/cognity`,
+  (currently `0.1.0`), information URI `https://github.com/rohaquinlop/cognity`,
   rule ID `CC001`, rule help URI
   `https://github.com/rohaquinlop/cognity/blob/main/README.md`, and
   fingerprint key `cognityFindingHash/v1`.
