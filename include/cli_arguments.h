@@ -40,12 +40,13 @@ struct CLI_ARGUMENTS {
   bool show_version = false;  // --version -V
   // Optional filter: if non-empty, only these languages are considered
   std::vector<Language> languages;
-  bool check_script = false;    // --check-script
-  bool no_ignore = false;       // --no-ignore
-  bool report_ignored = false;  // --report-ignored
-  bool force_exclude = false;   // --force-exclude
-  std::string config_path;      // --config
-  bool isolated = false;        // --isolated
+  bool check_script = false;       // --check-script
+  bool no_ignore = false;          // --no-ignore
+  bool report_ignored = false;     // --report-ignored
+  bool force_exclude = false;      // --force-exclude
+  std::string config_path;         // --config
+  bool isolated = false;           // --isolated
+  bool compat_complexipy = false;  // --compat complexipy
   // Refactoring rule options (#52) and reserved option parsing (#53).
   std::vector<std::string> select;
   std::vector<std::string> ignore;
@@ -91,6 +92,7 @@ struct CLI_PARSE_RESULT {
   bool has_force_exclude = false;
   bool has_config = false;
   bool has_isolated = false;
+  bool has_compat_complexipy = false;
   bool has_select = false;
   bool has_ignore = false;
   bool has_snapshot_create = false;

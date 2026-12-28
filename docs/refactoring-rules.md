@@ -9,7 +9,8 @@ languages.
 Rule documentation uses
 `https://github.com/rohaquinlop/cognity/blob/main/docs/refactoring-rules.md`
 plus the anchor for each rule. The anchor for each rule is listed in its
-section below.
+section below. Rule documentation URLs stay in the Cognity documentation in
+both default and `--compat complexipy` modes.
 
 ## Using Rules
 
@@ -26,7 +27,7 @@ section below.
   `--suggest-refactors`.
 - Bracketed inline markers such as `# cognity: ignore[C007]` and the
   compatibility form `# complexipy: ignore[C007]` suppress specific rule IDs
-  only.
+  only. Both markers stay accepted in default and `--compat complexipy` modes.
 
 Applicability values are `MachineApplicable`, `Informational`, and
 `MaybeIncorrect`. A `MachineApplicable` rule can provide a safe automatic fix

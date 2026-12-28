@@ -532,7 +532,7 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
 
 [[nodiscard]] inline std::string serialize_gitlab(
   const std::vector<Row>& rows, int max_complexity_allowed,
-  const DiffBaseline* baseline = nullptr) {
+  const DiffBaseline* baseline = nullptr, bool compat_complexipy = false) {
   std::string out = "[";
   bool first = true;
   for (const auto& row : rows) {
@@ -546,7 +546,7 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
       ":" + std::to_string(function_rank_in_file(rows, row)) + ":0");
     out += "\n  {\n";
     out += R"(    "check_name": ")";
-    out += compatibility::kCheckName;
+    out += compatibility::check_name(compat_complexipy);
     out += "\",\n";
     out += "    \"description\": ";
     append_json_string(
@@ -573,7 +573,7 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
 
 [[nodiscard]] inline std::string serialize_sarif(
   const std::vector<Row>& rows, int max_complexity_allowed,
-  const DiffBaseline* baseline = nullptr) {
+  const DiffBaseline* baseline = nullptr, bool compat_complexipy = false) {
   std::string results;
   bool first = true;
   for (const auto& row : rows) {
@@ -624,7 +624,7 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
     results += "\n          },\n";
     results += "          \"partialFingerprints\": {\n";
     results += "            \"";
-    results += compatibility::kFindingHashKey;
+    results += compatibility::finding_hash_key(compat_complexipy);
     results += "\": ";
     append_json_string(results, fingerprint);
     results += "\n          },\n";
@@ -651,14 +651,14 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
   }
   out += "      \"tool\": {\n        \"driver\": {\n";
   out += R"(          "informationUri": ")";
-  out += compatibility::kDriverUri;
+  out += compatibility::driver_uri(compat_complexipy);
   out += "\",\n";
   out += R"(          "name": ")";
-  out += compatibility::kDriverName;
+  out += compatibility::driver_name(compat_complexipy);
   out += "\",\n";
   out += "          \"rules\": [\n            {\n";
   out += R"(              "helpUri": ")";
-  out += compatibility::kHelpUri;
+  out += compatibility::help_uri(compat_complexipy);
   out += "\",\n";
   out += R"(              "id": ")";
   out += compatibility::kRuleId;
@@ -675,7 +675,7 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
     "\"Cognitive complexity exceeds threshold\"\n              }\n";
   out += "            }\n          ],\n";
   out += R"(          "version": ")";
-  out += compatibility::kDriverVersion;
+  out += compatibility::driver_version(compat_complexipy);
   out += "\"\n        }\n      }\n    }\n  ],\n";
   out += "  \"version\": \"2.1.0\"\n}\n";
   return out;
@@ -687,18 +687,23 @@ struct ResolvedOutput {
 };
 
 [[nodiscard]] inline std::string_view default_output_filename(
-  OutputFormat format) {
+  OutputFormat format, bool compat_complexipy = false) {
   switch (format) {
     case OutputFormat::Csv:
-      return compatibility::kResultsCsv;
+      return compat_complexipy ? compatibility::kResultsCsv
+                               : compatibility::kCognityResultsCsv;
     case OutputFormat::Json:
-      return compatibility::kResultsJson;
+      return compat_complexipy ? compatibility::kResultsJson
+                               : compatibility::kCognityResultsJson;
     case OutputFormat::Gitlab:
-      return compatibility::kResultsGitlab;
+      return compat_complexipy ? compatibility::kResultsGitlab
+                               : compatibility::kCognityResultsGitlab;
     case OutputFormat::Sarif:
-      return compatibility::kResultsSarif;
+      return compat_complexipy ? compatibility::kResultsSarif
+                               : compatibility::kCognityResultsSarif;
   }
-  return compatibility::kResultsJson;
+  return compat_complexipy ? compatibility::kResultsJson
+                           : compatibility::kCognityResultsJson;
 }
 
 [[nodiscard]] inline bool is_directory_output_hint(const std::string& output) {
@@ -715,7 +720,8 @@ inline bool resolve_output_paths(const std::vector<OutputFormat>& formats,
                                  const std::string& output,
                                  const std::string& invocation_path,
                                  std::vector<ResolvedOutput>& out,
-                                 std::string& error) {
+                                 std::string& error,
+                                 bool compat_complexipy = false) {
   namespace fs = std::filesystem;
   out.clear();
   if (formats.empty()) return true;
@@ -733,10 +739,11 @@ inline bool resolve_output_paths(const std::vector<OutputFormat>& formats,
   if (output.empty()) {
     fs::path base(invocation_path.empty() ? "." : invocation_path);
     for (OutputFormat format : formats)
-      out.push_back(ResolvedOutput{
-        .format = format,
-        .path =
-          (base / std::string(default_output_filename(format))).string()});
+      out.push_back(
+        ResolvedOutput{.format = format,
+                       .path = (base / std::string(default_output_filename(
+                                         format, compat_complexipy)))
+                                 .string()});
     return true;
   }
 
@@ -768,7 +775,8 @@ inline bool resolve_output_paths(const std::vector<OutputFormat>& formats,
     for (OutputFormat format : formats)
       out.push_back(ResolvedOutput{
         .format = format,
-        .path = (destination / std::string(default_output_filename(format)))
+        .path = (destination / std::string(default_output_filename(
+                                 format, compat_complexipy)))
                   .string()});
     return true;
   }
@@ -782,8 +790,9 @@ inline bool resolve_output_paths(const std::vector<OutputFormat>& formats,
     }
     out.push_back(ResolvedOutput{
       .format = format,
-      .path =
-        (destination / std::string(default_output_filename(format))).string()});
+      .path = (destination /
+               std::string(default_output_filename(format, compat_complexipy)))
+                .string()});
     return true;
   }
   const fs::path parent = destination.parent_path();

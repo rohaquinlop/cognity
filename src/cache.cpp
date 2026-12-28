@@ -85,9 +85,11 @@ std::vector<std::string> normalize_targets(
 }
 
 fs::path resolve_cache_dir(const std::string& invocation_path,
-                           const std::optional<std::string>& cache_dir) {
+                           const std::optional<std::string>& cache_dir,
+                           bool compat_complexipy) {
   if (cache_dir.has_value() && !cache_dir->empty()) return {*cache_dir};
-  return fs::path(invocation_path) / compatibility::kCacheDirName;
+  return fs::path(invocation_path) /
+         compatibility::cache_dir_name(compat_complexipy);
 }
 
 bool is_within(const fs::path& root, const fs::path& candidate) {
@@ -116,13 +118,15 @@ void write_support_file(const fs::path& path, const std::string& content) {
   write_atomic(path, content);
 }
 
-bool ensure_cache_dir(const fs::path& cache_dir) {
+bool ensure_cache_dir(const fs::path& cache_dir, bool compat_complexipy) {
   std::error_code ec;
   fs::create_directories(cache_dir, ec);
   if (ec) return false;
   write_support_file(cache_dir / ".gitignore", "*\n");
-  write_support_file(cache_dir / "CACHEDIR.TAG", compatibility::kCacheTag);
-  write_support_file(cache_dir / "README.md", compatibility::kCacheReadme);
+  write_support_file(cache_dir / "CACHEDIR.TAG",
+                     compatibility::cache_tag(compat_complexipy));
+  write_support_file(cache_dir / "README.md",
+                     compatibility::cache_readme(compat_complexipy));
   return true;
 }
 
@@ -513,16 +517,17 @@ std::string blake2b_128_hex(const std::string& input) {
 std::optional<PreviousFunctions> remember_previous_functions(
   const std::string& invocation_path, const std::vector<std::string>& targets,
   const std::vector<FileComplexity>& files,
-  const std::optional<std::string>& cache_dir) {
+  const std::optional<std::string>& cache_dir, bool compat_complexipy) {
   const auto normalized = normalize_targets(invocation_path, targets);
   if (normalized.empty()) return std::nullopt;
   const std::string cache_key = hash_targets(join_targets(normalized));
-  const fs::path cache_dir_path = resolve_cache_dir(invocation_path, cache_dir);
+  const fs::path cache_dir_path =
+    resolve_cache_dir(invocation_path, cache_dir, compat_complexipy);
   const fs::path cache_file =
     cache_dir_path / kCacheValuesDir / kFunctionsCacheKey;
   if (!cache_paths_safe(invocation_path, cache_dir, cache_dir_path, cache_file))
     return std::nullopt;
-  if (!ensure_cache_dir(cache_dir_path)) return std::nullopt;
+  if (!ensure_cache_dir(cache_dir_path, compat_complexipy)) return std::nullopt;
   std::string content;
   if (!read_cache_content(cache_file, content)) return std::nullopt;
   CacheStore store = CacheStore::parse(content);

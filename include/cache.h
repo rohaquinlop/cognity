@@ -17,7 +17,7 @@ using PreviousFunctions =
 std::optional<PreviousFunctions> remember_previous_functions(
   const std::string& invocation_path, const std::vector<std::string>& targets,
   const std::vector<FileComplexity>& files,
-  const std::optional<std::string>& cache_dir);
+  const std::optional<std::string>& cache_dir, bool compat_complexipy = false);
 
 // BLAKE2b-128 hex digest used for cache keys, exposed for tests.
 std::string blake2b_128_hex(const std::string& input);

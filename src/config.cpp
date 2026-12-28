@@ -1895,8 +1895,9 @@ static ConfigLoadResult load_explicit_config(const std::string& config_path) {
 static size_t load_config_candidates(const std::string& invocation_directory,
                                      const fs::path& root,
                                      ConfigLoadResult& result,
-                                     std::vector<ConfigCandidate>& candidates) {
-  candidates = config_candidates(invocation_directory);
+                                     std::vector<ConfigCandidate>& candidates,
+                                     bool compat_complexipy) {
+  candidates = config_candidates(invocation_directory, compat_complexipy);
   size_t found_index = candidates.size();
   for (size_t i = 0; i < candidates.size(); ++i) {
     const auto& candidate = candidates[i];
@@ -2025,7 +2026,7 @@ static void append_config_warnings(const LoadedConfig& config,
       !parsed.has_snapshot_create) {
     result.warnings.push_back(
       source + " sets snapshot-create = true, so this run rewrites " +
-      compatibility::kSnapshotFile +
+      compatibility::snapshot_file(options.compat_complexipy) +
       " before checking against it, and every current violation passes. "
       "Pass the matching flag, --isolated, or --config <file> to pin the "
       "gate in CI.");
@@ -2056,12 +2057,16 @@ static void append_config_warnings(const LoadedConfig& config,
 }  // namespace
 
 std::vector<ConfigCandidate> config_candidates(
-  const std::string& invocation_directory) {
-  static constexpr std::array<const char*, 4> kNames = {
+  const std::string& invocation_directory, bool compat_complexipy) {
+  static constexpr std::array<const char*, 4> kCognityNames = {
+    "cognity.toml", compatibility::kConfigToml, compatibility::kDotConfigToml,
+    "pyproject.toml"};
+  static constexpr std::array<const char*, 4> kCompatNames = {
     compatibility::kConfigToml, compatibility::kDotConfigToml, "pyproject.toml",
     "cognity.toml"};
+  const auto& names = compat_complexipy ? kCompatNames : kCognityNames;
   std::vector<ConfigCandidate> candidates;
-  for (const char* name : kNames) {
+  for (const char* name : names) {
     std::string display = join_display_path(invocation_directory, name);
     std::error_code ec;
     if (!fs::exists(fs::path(display), ec) || ec) continue;
@@ -2080,8 +2085,8 @@ ConfigLoadResult load_config(const std::string& invocation_directory,
   fs::path root(invocation_directory.empty() ? string(".")
                                              : invocation_directory);
   std::vector<ConfigCandidate> candidates;
-  size_t found_index =
-    load_config_candidates(invocation_directory, root, result, candidates);
+  size_t found_index = load_config_candidates(
+    invocation_directory, root, result, candidates, options.compat_complexipy);
   if (found_index == candidates.size()) return result;
   append_shadow_warnings(candidates, found_index, root, result);
   return result;

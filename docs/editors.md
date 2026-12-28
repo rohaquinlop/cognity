@@ -40,7 +40,8 @@ cognitive complexity 18 exceeds the allowed 15
 ## Configuration
 
 The server reads the same config chain as the CLI from each workspace root.
-Cognity checks `cognity.toml` and the compatibility config names described in
+Cognity checks `cognity.toml` first, then the compatibility config names
+described in
 [Complexipy Compatibility Settings](#complexipy-compatibility-settings). The
 top-level `max-complexity-allowed`, `exclude`, `paths`, `no-ignore`, and
 `languages` settings apply to all supported languages.
@@ -74,13 +75,19 @@ The defaults are identical for Python, JavaScript, TypeScript, C, and C++.
 
 ## Complexipy Compatibility Settings
 
-The server accepts these compatibility config names from the Complexipy 9.0.0
-contract. It checks them in this order and uses the first valid file:
+The server accepts the Cognity config file and the compatibility config names
+from the Complexipy 9.0.0 contract. It checks them in the default CLI order and
+uses the first valid file:
 
-1. `complexipy.toml`
-2. `.complexipy.toml`
-3. `pyproject.toml` under `[tool.complexipy]`
-4. `cognity.toml`
+1. `cognity.toml`
+2. `complexipy.toml`
+3. `.complexipy.toml`
+4. `pyproject.toml` under `[tool.complexipy]`
+
+Compatibility config names stay accepted. The CLI `--compat complexipy` option
+restores the legacy order (`complexipy.toml`, `.complexipy.toml`,
+`pyproject.toml` under `[tool.complexipy]`, then `cognity.toml`). The language
+server does not expose `--compat`; it uses the default order.
 
 The same settings work in the compatibility config names:
 
@@ -110,7 +117,7 @@ vim.lsp.config("cognity", {
     "c", "cpp",
   },
   root_markers = {
-    "complexipy.toml", ".complexipy.toml", "pyproject.toml", "cognity.toml",
+    "cognity.toml", "complexipy.toml", ".complexipy.toml", "pyproject.toml",
     ".git",
   },
 })
