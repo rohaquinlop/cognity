@@ -5,12 +5,12 @@
 #
 # Exit codes: 0 pass, 1 a check failed, 2 usage error,
 #             3 environment problem (configure/fetch failed, tool missing,
-#               lint/complexity base not resolvable).
+#               lint base not resolvable).
 #
 # Env:
 #   BUILD_DIR   build directory (default: build/check)
 #   BUILD_TYPE  CMake build type (default: Debug)
-#   CHECK_BASE  ref that lint and complexity compare against via merge-base
+#   CHECK_BASE  ref that lint compares against via merge-base
 #               (default: origin/main)
 #   COGNITY     optional path to a built cognity binary for complexity
 #   JOBS        max parallel clang-tidy processes (default: CPU count)
@@ -107,15 +107,19 @@ resolve_cognity_binary() {
 }
 
 cmd_complexity() {
-  local bin base
+  local bin report
   bin=$(resolve_cognity_binary) || return $?
-  base=$(resolve_base) || return $?
-  log "complexity report (limit 15, report-only, top 10)"
-  "$bin" src include --isolated --max-complexity-allowed 15 --failed --top 10 \
-    --plain --color no || true
-  log "complexity gate: changed functions vs $(git rev-parse --short "$base")"
-  "$bin" src include --isolated --diff "$base" --max-complexity-allowed 15 \
-    --failed --plain --color no
+  log "complexity report (limit 15, top 10)"
+  report=$("$bin" src include --isolated --max-complexity-allowed 15 \
+    --failed --top 10 --plain --color no || true)
+  if [ -n "$report" ]; then
+    printf '%s\n' "$report"
+  else
+    echo "No functions above complexity 15."
+  fi
+  log "complexity gate: all functions at limit 15"
+  "$bin" src include --isolated --max-complexity-allowed 15 --failed --plain \
+    --color no
 }
 
 cmd_format() {
