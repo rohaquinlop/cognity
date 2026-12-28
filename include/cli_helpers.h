@@ -91,11 +91,7 @@ inline void print_usage() {
 }
 
 inline void print_version() {
-#ifdef COGNITY_VERSION
   std::cout << "cognity " << COGNITY_VERSION << '\n';
-#else
-  std::cout << "cognity" << '\n';
-#endif
 }
 
 inline void print_error(const std::string& message) {
