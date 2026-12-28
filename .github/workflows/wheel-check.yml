@@ -6,6 +6,7 @@ on:
       - CMakeLists.txt
       - packaging/**
       - .github/expected-wheels.txt
+      - .github/expected-npm-packages.txt
       - .github/workflows/wheels.yml
       - .github/workflows/wheel-check.yml
 
@@ -24,6 +25,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
 
       - name: Build wheel in manylinux container
         shell: bash
@@ -60,3 +66,28 @@ jobs:
           smoke-venv/bin/cognity smoke_sample.py --plain --color no |
             grep -q "smoke_sample.py:1 f 1"
           test -x smoke-venv/bin/cognity-lsp
+
+      - name: Build npm packages
+        shell: bash
+        run: |
+          python3 packaging/build_npm.py \
+            --platform linux-x64 \
+            --install-dir dist/install \
+            --output-dir dist/npm
+          python3 packaging/build_npm.py --main --output-dir dist/npm
+          npm pack --pack-destination "$PWD/dist/npm" "dist/npm/cognity-linux-x64"
+          npm pack --pack-destination "$PWD/dist/npm" "dist/npm/cognity"
+
+      - name: Smoke test installed npm packages
+        shell: bash
+        run: |
+          version="$(python3 -c 'import re; from pathlib import Path; text=Path("CMakeLists.txt").read_text(); print(re.search(r"project\(\s*cognity\s+VERSION\s+([^ )]+)", text).group(1))')"
+          npm install --prefix "$PWD/npm-smoke" --omit=optional \
+            "dist/npm/cognity-${version}.tgz" \
+            "dist/npm/cognity-linux-x64-${version}.tgz"
+          actual="$(npm-smoke/node_modules/.bin/cognity --version)"
+          test "$actual" = "cognity ${version}"
+          printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > npm-smoke/sample.py
+          npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no \
+            | grep -q "sample.py:1 f 1"
+          test -x npm-smoke/node_modules/.bin/cognity-lsp

@@ -19,6 +19,11 @@ focused on what is hardest to read.
   - Wheels cover Linux x86_64/aarch64 (glibc 2.28+), macOS 11+ x86_64/arm64,
     and Windows x86_64.
   - Other platforms build from source with CMake.
+- From npm with platform packages (both `cognity` and `cognity-lsp`):
+  - `npm install -g cognity`
+  - Or run `npx cognity ...` without a global install.
+  - The main package selects the matching platform package for Linux,
+    macOS, or Windows.
 - From source (CMake ≥ 3.16, C++23 compiler):
   - `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`
   - `cmake --build build -j`
