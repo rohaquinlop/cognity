@@ -96,8 +96,7 @@ Read the issue for the full text. These decisions are constraints:
 - #44 preprocessor scope: score non-guard conditionals that enclose a
   function. Exclude standard include guards and `#pragma once`. Inner
   conditionals inside guarded headers still score.
-- #47 output schema: match Complexipy 9.0.0 JSON and CSV directly. No old
-  schema compatibility burden exists because no version is released.
+- #47 output schema: match Complexipy 9.0.0 JSON and CSV directly.
 
 ## Rules for non-Python languages
 
