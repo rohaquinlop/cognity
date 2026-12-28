@@ -187,10 +187,10 @@ std::string render_format(OutputFormat format,
                                  args.failed, include_plans);
     case OutputFormat::Gitlab:
       return report::serialize_gitlab(rows, args.max_complexity_allowed,
-                                      baseline);
+                                      baseline, args.compat_complexipy);
     case OutputFormat::Sarif:
       return report::serialize_sarif(rows, args.max_complexity_allowed,
-                                     baseline);
+                                     baseline, args.compat_complexipy);
   }
   return {};
 }
@@ -254,12 +254,13 @@ bool write_ignored_json(const std::vector<IgnoredRow>& ignored,
   std::vector<report::ResolvedOutput> resolved;
   const std::string output = args.output == "-" ? std::string() : args.output;
   if (!report::resolve_output_paths({OutputFormat::Json}, output, invocation,
-                                    resolved, error))
+                                    resolved, error, args.compat_complexipy))
     return false;
   std::filesystem::path dir =
     std::filesystem::path(resolved[0].path).parent_path();
   if (dir.empty()) dir = ".";
-  saved_path = (dir / compatibility::kIgnoredJson).string();
+  saved_path =
+    (dir / compatibility::ignored_json(args.compat_complexipy)).string();
   std::string json = "[\n";
   for (size_t i = 0; i < ignored.size(); ++i) {
     const auto& row = ignored[i];
@@ -886,7 +887,7 @@ std::optional<PreviousFunctions> load_previous_functions(
   std::optional<std::string> cache_dir;
   if (!cli_args.cache_dir.empty()) cache_dir = cli_args.cache_dir;
   return remember_previous_functions(".", effective_paths, file_entries,
-                                     cache_dir);
+                                     cache_dir, cli_args.compat_complexipy);
 }
 
 bool snapshot_allows(const SnapshotMap& snapshot, const std::string& file,
@@ -1027,7 +1028,8 @@ bool write_new_format_outputs(const std::vector<report::Row>& all_rows,
   std::vector<report::ResolvedOutput> resolved;
   std::string error;
   if (!report::resolve_output_paths(output_mode.effective_formats,
-                                    cli_args.output, ".", resolved, error)) {
+                                    cli_args.output, ".", resolved, error,
+                                    cli_args.compat_complexipy)) {
     cli_helpers::print_error(error);
     return false;
   }
@@ -1156,6 +1158,7 @@ std::optional<int> resolve_config_session(CLI_PARSE_RESULT& parsed,
                                           CLI_ARGUMENTS& cli_args) {
   ConfigLoadOptions load_options;
   load_options.isolated = parsed.has_isolated && parsed.args.isolated;
+  load_options.compat_complexipy = parsed.args.compat_complexipy;
   if (parsed.has_config) load_options.config_path = parsed.args.config_path;
   ConfigResolutionResult resolution = resolve_config(".", load_options, parsed);
   for (const auto& warning : resolution.warnings)
@@ -1242,7 +1245,8 @@ int main(int argc, char** argv) {
   std::ranges::sort(removable_rows, removable_row_less);
 
   const std::string snapshot_path =
-    std::string("./") + compatibility::kSnapshotFile;
+    std::string("./") +
+    compatibility::snapshot_file(cli_args.compat_complexipy);
   SnapshotEvaluation snap = evaluate_snapshot(
     cli_args.snapshot_create, cli_args.snapshot_ignore, !cli_args.dry_run,
     snapshot_path, max_allowed, file_entries);

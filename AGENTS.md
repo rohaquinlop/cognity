@@ -12,6 +12,12 @@ Read this file first. Then load only the context packs that the task needs:
 - `.agents/context/testing.md` — fixtures, rule tables, coverage gate, and proof.
 - `.agents/context/workflow.md` — delegation, handoff, review, and issue flow.
 
+## Project status
+
+Cognity is unreleased. Do not label changes as breaking changes or add
+`BREAKING CHANGE:` notes to commits, pull requests, issues, or docs. There is
+no released Cognity API, output format, or config contract to preserve.
+
 ## Sources of truth
 
 Use this order when instructions conflict:

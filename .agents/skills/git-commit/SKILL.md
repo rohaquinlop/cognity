@@ -88,11 +88,13 @@ Add a body only when the subject cannot explain the why, risk, or migration impa
 
 If recent commits in this repo are subject-only, stay subject-only: write a subject that carries the intent rather than compensating with a body. The exceptions are breaking changes (`BREAKING CHANGE:`) and migration/rollout impact. When the repo merges via PRs with descriptions, the PR description - not the commit body - is where the explanation belongs.
 
+Project override: follow the `## Project status` section in `AGENTS.md` for breaking-change notes and `BREAKING CHANGE:` usage.
+
 Body rules:
 
 - Wrap around 72 characters.
 - Explain why the change exists and notable tradeoffs.
-- Mention breaking changes with `BREAKING CHANGE:` when applicable.
+- Mention breaking changes with `BREAKING CHANGE:` only when applicable and allowed by project rules.
 - Reference issues only when useful and allowed by project convention.
 
 ______________________________________________________________________

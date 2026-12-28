@@ -77,10 +77,13 @@ wf_run_cog("${snap_dir}" a.py b.py --snapshot-create
 if(NOT WF_RC EQUAL 0)
   message(FATAL_ERROR "snapshot create failed: ${WF_RC}: ${WF_ERR}")
 endif()
-if(NOT EXISTS "${snap_dir}/complexipy-snapshot.json")
-  message(FATAL_ERROR "snapshot create did not write complexipy-snapshot.json")
+if(NOT EXISTS "${snap_dir}/cognity-snapshot.json")
+  message(FATAL_ERROR "snapshot create did not write cognity-snapshot.json")
 endif()
-file(READ "${snap_dir}/complexipy-snapshot.json" snap_json)
+if(EXISTS "${snap_dir}/complexipy-snapshot.json")
+  message(FATAL_ERROR "default snapshot create wrote complexipy-snapshot.json")
+endif()
+file(READ "${snap_dir}/cognity-snapshot.json" snap_json)
 wf_require_contains("${snap_json}" "\"path\": \"a.py\"" "snapshot create")
 wf_require_contains("${snap_json}" "\"path\": \"b.py\"" "snapshot create")
 
@@ -89,7 +92,7 @@ wf_run_cog("${snap_dir}" a.py --max-complexity-allowed 2 --color no)
 if(NOT WF_RC EQUAL 0)
   message(FATAL_ERROR "partial snapshot run failed: ${WF_RC}: ${WF_ERR}")
 endif()
-file(READ "${snap_dir}/complexipy-snapshot.json" snap_json)
+file(READ "${snap_dir}/cognity-snapshot.json" snap_json)
 wf_require_contains("${snap_json}" "\"path\": \"b.py\""
   "snapshot preserves files outside the run")
 wf_require_contains("${snap_json}" "\"name\": \"g\"" "snapshot preserves")
@@ -100,9 +103,30 @@ wf_run_cog("${snap_dir}" a.py --max-complexity-allowed 2 --color no)
 if(NOT WF_RC EQUAL 0)
   message(FATAL_ERROR "snapshot rewrite after delete failed: ${WF_RC}: ${WF_ERR}")
 endif()
-file(READ "${snap_dir}/complexipy-snapshot.json" snap_json)
+file(READ "${snap_dir}/cognity-snapshot.json" snap_json)
 wf_require_absent("${snap_json}" "\"path\": \"b.py\""
   "snapshot drops deleted files")
+
+# Compatibility mode uses the Complexipy snapshot filename.
+set(snap_compat_dir "${work_dir}/snapshot_compat")
+file(MAKE_DIRECTORY "${snap_compat_dir}")
+file(WRITE "${snap_compat_dir}/mod.py"
+  "def f(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
+)
+wf_run_cog("${snap_compat_dir}" mod.py --snapshot-create --compat complexipy
+  --max-complexity-allowed 2 --color no)
+if(NOT WF_RC EQUAL 0)
+  message(FATAL_ERROR "compat snapshot create failed: ${WF_RC}: ${WF_ERR}")
+endif()
+if(NOT EXISTS "${snap_compat_dir}/complexipy-snapshot.json")
+  message(FATAL_ERROR "compat snapshot create did not write complexipy-snapshot.json")
+endif()
+if(EXISTS "${snap_compat_dir}/cognity-snapshot.json")
+  message(FATAL_ERROR "compat snapshot create wrote cognity-snapshot.json")
+endif()
+file(READ "${snap_compat_dir}/complexipy-snapshot.json" compat_snap_json)
+wf_require_contains("${compat_snap_json}" "\"name\": \"f\""
+  "compat snapshot content")
 
 # --snapshot-ignore skips the baseline and falls back to the absolute threshold.
 set(ignore_dir "${work_dir}/snapshot_ignore")
@@ -147,18 +171,18 @@ if(NOT WIN32)
   set(outside_snap "${work_dir}/outside_snapshot.json")
   file(WRITE "${outside_snap}" "[]\n")
   file(CREATE_LINK "${outside_snap}"
-    "${snap_safety_dir}/complexipy-snapshot.json" SYMBOLIC)
+    "${snap_safety_dir}/cognity-snapshot.json" SYMBOLIC)
   wf_run_cog("${snap_safety_dir}" mod.py --max-complexity-allowed 2 --color no)
   if(NOT WF_RC EQUAL 1)
     message(FATAL_ERROR "snapshot symlink outside project should fail, got ${WF_RC}")
   endif()
   wf_require_contains("${WF_ERR}" "resolves outside the project directory"
     "snapshot symlink safety")
-  file(REMOVE "${snap_safety_dir}/complexipy-snapshot.json")
+  file(REMOVE "${snap_safety_dir}/cognity-snapshot.json")
   set(victim_snap "${work_dir}/snapshot_victim.txt")
   file(WRITE "${victim_snap}" "keep\n")
   file(CREATE_LINK "${victim_snap}"
-    "${snap_safety_dir}/complexipy-snapshot.json.tmp" SYMBOLIC)
+    "${snap_safety_dir}/cognity-snapshot.json.tmp" SYMBOLIC)
   wf_run_cog("${snap_safety_dir}" mod.py --snapshot-create
     --max-complexity-allowed 2 --color no)
   if(NOT WF_RC EQUAL 0)
@@ -168,11 +192,11 @@ if(NOT WIN32)
   if(NOT victim_content STREQUAL "keep\n")
     message(FATAL_ERROR "snapshot write followed a temporary symlink: ${victim_content}")
   endif()
-  if(NOT EXISTS "${snap_safety_dir}/complexipy-snapshot.json")
+  if(NOT EXISTS "${snap_safety_dir}/cognity-snapshot.json")
     message(FATAL_ERROR "snapshot create did not write the snapshot")
   endif()
 endif()
-file(WRITE "${snap_safety_dir}/complexipy-snapshot.json" "{not json")
+file(WRITE "${snap_safety_dir}/cognity-snapshot.json" "{not json")
 wf_run_cog("${snap_safety_dir}" mod.py --max-complexity-allowed 2 --color no)
 if(NOT WF_RC EQUAL 1)
   message(FATAL_ERROR "corrupt snapshot should fail, got ${WF_RC}")
@@ -191,7 +215,7 @@ wf_run_cog("${dup_dir}" svc.py --snapshot-create
 if(NOT WF_RC EQUAL 0)
   message(FATAL_ERROR "duplicate snapshot create failed: ${WF_RC}: ${WF_ERR}")
 endif()
-file(READ "${dup_dir}/complexipy-snapshot.json" dup_json)
+file(READ "${dup_dir}/cognity-snapshot.json" dup_json)
 wf_require_contains("${dup_json}" "\"name\": \"Svc::value\""
   "duplicate snapshot first key")
 wf_require_contains("${dup_json}" "\"name\": \"Svc::value#2\""
@@ -222,6 +246,14 @@ foreach(path ".gitignore" "CACHEDIR.TAG" "README.md" "v/cache/functions")
     message(FATAL_ERROR "cache did not create mycache/${path}")
   endif()
 endforeach()
+file(READ "${cache_dir}/mycache/CACHEDIR.TAG" cache_tag)
+wf_require_contains("${cache_tag}" "created by cognity" "default cache tag")
+wf_require_absent("${cache_tag}" "complexipy" "default cache tag")
+file(READ "${cache_dir}/mycache/README.md" cache_readme)
+wf_require_contains("${cache_readme}" "# cognity cache directory #"
+  "default cache readme")
+wf_require_contains("${cache_readme}" "cognity's cache" "default cache readme")
+wf_require_absent("${cache_readme}" "complexipy" "default cache readme")
 file(READ "${cache_dir}/mycache/v/cache/functions" cache_json)
 wf_require_contains("${cache_json}" "\"entries\"" "cache store")
 wf_require_contains("${cache_json}" "\"function_name\":\"f\"" "cache data")
@@ -317,6 +349,67 @@ wf_require_contains("${cache_edges_json}" "\"entries\""
   "malformed cache store replaced")
 wf_require_contains("${cache_edges_json}" "\"complexity\":3"
   "malformed cache store rewritten")
+
+# Default cache directory name and support files.
+set(default_cache_dir "${work_dir}/cache_default_dir")
+file(MAKE_DIRECTORY "${default_cache_dir}")
+file(WRITE "${default_cache_dir}/mod.py"
+  "def f(x):\n    if x:\n        return 1\n    return 0\n"
+)
+wf_run_cog("${default_cache_dir}" mod.py --max-complexity-allowed 5 --color no)
+if(NOT WF_RC EQUAL 0)
+  message(FATAL_ERROR "default cache dir run failed: ${WF_RC}: ${WF_ERR}")
+endif()
+foreach(path ".gitignore" "CACHEDIR.TAG" "README.md" "v/cache/functions")
+  if(NOT EXISTS "${default_cache_dir}/.cognity_cache/${path}")
+    message(FATAL_ERROR "default cache did not create .cognity_cache/${path}")
+  endif()
+endforeach()
+if(EXISTS "${default_cache_dir}/.complexipy_cache")
+  message(FATAL_ERROR "default cache created .complexipy_cache")
+endif()
+file(READ "${default_cache_dir}/.cognity_cache/CACHEDIR.TAG" default_cache_tag)
+wf_require_contains("${default_cache_tag}" "created by cognity"
+  "default cache dir tag")
+wf_require_absent("${default_cache_tag}" "complexipy" "default cache dir tag")
+file(READ "${default_cache_dir}/.cognity_cache/README.md" default_cache_readme)
+wf_require_contains("${default_cache_readme}" "# cognity cache directory #"
+  "default cache dir readme")
+wf_require_contains("${default_cache_readme}" "cognity's cache"
+  "default cache dir readme")
+wf_require_absent("${default_cache_readme}" "complexipy"
+  "default cache dir readme")
+
+# Compatibility cache directory name and support files.
+set(compat_cache_dir "${work_dir}/cache_compat_dir")
+file(MAKE_DIRECTORY "${compat_cache_dir}")
+file(WRITE "${compat_cache_dir}/mod.py"
+  "def f(x):\n    if x:\n        return 1\n    return 0\n"
+)
+wf_run_cog("${compat_cache_dir}" mod.py --max-complexity-allowed 5
+  --compat complexipy --color no)
+if(NOT WF_RC EQUAL 0)
+  message(FATAL_ERROR "compat cache dir run failed: ${WF_RC}: ${WF_ERR}")
+endif()
+foreach(path ".gitignore" "CACHEDIR.TAG" "README.md" "v/cache/functions")
+  if(NOT EXISTS "${compat_cache_dir}/.complexipy_cache/${path}")
+    message(FATAL_ERROR "compat cache did not create .complexipy_cache/${path}")
+  endif()
+endforeach()
+if(EXISTS "${compat_cache_dir}/.cognity_cache")
+  message(FATAL_ERROR "compat cache created .cognity_cache")
+endif()
+file(READ "${compat_cache_dir}/.complexipy_cache/CACHEDIR.TAG" compat_cache_tag)
+wf_require_contains("${compat_cache_tag}" "created by complexipy"
+  "compat cache dir tag")
+wf_require_absent("${compat_cache_tag}" "cognity" "compat cache dir tag")
+file(READ "${compat_cache_dir}/.complexipy_cache/README.md" compat_cache_readme)
+wf_require_contains("${compat_cache_readme}" "# complexipy cache directory #"
+  "compat cache dir readme")
+wf_require_contains("${compat_cache_readme}" "complexipy's cache"
+  "compat cache dir readme")
+wf_require_absent("${compat_cache_readme}" "cognity"
+  "compat cache dir readme")
 
 if(GIT_EXECUTABLE)
   # Diff statuses, failure rules, renamed files and functions, and diff-only.
@@ -760,12 +853,12 @@ if(GIT_EXECUTABLE)
   if(NOT WF_RC EQUAL 1)
     message(FATAL_ERROR "diff report run should exit 1, got ${WF_RC}")
   endif()
-  file(READ "${report_dir}/complexipy-results.sarif" sarif_json)
+  file(READ "${report_dir}/cognity-results.sarif" sarif_json)
   wf_require_contains("${sarif_json}" "\"level\": \"error\"" "sarif diff fails")
   wf_require_contains("${sarif_json}" "\"level\": \"note\"" "sarif diff allows")
   wf_require_contains("${sarif_json}" "\"baselineState\": \"updated\""
     "sarif baseline state")
-  file(READ "${report_dir}/complexipy-results.gitlab.json" gitlab_json)
+  file(READ "${report_dir}/cognity-results.gitlab.json" gitlab_json)
   wf_require_contains("${gitlab_json}" "\"severity\": \"major\""
     "gitlab diff major")
   wf_require_contains("${gitlab_json}" "\"severity\": \"info\""

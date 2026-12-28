@@ -47,6 +47,8 @@ inline void print_usage() {
        "inputs\n"
        "       --config <path>          Load a specific config file\n"
        "       --isolated[=true|false]  Do not load any config file\n"
+       "       --compat <profile>       Enable a compatibility profile "
+       "(complexipy)\n"
        "  -csv, --output-csv           Legacy alias: CSV to stdout\n"
        "  -json, --output-json         Legacy alias: JSON to stdout\n"
        "  -l,  --lang <list>            Comma-separated languages filter (e.g. "
@@ -57,7 +59,7 @@ inline void print_usage() {
        "                                Include module scope and <module> row\n"
        "       --snapshot-create[=true|false]\n"
        "                                Save violations to "
-    << compatibility::kSnapshotFile
+    << compatibility::kCognitySnapshotFile
     << "\n"
        "       --snapshot-ignore[=true|false]\n"
        "                                Skip snapshot comparison\n"
@@ -77,11 +79,12 @@ inline void print_usage() {
        "\n"
        "Note: place options after paths; directories are scanned recursively.\n"
        "\n"
-       "Config files are searched in this order: "
+       "Config files are searched in this order: cognity.toml, "
     << compatibility::kConfigToml << ",\n"
     << compatibility::kDotConfigToml << ", pyproject.toml ["
     << compatibility::kPyprojectSection
-    << "], then cognity.toml.\n"
+    << "].\n"
+       "Use --compat complexipy for the compatibility config order.\n"
        "CLI options override the config file. Use --config or --isolated to "
        "pin\n"
        "the config source.\n";
@@ -191,6 +194,8 @@ inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
     cli_args.force_exclude = parsed.args.force_exclude;
   if (parsed.has_config) cli_args.config_path = parsed.args.config_path;
   if (parsed.has_isolated) cli_args.isolated = parsed.args.isolated;
+  if (parsed.has_compat_complexipy)
+    cli_args.compat_complexipy = parsed.args.compat_complexipy;
   if (parsed.has_select) cli_args.select = parsed.args.select;
   if (parsed.has_ignore) cli_args.ignore = parsed.args.ignore;
   if (parsed.has_snapshot_create)

@@ -2459,51 +2459,129 @@ static bool run_config_tests() {
 
   {
     ConfigTempDir dir("precedence");
+    write_config_file(dir.path / "cognity.toml",
+                      "paths = [\"src\"]\nmax_complexity = 13\n");
     write_config_file(dir.path / "complexipy.toml",
                       "max-complexity-allowed = 3\n");
     write_config_file(dir.path / ".complexipy.toml",
                       "max-complexity-allowed = 9\n");
     write_config_file(dir.path / "pyproject.toml",
                       "[tool.complexipy]\nmax-complexity-allowed = 11\n");
-    write_config_file(dir.path / "cognity.toml",
-                      "paths = [\"src\"]\nmax_complexity = 13\n");
 
     auto candidates = config_candidates(dir.path.string());
     check(candidates.size() == 4, "expected four config candidates");
     if (candidates.size() == 4) {
-      check(candidates[0].kind == ConfigFileKind::CompatToml &&
-              candidates[1].kind == ConfigFileKind::DotCompatToml &&
-              candidates[2].kind == ConfigFileKind::PyprojectToml &&
-              candidates[3].kind == ConfigFileKind::CognityToml,
-            "candidate order should be compatibility chain then cognity.toml");
+      check(candidates[0].kind == ConfigFileKind::CognityToml &&
+              candidates[1].kind == ConfigFileKind::CompatToml &&
+              candidates[2].kind == ConfigFileKind::DotCompatToml &&
+              candidates[3].kind == ConfigFileKind::PyprojectToml,
+            "default candidate order should put cognity.toml first");
     }
 
     auto result = load_config(dir.path.string());
     check(result.error.empty(), "precedence load should not error");
-    check(result.config.loaded, "complexipy.toml should load");
-    check(result.config.args.max_complexity_allowed == 3,
-          "complexipy.toml should win");
+    check(result.config.loaded, "cognity.toml should load by default");
+    check(result.config.args.max_complexity_allowed == 13,
+          "cognity.toml should win by default");
     check(std::filesystem::path(result.config.source_path).filename() ==
-            "complexipy.toml",
-          "source path should be complexipy.toml");
+            "cognity.toml",
+          "source path should be cognity.toml");
     check(result.warnings.size() == 3,
-          "three shadow warnings expected for complexipy.toml");
-    bool shadowed_dot = false;
-    bool shadowed_pyproject = false;
-    bool shadowed_cognity = false;
+          "three shadow warnings expected for cognity.toml");
+    bool default_shadowed_complexipy = false;
+    bool default_shadowed_dot = false;
+    bool default_shadowed_pyproject = false;
     for (const auto& warning : result.warnings) {
       check(text_has(warning, "takes precedence over") &&
               text_has(warning, "is not applied"),
             "shadow warning should name precedence and omission");
-      shadowed_dot |= text_has(warning, ".complexipy.toml");
-      shadowed_pyproject |= text_has(warning, "pyproject.toml");
-      shadowed_cognity |= text_has(warning, "cognity.toml");
+      default_shadowed_complexipy |= text_has(warning, "complexipy.toml");
+      default_shadowed_dot |= text_has(warning, ".complexipy.toml");
+      default_shadowed_pyproject |= text_has(warning, "pyproject.toml");
     }
-    check(shadowed_dot && shadowed_pyproject && shadowed_cognity,
+    check(default_shadowed_complexipy && default_shadowed_dot &&
+            default_shadowed_pyproject,
           "shadow warnings should name each lower config file");
+
+    remove_config_file(dir.path / "cognity.toml");
+    result = load_config(dir.path.string());
+    check(result.config.loaded &&
+            result.config.args.max_complexity_allowed == 3 &&
+            std::filesystem::path(result.config.source_path).filename() ==
+              "complexipy.toml",
+          "complexipy.toml should be the next default config");
+    check(result.warnings.size() == 2,
+          "two shadow warnings expected for complexipy.toml by default");
 
     remove_config_file(dir.path / "complexipy.toml");
     result = load_config(dir.path.string());
+    check(result.config.loaded &&
+            result.config.args.max_complexity_allowed == 9 &&
+            std::filesystem::path(result.config.source_path).filename() ==
+              ".complexipy.toml",
+          ".complexipy.toml should be the third default config");
+
+    remove_config_file(dir.path / ".complexipy.toml");
+    result = load_config(dir.path.string());
+    check(result.config.loaded &&
+            result.config.args.max_complexity_allowed == 11 &&
+            std::filesystem::path(result.config.source_path).filename() ==
+              "pyproject.toml",
+          "pyproject.toml should be the final default config");
+
+    remove_config_file(dir.path / "pyproject.toml");
+    result = load_config(dir.path.string());
+    check(!result.config.loaded && result.warnings.empty(),
+          "no config should load after removing all default candidates");
+    write_config_file(dir.path / "cognity.toml",
+                      "paths = [\"src\"]\nmax_complexity = 13\n");
+    write_config_file(dir.path / "complexipy.toml",
+                      "max-complexity-allowed = 3\n");
+    write_config_file(dir.path / ".complexipy.toml",
+                      "max-complexity-allowed = 9\n");
+    write_config_file(dir.path / "pyproject.toml",
+                      "[tool.complexipy]\nmax-complexity-allowed = 11\n");
+
+    ConfigLoadOptions compat;
+    compat.compat_complexipy = true;
+    auto compat_candidates = config_candidates(dir.path.string(), true);
+    check(compat_candidates.size() == 4,
+          "expected four compat config candidates");
+    if (compat_candidates.size() == 4) {
+      check(compat_candidates[0].kind == ConfigFileKind::CompatToml &&
+              compat_candidates[1].kind == ConfigFileKind::DotCompatToml &&
+              compat_candidates[2].kind == ConfigFileKind::PyprojectToml &&
+              compat_candidates[3].kind == ConfigFileKind::CognityToml,
+            "compat candidate order should keep compatibility files first");
+    }
+
+    result = load_config(dir.path.string(), compat);
+    check(result.error.empty(), "compat precedence load should not error");
+    check(result.config.loaded, "complexipy.toml should load in compat mode");
+    check(result.config.args.max_complexity_allowed == 3,
+          "complexipy.toml should win in compat mode");
+    check(std::filesystem::path(result.config.source_path).filename() ==
+            "complexipy.toml",
+          "compat source path should be complexipy.toml");
+    check(result.warnings.size() == 3,
+          "three shadow warnings expected for complexipy.toml in compat mode");
+    bool compat_shadowed_dot = false;
+    bool compat_shadowed_pyproject = false;
+    bool compat_shadowed_cognity = false;
+    for (const auto& warning : result.warnings) {
+      check(text_has(warning, "takes precedence over") &&
+              text_has(warning, "is not applied"),
+            "compat shadow warning should name precedence and omission");
+      compat_shadowed_dot |= text_has(warning, ".complexipy.toml");
+      compat_shadowed_pyproject |= text_has(warning, "pyproject.toml");
+      compat_shadowed_cognity |= text_has(warning, "cognity.toml");
+    }
+    check(compat_shadowed_dot && compat_shadowed_pyproject &&
+            compat_shadowed_cognity,
+          "compat shadow warnings should name each lower config file");
+
+    remove_config_file(dir.path / "complexipy.toml");
+    result = load_config(dir.path.string(), compat);
     check(
       result.config.loaded && result.config.args.max_complexity_allowed == 9,
       ".complexipy.toml should win after complexipy.toml is removed");
@@ -2511,7 +2589,7 @@ static bool run_config_tests() {
           "two shadow warnings expected for .complexipy.toml");
 
     remove_config_file(dir.path / ".complexipy.toml");
-    result = load_config(dir.path.string());
+    result = load_config(dir.path.string(), compat);
     check(
       result.config.loaded && result.config.args.max_complexity_allowed == 11,
       "pyproject.toml should win after .complexipy.toml is removed");
@@ -2519,10 +2597,10 @@ static bool run_config_tests() {
           "one shadow warning expected for pyproject.toml");
 
     remove_config_file(dir.path / "pyproject.toml");
-    result = load_config(dir.path.string());
+    result = load_config(dir.path.string(), compat);
     check(
       result.config.loaded && result.config.args.max_complexity_allowed == 13,
-      "cognity.toml should be the final fallback");
+      "cognity.toml should be the final compat fallback");
     check(result.warnings.empty(), "fallback should have no shadow warnings");
   }
 
@@ -2555,7 +2633,19 @@ static bool run_config_tests() {
       "snapshot-create = true\n");
     write_config_file(dir.path / "cognity.toml", "max_complexity = 99\n");
 
-    auto result = load_config(dir.path.string());
+    auto default_result = load_config(dir.path.string());
+    check(default_result.error.empty() && default_result.config.loaded &&
+            default_result.config.args.max_complexity_allowed == 99,
+          "cognity.toml should win over pyproject.toml by default");
+    bool default_shadowed_pyproject = false;
+    for (const auto& warning : default_result.warnings)
+      default_shadowed_pyproject |= text_has(warning, "pyproject.toml");
+    check(default_shadowed_pyproject,
+          "default precedence should report pyproject.toml as shadowed");
+
+    ConfigLoadOptions compat;
+    compat.compat_complexipy = true;
+    auto result = load_config(dir.path.string(), compat);
     check(result.error.empty(), "pyproject section load should not error");
     check(result.config.loaded, "[tool.complexipy] should load");
     check(result.config.args.max_complexity_allowed == 7,
@@ -2588,6 +2678,16 @@ static bool run_config_tests() {
           "cognity.toml should be reported as shadowed by pyproject.toml");
     check(!saw_deferred,
           "implemented #52/#53 config keys should not warn as deferred");
+
+    remove_config_file(dir.path / "cognity.toml");
+    result = load_config(dir.path.string());
+    check(result.error.empty() && result.config.loaded &&
+            result.config.args.max_complexity_allowed == 7 &&
+            result.config.args.paths.size() == 2,
+          "pyproject.toml should load by default without cognity.toml");
+    check(result.warnings.empty(),
+          "pyproject.toml alone should not produce warnings");
+    write_config_file(dir.path / "cognity.toml", "max_complexity = 99\n");
 
     write_config_file(dir.path / "pyproject.toml",
                       "[project]\nkind = \"library\"\n"
@@ -2732,6 +2832,8 @@ static bool run_config_tests() {
 
   {
     ConfigTempDir dir("duplicates");
+    ConfigLoadOptions compat;
+    compat.compat_complexipy = true;
     write_config_file(dir.path / "cognity.toml",
                       "max-complexity-allowed = 11\n");
 
@@ -2762,7 +2864,7 @@ static bool run_config_tests() {
       remove_config_file(dir.path / "complexipy.toml");
       remove_config_file(dir.path / "pyproject.toml");
       write_config_file(dir.path / item.file_name, item.source);
-      auto result = load_config(dir.path.string());
+      auto result = load_config(dir.path.string(), compat);
       check(
         result.config.loaded && result.config.args.max_complexity_allowed == 11,
         item.detail + " should fall through to cognity.toml");
@@ -2784,14 +2886,14 @@ static bool run_config_tests() {
                       "[tool]\ncomplexipy = { max-complexity-allowed = 7 }\n");
     write_config_file(dir.path / "cognity.toml",
                       "max-complexity-allowed = 99\n");
-    auto result = load_config(dir.path.string());
+    auto result = load_config(dir.path.string(), compat);
     check(result.error.empty() && result.config.loaded &&
             result.config.args.max_complexity_allowed == 7,
           "[tool] complexipy inline table should apply as top-level config");
 
     write_config_file(dir.path / "pyproject.toml",
                       "[tool]\ncomplexipy = \"invalid\"\n");
-    result = load_config(dir.path.string());
+    result = load_config(dir.path.string(), compat);
     check(result.warnings.size() == 1 &&
             text_has(result.warnings[0], "tool.complexipy"),
           "scalar [tool] complexipy should be rejected");
@@ -3103,6 +3205,130 @@ static bool run_config_tests() {
           "inline lsp table should load");
   }
 
+  {
+    ConfigTempDir dir("snapshot_warning");
+    write_config_file(dir.path / "complexipy.toml", "snapshot-create = true\n");
+    auto cli = cli_with_paths({"a.py"});
+    auto result = resolve_config(dir.path.string(), {}, cli);
+    check(result.ok, "default snapshot warning config should resolve");
+    bool default_mentions_cognity = false;
+    bool default_mentions_complexipy = false;
+    for (const auto& warning : result.warnings) {
+      check(text_has(warning, "snapshot-create = true"),
+            "snapshot warning should name the config key");
+      default_mentions_cognity |= text_has(warning, "cognity-snapshot.json");
+      default_mentions_complexipy |=
+        text_has(warning, "complexipy-snapshot.json");
+    }
+    check(default_mentions_cognity && !default_mentions_complexipy,
+          "default snapshot warning should name cognity-snapshot.json");
+
+    ConfigLoadOptions compat;
+    compat.compat_complexipy = true;
+    result = resolve_config(dir.path.string(), compat, cli);
+    check(result.ok, "compat snapshot warning config should resolve");
+    bool compat_mentions_cognity = false;
+    bool compat_mentions_complexipy = false;
+    for (const auto& warning : result.warnings) {
+      check(text_has(warning, "snapshot-create = true"),
+            "compat snapshot warning should name the config key");
+      compat_mentions_cognity |= text_has(warning, "cognity-snapshot.json");
+      compat_mentions_complexipy |=
+        text_has(warning, "complexipy-snapshot.json");
+    }
+    check(compat_mentions_complexipy && !compat_mentions_cognity,
+          "compat snapshot warning should name complexipy-snapshot.json");
+  }
+
+  return ok;
+}
+
+static bool run_cache_tests() {
+  bool ok = true;
+  auto check = [&](bool condition, const std::string& message) {
+    if (condition) return;
+    std::cerr << "Cache test: " << message << "\n";
+    ok = false;
+  };
+  auto make_files = []() {
+    FunctionComplexity fn{.name = "f",
+                          .complexity = 2,
+                          .row = 0,
+                          .start_col = 0,
+                          .end_col = 0,
+                          .lines = {}};
+    FileComplexity file{
+      .path = "mod.py", .file_name = "mod.py", .functions = {fn}};
+    return std::vector<FileComplexity>{file};
+  };
+
+  {
+    ConfigTempDir dir("cache_defaults");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    const auto cache = dir.path / ".cognity_cache";
+    check(std::filesystem::exists(cache / ".gitignore") &&
+            std::filesystem::exists(cache / "CACHEDIR.TAG") &&
+            std::filesystem::exists(cache / "README.md") &&
+            std::filesystem::exists(cache / "v/cache/functions"),
+          "default cache should use .cognity_cache support files");
+    check(!std::filesystem::exists(dir.path / ".complexipy_cache"),
+          "default cache should not use .complexipy_cache");
+    check(read_file(cache / ".gitignore") == "*\n", "default cache gitignore");
+    const std::string tag = read_file(cache / "CACHEDIR.TAG");
+    check(text_has(tag, "created by cognity") && !text_has(tag, "complexipy"),
+          "default cache tag text");
+    const std::string readme = read_file(cache / "README.md");
+    check(text_has(readme, "# cognity cache directory #") &&
+            text_has(readme, "cognity's cache") &&
+            !text_has(readme, "complexipy"),
+          "default cache readme text");
+  }
+
+  {
+    ConfigTempDir dir("cache_relative_invocation");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    std::error_code ec;
+    const auto previous = std::filesystem::current_path(ec);
+    check(!ec, "relative cache test should read working directory");
+    if (!ec) {
+      std::filesystem::current_path(dir.path, ec);
+      check(!ec, "relative cache test should enter temp directory");
+      if (!ec) {
+        (void)remember_previous_functions(".", {"mod.py"}, make_files(),
+                                          std::nullopt);
+        std::filesystem::current_path(previous, ec);
+        check(!ec, "relative cache test should restore working directory");
+      }
+    }
+    check(std::filesystem::exists(dir.path / ".cognity_cache" / ".gitignore"),
+          "relative invocation path should create default cache files");
+  }
+
+  {
+    ConfigTempDir dir("cache_compat");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt, true);
+    const auto cache = dir.path / ".complexipy_cache";
+    check(std::filesystem::exists(cache / ".gitignore") &&
+            std::filesystem::exists(cache / "CACHEDIR.TAG") &&
+            std::filesystem::exists(cache / "README.md") &&
+            std::filesystem::exists(cache / "v/cache/functions"),
+          "compat cache should use .complexipy_cache support files");
+    check(!std::filesystem::exists(dir.path / ".cognity_cache"),
+          "compat cache should not use .cognity_cache");
+    const std::string tag = read_file(cache / "CACHEDIR.TAG");
+    check(text_has(tag, "created by complexipy") && !text_has(tag, "cognity"),
+          "compat cache tag text");
+    const std::string readme = read_file(cache / "README.md");
+    check(text_has(readme, "# complexipy cache directory #") &&
+            text_has(readme, "complexipy's cache") &&
+            !text_has(readme, "cognity"),
+          "compat cache readme text");
+  }
+
   return ok;
 }
 
@@ -3351,6 +3577,47 @@ static bool run_cli_tests() {
         "config and isolated conflict");
 
   {
+    auto parsed = parse_test_args({"src", "--compat", "complexipy"});
+    check(parsed.has_compat_complexipy && parsed.args.compat_complexipy,
+          "--compat complexipy should enable compatibility mode");
+    parsed = parse_test_args({"src", "--compat=complexipy"});
+    check(parsed.has_compat_complexipy && parsed.args.compat_complexipy,
+          "--compat=complexipy should enable compatibility mode");
+    check(!parse_test_args({"src"}).args.compat_complexipy,
+          "compatibility mode should be off by default");
+    parsed = parse_test_args({"src", "--compat", "complexipy",
+                              "--output-format", "json", "--output", "out.json",
+                              "--snapshot-create", "--cache-dir", ".cache",
+                              "--max-complexity-allowed", "7", "--isolated"});
+    check(parsed.args.compat_complexipy && parsed.args.output == "out.json" &&
+            parsed.has_output_formats &&
+            parsed.args.output_formats.size() == 1 &&
+            parsed.args.output_formats[0] == OutputFormat::Json &&
+            parsed.has_snapshot_create && parsed.args.snapshot_create &&
+            parsed.has_cache_dir && parsed.args.cache_dir == ".cache" &&
+            parsed.args.max_complexity_allowed == 7 && parsed.has_isolated &&
+            parsed.args.isolated,
+          "--compat should combine with valid options");
+    parsed =
+      parse_test_args({"src", "--compat", "complexipy", "--config", "ci.toml"});
+    check(parsed.args.compat_complexipy && parsed.has_config &&
+            parsed.args.config_path == "ci.toml",
+          "--compat should combine with --config");
+    check(expect_parse_throws({"src", "--compat", "legacy"},
+                              "invalid compat profile"),
+          "invalid --compat value should throw");
+    check(expect_parse_throws({"src", "--compat=legacy"},
+                              "invalid attached compat profile"),
+          "invalid --compat= value should throw");
+    check(expect_parse_throws({"src", "--compat"}, "missing compat value"),
+          "missing --compat value should throw");
+    check(expect_parse_throws({"src", "--compat", "complexipy", "--config",
+                               "a.toml", "--isolated"},
+                              "compat config isolated"),
+          "--compat should keep config and isolated conflict");
+  }
+
+  {
     ConfigTempDir dir("cli_wiring");
     write_config_file(
       dir.path / "complexipy.toml",
@@ -3552,28 +3819,36 @@ static bool run_cli_tests() {
                             .end_col = 0,
                             .lines = {}};
       rows.push_back(report::Row{.file = "a.py", .fn = fn, .line_end = 5});
+      const std::string expected_fingerprint =
+        "750c7575fb236ddb74a21fe52676e54d200230546e8c70a4367abc4a8721dd0b";
       auto gitlab = parse_json_checked(report::serialize_gitlab(rows, 2));
       check(gitlab.is_array() && gitlab.size() == 1 &&
-              gitlab[0]["check_name"] == "complexipy/cognitive-complexity" &&
-              gitlab[0]["fingerprint"] ==
-                "750c7575fb236ddb74a21fe52676e54d200230546e8c70a4367abc4a8721dd"
-                "0b" &&
+              gitlab[0]["check_name"] == "cognity/cognitive-complexity" &&
+              gitlab[0]["fingerprint"] == expected_fingerprint &&
               gitlab[0]["severity"] == "minor" &&
               gitlab[0]["location"]["path"] == "a.py" &&
               gitlab[0]["location"]["lines"]["begin"] == 1,
-            "gitlab shape and fingerprint");
+            "gitlab default shape and fingerprint");
+      auto compat_gitlab =
+        parse_json_checked(report::serialize_gitlab(rows, 2, nullptr, true));
+      check(
+        compat_gitlab.is_array() && compat_gitlab.size() == 1 &&
+          compat_gitlab[0]["check_name"] == "complexipy/cognitive-complexity" &&
+          compat_gitlab[0]["fingerprint"] == expected_fingerprint &&
+          compat_gitlab[0]["severity"] == "minor",
+        "compat gitlab shape and fingerprint");
       check(report::serialize_gitlab(rows, 5) == "[]\n", "gitlab empty report");
       auto sarif = parse_json_checked(report::serialize_sarif(rows, 2));
       check(sarif["version"] == "2.1.0" &&
-              sarif["runs"][0]["tool"]["driver"]["name"] == "complexipy" &&
-              sarif["runs"][0]["tool"]["driver"]["version"] == "9.0.0" &&
+              sarif["runs"][0]["tool"]["driver"]["name"] == "cognity" &&
+              sarif["runs"][0]["tool"]["driver"]["version"] == "0.1" &&
               sarif["runs"][0]["tool"]["driver"]["informationUri"] ==
-                "https://complexipy.com/" &&
+                "https://github.com/rohaquinlop/cognity" &&
               sarif["runs"][0]["tool"]["driver"]["rules"][0]["id"] == "CC001" &&
               sarif["runs"][0]["tool"]["driver"]["rules"][0]["name"] ==
                 "CognitiveComplexity" &&
               sarif["runs"][0]["tool"]["driver"]["rules"][0]["helpUri"] ==
-                "https://complexipy.com/understanding-scores/" &&
+                "https://github.com/rohaquinlop/cognity/blob/main/README.md" &&
               sarif["runs"][0]["results"].size() == 1 &&
               sarif["runs"][0]["results"][0]["ruleId"] == "CC001" &&
               sarif["runs"][0]["results"][0]["level"] == "warning" &&
@@ -3583,12 +3858,35 @@ static bool run_cli_tests() {
                    ["region"]["startLine"] == 1 &&
               sarif["runs"][0]["results"][0]["locations"][0]["logicalLocations"]
                    [0]["name"] == "live",
-            "sarif shape");
+            "sarif default shape");
+      check(sarif["runs"][0]["results"][0]["partialFingerprints"].contains(
+              "cognityFindingHash/v1") &&
+              !sarif["runs"][0]["results"][0]["partialFingerprints"].contains(
+                "complexipyFindingHash/v1") &&
+              sarif["runs"][0]["results"][0]["partialFingerprints"]
+                   ["cognityFindingHash/v1"] == expected_fingerprint,
+            "sarif default fingerprint");
+      auto compat_sarif =
+        parse_json_checked(report::serialize_sarif(rows, 2, nullptr, true));
       check(
-        sarif["runs"][0]["results"][0]["partialFingerprints"]
-             ["complexipyFindingHash/v1"] ==
-          "750c7575fb236ddb74a21fe52676e54d200230546e8c70a4367abc4a8721dd0b",
-        "sarif fingerprint");
+        compat_sarif["version"] == "2.1.0" &&
+          compat_sarif["runs"][0]["tool"]["driver"]["name"] == "complexipy" &&
+          compat_sarif["runs"][0]["tool"]["driver"]["version"] == "9.0.0" &&
+          compat_sarif["runs"][0]["tool"]["driver"]["informationUri"] ==
+            "https://complexipy.com/" &&
+          compat_sarif["runs"][0]["tool"]["driver"]["rules"][0]["helpUri"] ==
+            "https://complexipy.com/understanding-scores/" &&
+          compat_sarif["runs"][0]["results"].size() == 1 &&
+          compat_sarif["runs"][0]["results"][0]["ruleId"] == "CC001",
+        "compat sarif metadata");
+      check(
+        compat_sarif["runs"][0]["results"][0]["partialFingerprints"].contains(
+          "complexipyFindingHash/v1") &&
+          !compat_sarif["runs"][0]["results"][0]["partialFingerprints"]
+             .contains("cognityFindingHash/v1") &&
+          compat_sarif["runs"][0]["results"][0]["partialFingerprints"]
+                      ["complexipyFindingHash/v1"] == expected_fingerprint,
+        "compat sarif fingerprint");
       auto empty_sarif = parse_json_checked(report::serialize_sarif(rows, 5));
       check(empty_sarif["runs"][0]["results"].empty(), "sarif empty results");
       std::vector<report::Row> uri_rows = rows;
@@ -3628,6 +3926,26 @@ static bool run_cli_tests() {
     ConfigTempDir dir("output_paths");
     std::vector<report::ResolvedOutput> resolved;
     std::string error;
+    const std::vector<std::pair<OutputFormat, std::string>> filename_cases = {
+      {OutputFormat::Csv, "cognity-results.csv"},
+      {OutputFormat::Json, "cognity-results.json"},
+      {OutputFormat::Gitlab, "cognity-results.gitlab.json"},
+      {OutputFormat::Sarif, "cognity-results.sarif"},
+    };
+    for (const auto& [format, expected] : filename_cases) {
+      check(std::string(report::default_output_filename(format)) == expected,
+            "default output filename " + expected);
+    }
+    check(
+      std::string(report::default_output_filename(OutputFormat::Csv, true)) ==
+          "complexipy-results.csv" &&
+        std::string(report::default_output_filename(
+          OutputFormat::Json, true)) == "complexipy-results.json" &&
+        std::string(report::default_output_filename(
+          OutputFormat::Gitlab, true)) == "complexipy-results.gitlab.json" &&
+        std::string(report::default_output_filename(
+          OutputFormat::Sarif, true)) == "complexipy-results.sarif",
+      "compat output filenames");
     check(
       !report::resolve_output_paths({OutputFormat::Csv, OutputFormat::Json},
                                     "-", dir.path.string(), resolved, error) &&
@@ -3645,10 +3963,20 @@ static bool run_cli_tests() {
                                        error) &&
             resolved.size() == 2 &&
             std::filesystem::path(resolved[0].path).filename() ==
+              "cognity-results.csv" &&
+            std::filesystem::path(resolved[1].path).filename() ==
+              "cognity-results.json",
+          "multi-format directory output");
+    resolved.clear();
+    check(report::resolve_output_paths({OutputFormat::Csv, OutputFormat::Json},
+                                       out_dir, dir.path.string(), resolved,
+                                       error, true) &&
+            resolved.size() == 2 &&
+            std::filesystem::path(resolved[0].path).filename() ==
               "complexipy-results.csv" &&
             std::filesystem::path(resolved[1].path).filename() ==
               "complexipy-results.json",
-          "multi-format directory output");
+          "compat multi-format directory output");
     resolved.clear();
     const auto nested = dir.path / "nested" / "deep" / "r.json";
     check(report::resolve_output_paths({OutputFormat::Json}, nested.string(),
@@ -3657,13 +3985,28 @@ static bool run_cli_tests() {
             std::filesystem::path(resolved[0].path) == nested,
           "single file output");
     resolved.clear();
+    const auto compat_nested = dir.path / "compat" / "r.json";
+    check(
+      report::resolve_output_paths({OutputFormat::Json}, compat_nested.string(),
+                                   dir.path.string(), resolved, error, true) &&
+        resolved.size() == 1 &&
+        std::filesystem::path(resolved[0].path) == compat_nested,
+      "explicit output path in compat mode");
+    resolved.clear();
     const auto default_json = dir.path / "results";
     check(report::resolve_output_paths({OutputFormat::Json}, "", ".", resolved,
                                        error) &&
             resolved.size() == 1 &&
             std::filesystem::path(resolved[0].path) ==
-              (std::filesystem::path(".") / "complexipy-results.json"),
+              (std::filesystem::path(".") / "cognity-results.json"),
           "default output path");
+    resolved.clear();
+    check(report::resolve_output_paths({OutputFormat::Json}, "", ".", resolved,
+                                       error, true) &&
+            resolved.size() == 1 &&
+            std::filesystem::path(resolved[0].path) ==
+              (std::filesystem::path(".") / "complexipy-results.json"),
+          "compat default output path");
     (void)default_json;
   }
 
@@ -5277,6 +5620,7 @@ int main() {
   }
 
   if (!run_config_tests()) ok = false;
+  if (!run_cache_tests()) ok = false;
   if (!run_cli_tests()) ok = false;
   if (!run_fix_file_tests()) ok = false;
 

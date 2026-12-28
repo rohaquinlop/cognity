@@ -47,6 +47,90 @@ inline constexpr const char* kCacheReadme =
   "\n"
   "**Do not** commit this to version control.\n";
 
+// Cognity-native defaults. Compatibility mode selects the values above.
+inline constexpr const char* kCognitySnapshotFile = "cognity-snapshot.json";
+inline constexpr const char* kCognityIgnoredJson = "cognity-ignored.json";
+inline constexpr const char* kCognityCacheDirName = ".cognity_cache";
+inline constexpr const char* kCognityResultsCsv = "cognity-results.csv";
+inline constexpr const char* kCognityResultsJson = "cognity-results.json";
+inline constexpr const char* kCognityResultsGitlab =
+  "cognity-results.gitlab.json";
+inline constexpr const char* kCognityResultsSarif = "cognity-results.sarif";
+inline constexpr const char* kCognityCheckName = "cognity/cognitive-complexity";
+inline constexpr const char* kCognityDriverName = "cognity";
+inline constexpr const char* kCognityDriverUri =
+  "https://github.com/rohaquinlop/cognity";
+inline constexpr const char* kCognityHelpUri =
+  "https://github.com/rohaquinlop/cognity/blob/main/README.md";
+inline constexpr const char* kCognityFindingHashKey = "cognityFindingHash/v1";
+
+inline constexpr const char* kCognityCacheTag =
+  "Signature: 8a477f597d28d172789f06886806bc55\n"
+  "# This file is a cache directory tag created by cognity.\n"
+  "# For information about cache directory tags, see:\n"
+  "#\thttps://bford.info/cachedir/spec.html\n";
+
+inline constexpr const char* kCognityCacheReadme =
+  "# cognity cache directory #\n"
+  "\n"
+  "This directory contains data from cognity's cache, which stores previous\n"
+  "complexity results so future runs can compare per-function complexity "
+  "changes.\n"
+  "\n"
+  "**Do not** commit this to version control.\n";
+
+inline const char* snapshot_file(bool compat_complexipy) {
+  return compat_complexipy ? kSnapshotFile : kCognitySnapshotFile;
+}
+
+inline const char* ignored_json(bool compat_complexipy) {
+  return compat_complexipy ? kIgnoredJson : kCognityIgnoredJson;
+}
+
+inline const char* cache_dir_name(bool compat_complexipy) {
+  return compat_complexipy ? kCacheDirName : kCognityCacheDirName;
+}
+
+inline const char* cache_tag(bool compat_complexipy) {
+  return compat_complexipy ? kCacheTag : kCognityCacheTag;
+}
+
+inline const char* cache_readme(bool compat_complexipy) {
+  return compat_complexipy ? kCacheReadme : kCognityCacheReadme;
+}
+
+inline const char* check_name(bool compat_complexipy) {
+  return compat_complexipy ? kCheckName : kCognityCheckName;
+}
+
+inline const char* driver_name(bool compat_complexipy) {
+  return compat_complexipy ? kDriverName : kCognityDriverName;
+}
+
+inline const char* driver_version(bool compat_complexipy) {
+#ifndef COGNITY_VERSION
+  constexpr const char* kFallbackVersion = "0.1";
+#endif
+  if (compat_complexipy) return kDriverVersion;
+#ifdef COGNITY_VERSION
+  return COGNITY_VERSION;
+#else
+  return kFallbackVersion;
+#endif
+}
+
+inline const char* driver_uri(bool compat_complexipy) {
+  return compat_complexipy ? kDriverUri : kCognityDriverUri;
+}
+
+inline const char* help_uri(bool compat_complexipy) {
+  return compat_complexipy ? kHelpUri : kCognityHelpUri;
+}
+
+inline const char* finding_hash_key(bool compat_complexipy) {
+  return compat_complexipy ? kFindingHashKey : kCognityFindingHashKey;
+}
+
 }  // namespace compatibility
 
 #endif

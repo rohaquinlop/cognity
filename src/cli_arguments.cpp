@@ -488,6 +488,15 @@ bool parse_path_and_diff_option(const SplitOption& option, size_t& index,
     res.has_config = true;
     return true;
   }
+  if (name == "--compat") {
+    std::string value = take_value(option, index, arguments, name);
+    if (value != "complexipy")
+      throw std::invalid_argument("Invalid compatibility mode '" + value +
+                                  "'; use 'complexipy'");
+    res.args.compat_complexipy = true;
+    res.has_compat_complexipy = true;
+    return true;
+  }
   if (name == "--cache-dir") {
     res.args.cache_dir = take_value(option, index, arguments, name);
     res.has_cache_dir = true;

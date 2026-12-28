@@ -78,15 +78,16 @@ struct ConfigCandidate {
   ConfigFileKind kind;
 };
 
-// Config files searched in the invocation directory, in precedence order:
-// compatibility config files (see compatibility.h), then cognity.toml.
-// Only existing paths are returned.
+// Config files searched in the invocation directory, in precedence order.
+// Cognity config is first by default; compatibility mode keeps the
+// compatibility files first. Only existing paths are returned.
 std::vector<ConfigCandidate> config_candidates(
-  const std::string& invocation_directory);
+  const std::string& invocation_directory, bool compat_complexipy = false);
 
 struct ConfigLoadOptions {
   bool isolated = false;
   std::optional<std::string> config_path;
+  bool compat_complexipy = false;
 };
 
 struct ConfigLoadResult {

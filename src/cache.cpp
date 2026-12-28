@@ -85,24 +85,65 @@ std::vector<std::string> normalize_targets(
 }
 
 fs::path resolve_cache_dir(const std::string& invocation_path,
-                           const std::optional<std::string>& cache_dir) {
+                           const std::optional<std::string>& cache_dir,
+                           bool compat_complexipy) {
   if (cache_dir.has_value() && !cache_dir->empty()) return {*cache_dir};
-  return fs::path(invocation_path) / compatibility::kCacheDirName;
+  return fs::path(invocation_path) /
+         compatibility::cache_dir_name(compat_complexipy);
+}
+
+fs::path normalize_path(fs::path path) {
+  path = path.lexically_normal();
+  while (path.has_parent_path() && path.filename().empty() &&
+         path != path.root_path())
+    path = path.parent_path();
+  return path;
+}
+
+bool path_within_components(const fs::path& root, const fs::path& candidate) {
+  auto root_it = root.begin();
+  auto cand_it = candidate.begin();
+  for (; root_it != root.end(); ++root_it, ++cand_it) {
+    if (cand_it == candidate.end() || *root_it != *cand_it) return false;
+  }
+  return true;
+}
+
+bool find_existing_ancestor(const fs::path& path, fs::path& existing) {
+  existing = path;
+  while (true) {
+    std::error_code ec;
+    const auto status = fs::symlink_status(existing, ec);
+    if (!ec && fs::exists(status)) return true;
+    if (ec && ec != std::errc::no_such_file_or_directory) return false;
+    const fs::path parent = existing.parent_path();
+    if (parent.empty() || parent == existing) return false;
+    existing = parent;
+  }
+}
+
+bool resolve_with_canonical_prefix(const fs::path& input, fs::path& resolved) {
+  std::error_code ec;
+  fs::path absolute = fs::absolute(input, ec);
+  if (ec) return false;
+  absolute = normalize_path(absolute);
+  fs::path existing;
+  if (!find_existing_ancestor(absolute, existing)) return false;
+  std::error_code canonical_ec;
+  const fs::path canonical_prefix = fs::canonical(existing, canonical_ec);
+  if (canonical_ec) return false;
+  resolved =
+    normalize_path(canonical_prefix / absolute.lexically_relative(existing));
+  return true;
 }
 
 bool is_within(const fs::path& root, const fs::path& candidate) {
-  std::error_code ec;
-  const fs::path absolute_root = fs::weakly_canonical(root, ec);
-  if (ec) return false;
-  const fs::path absolute_candidate = fs::weakly_canonical(candidate, ec);
-  if (ec) return false;
-  auto root_it = absolute_root.begin();
-  auto cand_it = absolute_candidate.begin();
-  for (; root_it != absolute_root.end(); ++root_it, ++cand_it) {
-    if (cand_it == absolute_candidate.end() || *root_it != *cand_it)
-      return false;
-  }
-  return true;
+  fs::path resolved_root;
+  fs::path resolved_candidate;
+  if (!resolve_with_canonical_prefix(root, resolved_root) ||
+      !resolve_with_canonical_prefix(candidate, resolved_candidate))
+    return false;
+  return path_within_components(resolved_root, resolved_candidate);
 }
 
 bool write_atomic(const fs::path& path, const std::string& content) {
@@ -116,13 +157,15 @@ void write_support_file(const fs::path& path, const std::string& content) {
   write_atomic(path, content);
 }
 
-bool ensure_cache_dir(const fs::path& cache_dir) {
+bool ensure_cache_dir(const fs::path& cache_dir, bool compat_complexipy) {
   std::error_code ec;
   fs::create_directories(cache_dir, ec);
   if (ec) return false;
   write_support_file(cache_dir / ".gitignore", "*\n");
-  write_support_file(cache_dir / "CACHEDIR.TAG", compatibility::kCacheTag);
-  write_support_file(cache_dir / "README.md", compatibility::kCacheReadme);
+  write_support_file(cache_dir / "CACHEDIR.TAG",
+                     compatibility::cache_tag(compat_complexipy));
+  write_support_file(cache_dir / "README.md",
+                     compatibility::cache_readme(compat_complexipy));
   return true;
 }
 
@@ -513,16 +556,17 @@ std::string blake2b_128_hex(const std::string& input) {
 std::optional<PreviousFunctions> remember_previous_functions(
   const std::string& invocation_path, const std::vector<std::string>& targets,
   const std::vector<FileComplexity>& files,
-  const std::optional<std::string>& cache_dir) {
+  const std::optional<std::string>& cache_dir, bool compat_complexipy) {
   const auto normalized = normalize_targets(invocation_path, targets);
   if (normalized.empty()) return std::nullopt;
   const std::string cache_key = hash_targets(join_targets(normalized));
-  const fs::path cache_dir_path = resolve_cache_dir(invocation_path, cache_dir);
+  const fs::path cache_dir_path =
+    resolve_cache_dir(invocation_path, cache_dir, compat_complexipy);
   const fs::path cache_file =
     cache_dir_path / kCacheValuesDir / kFunctionsCacheKey;
   if (!cache_paths_safe(invocation_path, cache_dir, cache_dir_path, cache_file))
     return std::nullopt;
-  if (!ensure_cache_dir(cache_dir_path)) return std::nullopt;
+  if (!ensure_cache_dir(cache_dir_path, compat_complexipy)) return std::nullopt;
   std::string content;
   if (!read_cache_content(cache_file, content)) return std::nullopt;
   CacheStore store = CacheStore::parse(content);
