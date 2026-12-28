@@ -18,9 +18,6 @@ jobs:
           - os: ubuntu-latest
             label: linux-x86_64
             shell: bash
-          - os: ubuntu-24.04-arm
-            label: linux-aarch64
-            shell: bash
           - os: macos-15-intel
             label: macos-x86_64
             shell: bash
@@ -30,6 +27,11 @@ jobs:
           - os: windows-latest
             label: windows-x86_64
             shell: pwsh
+          # Build Linux aarch64 inside an emulated container for older glibc.
+          - os: ubuntu-latest
+            label: linux-aarch64
+            shell: bash
+            use_container: true
 
     env:
       VERSION: ${{ github.ref_name }}
@@ -40,11 +42,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up CMake (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.use_container != 'true'
         uses: lukka/get-cmake@v3.31.0
 
       - name: Configure (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.use_container != 'true'
         run: |
           cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
 
@@ -55,7 +57,7 @@ jobs:
           cmake -S . -B "$env:BUILD_DIR" -A x64
 
       - name: Build (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.use_container != 'true'
         run: |
           cmake --build "$BUILD_DIR" --config Release --parallel
 
@@ -66,7 +68,7 @@ jobs:
           cmake --build "$env:BUILD_DIR" --config Release
 
       - name: Test (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.use_container != 'true'
         run: |
           ctest --test-dir "$BUILD_DIR" --output-on-failure
 
@@ -77,7 +79,7 @@ jobs:
           ctest --test-dir "$env:BUILD_DIR" -C Release --output-on-failure
 
       - name: Package (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.use_container != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -90,7 +92,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Single-config generators on macOS place binaries at build/
           mkdir -p dist/cognity
           cp "$BUILD_DIR/cognity" "$BUILD_DIR/cognity-lsp" dist/cognity/
           tar -C dist -czf "cognity-${VERSION}-${{ matrix.label }}.tar.gz" cognity
@@ -105,7 +106,7 @@ jobs:
           Compress-Archive -Path dist/cognity/* -DestinationPath "cognity-$env:VERSION-${{ matrix.label }}.zip"
 
       - name: SHA256 (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.use_container != 'true'
         shell: bash
         run: |
           f="cognity-${VERSION}-${{ matrix.label }}.tar.gz"
@@ -124,7 +125,7 @@ jobs:
           Set-Content -Path "$f.sha256" -Value "$hash  $f"
 
       - name: Upload to Release (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.use_container != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -140,5 +141,37 @@ jobs:
           files: |
             cognity-${{ env.VERSION }}-${{ matrix.label }}.zip
             cognity-${{ env.VERSION }}-${{ matrix.label }}.zip.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build and package Linux aarch64 against the older Ubuntu 22.04 baseline.
+      - name: Build & Package in aarch64 container
+        if: matrix.use_container == 'true'
+        uses: uraimo/run-on-arch-action@v2
+        with:
+          arch: aarch64
+          distro: ubuntu22.04
+          githubToken: ${{ github.token }}
+          install: |
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              build-essential cmake git ca-certificates
+          run: |
+            set -euo pipefail
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+            cmake --build build --parallel
+            ctest --test-dir build --output-on-failure
+            mkdir -p dist/cognity
+            cp build/cognity build/cognity-lsp dist/cognity/
+            tar -C dist -czf "cognity-${VERSION}-${{ matrix.label }}.tar.gz" cognity
+            sha256sum "cognity-${VERSION}-${{ matrix.label }}.tar.gz" > "cognity-${VERSION}-${{ matrix.label }}.tar.gz.sha256"
+
+      - name: Upload to Release (aarch64)
+        if: matrix.use_container == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz
+            cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

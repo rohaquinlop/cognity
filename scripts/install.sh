@@ -13,9 +13,6 @@ Options:
   --prefix <dir>    Install into <dir>/bin. Default: $HOME/.local.
   -h, --help        Show this help and exit.
 
-Environment:
-  COGNITY_INSTALL_PREFIX  Default install prefix when --prefix is omitted.
-
 Re-run the same command to update an existing install.
 USAGE
 }
@@ -59,12 +56,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$prefix" ]; then
-  if [ -n "${COGNITY_INSTALL_PREFIX:-}" ]; then
-    prefix="$COGNITY_INSTALL_PREFIX"
-  else
-    [ -n "${HOME:-}" ] || die "HOME is not set; use --prefix"
-    prefix="${HOME}/.local"
-  fi
+  [ -n "${HOME:-}" ] || die "HOME is not set; use --prefix"
+  prefix="${HOME}/.local"
 fi
 
 os_name="$(uname -s)"
@@ -139,10 +132,9 @@ mkdir -p "$bin_dir"
 staged_cognity="${bin_dir}/.cognity.tmp.$$"
 staged_lsp="${bin_dir}/.cognity-lsp.tmp.$$"
 cp "${tmp_dir}/cognity/cognity" "$staged_cognity"
-chmod 0755 "$staged_cognity"
-mv -f "$staged_cognity" "${bin_dir}/cognity"
 cp "${tmp_dir}/cognity/cognity-lsp" "$staged_lsp"
-chmod 0755 "$staged_lsp"
+chmod 0755 "$staged_cognity" "$staged_lsp"
+mv -f "$staged_cognity" "${bin_dir}/cognity"
 mv -f "$staged_lsp" "${bin_dir}/cognity-lsp"
 
 printf 'Installed cognity and cognity-lsp in %s\n' "$bin_dir"
