@@ -37,6 +37,7 @@
 #include <csignal>
 #endif
 
+#include "../include/compatibility.h"
 #include "../include/file_operations.h"
 #include "../include/function_identity.h"
 #include "../include/gitignore.h"
@@ -1681,11 +1682,14 @@ std::optional<std::size_t> marker_end(const std::string& line,
                                       std::size_t start) {
   std::size_t base = start + 1;
   skip_marker_horizontal(line, base);
-  auto pos = parse_marker_after_hash(line, base, "complexipy", "ignore");
+  auto pos =
+    parse_marker_after_hash(line, base, compatibility::kIgnoreMarker, "ignore");
   if (!pos.has_value())
-    pos = parse_marker_after_hash(line, base, "noqa", "complexipy");
+    pos = parse_marker_after_hash(line, base, compatibility::kNoqaMarker,
+                                  compatibility::kIgnoreMarker);
   if (!pos.has_value())
-    pos = parse_marker_after_hash(line, base, "cognity", "ignore");
+    pos = parse_marker_after_hash(line, base, compatibility::kCognityMarker,
+                                  "ignore");
   if (!pos.has_value()) return std::nullopt;
   std::size_t end = *pos;
   skip_marker_horizontal(line, end);
@@ -1742,16 +1746,19 @@ bool comment_marker_at(std::string_view text, std::size_t pos,
   if (pos >= text.size() || text[pos] != ':') return false;
   ++pos;
   skip_comment_marker_spaces(text, pos);
-  const std::string_view second = first == "noqa"
-                                    ? std::string_view("complexipy")
-                                    : std::string_view("ignore");
+  const std::string_view second =
+    first == compatibility::kNoqaMarker
+      ? std::string_view(compatibility::kIgnoreMarker)
+      : std::string_view("ignore");
   return match_canonical_marker_word(text, pos, second);
 }
 
 bool comment_has_marker(std::string_view text) {
   for (std::size_t i = 0; i < text.size(); ++i) {
     if (i > 0 && marker_word_char(text[i - 1])) continue;
-    for (const std::string_view first : {"noqa", "cognity", "complexipy"}) {
+    for (const std::string_view first :
+         {compatibility::kNoqaMarker, compatibility::kCognityMarker,
+          compatibility::kIgnoreMarker}) {
       if (comment_marker_at(text, i, first)) return true;
     }
   }

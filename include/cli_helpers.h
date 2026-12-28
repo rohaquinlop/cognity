@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "./cli_arguments.h"
+#include "./compatibility.h"
 #include "./config.h"
 #include "./output.h"
 
@@ -56,7 +57,8 @@ inline void print_usage() {
        "                                Include module scope and <module> row\n"
        "       --snapshot-create[=true|false]\n"
        "                                Save violations to "
-       "complexipy-snapshot.json\n"
+    << compatibility::kSnapshotFile
+    << "\n"
        "       --snapshot-ignore[=true|false]\n"
        "                                Skip snapshot comparison\n"
        "  -d,  --diff <ref>             Compare against a git ref\n"
@@ -75,9 +77,11 @@ inline void print_usage() {
        "\n"
        "Note: place options after paths; directories are scanned recursively.\n"
        "\n"
-       "Config files are searched in this order: complexipy.toml,\n"
-       ".complexipy.toml, pyproject.toml [tool.complexipy], then "
-       "cognity.toml.\n"
+       "Config files are searched in this order: "
+    << compatibility::kConfigToml << ",\n"
+    << compatibility::kDotConfigToml << ", pyproject.toml ["
+    << compatibility::kPyprojectSection
+    << "], then cognity.toml.\n"
        "CLI options override the config file. Use --config or --isolated to "
        "pin\n"
        "the config source.\n";

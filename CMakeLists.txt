@@ -204,7 +204,7 @@ target_link_libraries(cognity_lsp PRIVATE
 target_compile_definitions(cognity_lsp PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 
-# Test runner mirroring complexipy's expectations for sample Python files
+# Test runner for Python compatibility fixtures
 add_executable(cognity_tests
   tests/test_complexity.cpp
   src/cognitive_complexity.cpp

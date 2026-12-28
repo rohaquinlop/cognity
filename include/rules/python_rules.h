@@ -5,7 +5,8 @@
 
 #include "../refactor_rules.h"
 
-// Registers the Python refactoring rules compatible with Complexipy 9.0.0.
+// Registers the Python refactoring rules compatible with the reference
+// implementation.
 [[nodiscard]] std::unique_ptr<ILanguageRuleProvider>
 make_python_rule_provider();
 

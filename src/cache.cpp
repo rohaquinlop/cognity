@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../include/compatibility.h"
 #include "../include/snapshot.h"
 
 namespace {
@@ -23,26 +24,11 @@ namespace {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-constexpr const char* kCacheDirName = ".complexipy_cache";
 constexpr const char* kCacheValuesDir = "v/cache";
 constexpr const char* kFunctionsCacheKey = "functions";
 constexpr std::size_t kMaxCacheEntries = 64;
 constexpr std::size_t kMaxCacheBytes =
   static_cast<std::size_t>(32) * 1024u * 1024u;
-constexpr const char* kCachedirTag =
-  "Signature: 8a477f597d28d172789f06886806bc55\n"
-  "# This file is a cache directory tag created by complexipy.\n"
-  "# For information about cache directory tags, see:\n"
-  "#\thttps://bford.info/cachedir/spec.html\n";
-constexpr const char* kReadme =
-  "# complexipy cache directory #\n"
-  "\n"
-  "This directory contains data from complexipy's cache, which stores "
-  "previous\n"
-  "complexity results so future runs can compare per-function complexity "
-  "changes.\n"
-  "\n"
-  "**Do not** commit this to version control.\n";
 
 std::string to_posix_string(const fs::path& path) {
   std::string value = path.string();
@@ -101,7 +87,7 @@ std::vector<std::string> normalize_targets(
 fs::path resolve_cache_dir(const std::string& invocation_path,
                            const std::optional<std::string>& cache_dir) {
   if (cache_dir.has_value() && !cache_dir->empty()) return {*cache_dir};
-  return fs::path(invocation_path) / kCacheDirName;
+  return fs::path(invocation_path) / compatibility::kCacheDirName;
 }
 
 bool is_within(const fs::path& root, const fs::path& candidate) {
@@ -135,8 +121,8 @@ bool ensure_cache_dir(const fs::path& cache_dir) {
   fs::create_directories(cache_dir, ec);
   if (ec) return false;
   write_support_file(cache_dir / ".gitignore", "*\n");
-  write_support_file(cache_dir / "CACHEDIR.TAG", kCachedirTag);
-  write_support_file(cache_dir / "README.md", kReadme);
+  write_support_file(cache_dir / "CACHEDIR.TAG", compatibility::kCacheTag);
+  write_support_file(cache_dir / "README.md", compatibility::kCacheReadme);
   return true;
 }
 

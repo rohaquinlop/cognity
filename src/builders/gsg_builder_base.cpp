@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../include/compatibility.h"
+
 using std::string;
 using std::string_view;
 
@@ -117,12 +119,15 @@ bool match_marker_head(std::string_view text, size_t i, std::string_view word,
 }
 
 bool parse_marker_at(std::string_view text, size_t i, MarkerMatch& out) {
-  for (std::string_view first : {"noqa", "cognity", "complexipy"}) {
+  for (std::string_view first :
+       {compatibility::kNoqaMarker, compatibility::kCognityMarker,
+        compatibility::kIgnoreMarker}) {
     size_t pos = 0;
     if (!match_marker_head(text, i, first, pos)) continue;
-    const std::string_view second = first == "noqa"
-                                      ? std::string_view("complexipy")
-                                      : std::string_view("ignore");
+    const std::string_view second =
+      first == compatibility::kNoqaMarker
+        ? std::string_view(compatibility::kIgnoreMarker)
+        : std::string_view("ignore");
     if (!match_word(text, pos, second)) continue;
     std::vector<std::string> parsed_rules;
     size_t after = pos;
@@ -163,12 +168,13 @@ std::string marker_text(std::string_view raw, std::string_view first,
                         const std::vector<std::string>& rules,
                         bool has_rule_list) {
   std::string marker;
-  if (first == "noqa")
-    marker = "noqa: complexipy";
-  else if (first == "cognity")
-    marker = "cognity: ignore";
+  if (first == compatibility::kNoqaMarker)
+    marker = std::string(compatibility::kNoqaMarker) + ": " +
+             compatibility::kIgnoreMarker;
+  else if (first == compatibility::kCognityMarker)
+    marker = std::string(compatibility::kCognityMarker) + ": ignore";
   else
-    marker = "complexipy: ignore";
+    marker = std::string(compatibility::kIgnoreMarker) + ": ignore";
   if (has_rule_list) {
     marker.push_back('[');
     for (size_t i = 0; i < rules.size(); ++i) {
@@ -186,7 +192,9 @@ std::string marker_text(std::string_view raw, std::string_view first,
 bool has_marker_keyword(std::string_view source) {
   for (size_t i = 0; i < source.size(); ++i) {
     if (i > 0 && marker_ident(source[i - 1])) continue;
-    for (std::string_view word : {"cognity", "complexipy", "noqa"})
+    for (std::string_view word :
+         {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
+          compatibility::kNoqaMarker})
       if (ascii_ieq(source, i, word)) return true;
   }
   return false;
