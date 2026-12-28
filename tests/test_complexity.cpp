@@ -3245,7 +3245,7 @@ static bool run_config_tests() {
     write_config_file(dir.path / "cognity.toml",
                       "paths = [\"a.py\"]\nmax_complexity = 2\n");
     write_config_file(dir.path / "complexipy.toml",
-                      "max-complexity-allowed = 9\n");
+                      "max-complexity-allowed = 9\nsnapshot-create = true\n");
     auto cli = cli_with_paths({"a.py"});
     ConfigLoadOptions compat;
     compat.compat_complexipy = true;
@@ -3253,6 +3253,15 @@ static bool run_config_tests() {
     check(result.ok && result.args.compat_complexipy &&
             result.args.max_complexity_allowed == 9,
           "compat option should drive config search and resolved args");
+    bool option_warning_complexipy = false;
+    bool option_warning_cognity = false;
+    for (const auto& warning : result.warnings) {
+      option_warning_complexipy |=
+        text_has(warning, "complexipy-snapshot.json");
+      option_warning_cognity |= text_has(warning, "cognity-snapshot.json");
+    }
+    check(option_warning_complexipy && !option_warning_cognity,
+          "compat option warning should name complexipy-snapshot.json");
 
     auto parsed = cli_with_paths({"a.py"});
     parsed.args.compat_complexipy = true;
@@ -3261,6 +3270,15 @@ static bool run_config_tests() {
     check(result.ok && result.args.compat_complexipy &&
             result.args.max_complexity_allowed == 9,
           "parsed compat flag should drive config search and resolved args");
+    bool parsed_warning_complexipy = false;
+    bool parsed_warning_cognity = false;
+    for (const auto& warning : result.warnings) {
+      parsed_warning_complexipy |=
+        text_has(warning, "complexipy-snapshot.json");
+      parsed_warning_cognity |= text_has(warning, "cognity-snapshot.json");
+    }
+    check(parsed_warning_complexipy && !parsed_warning_cognity,
+          "parsed compat warning should name complexipy-snapshot.json");
   }
 
   return ok;

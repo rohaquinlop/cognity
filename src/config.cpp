@@ -2129,7 +2129,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
       !reject_option_like_reference(result.args.diff_only, result))
     return result;
   if (loaded.config.loaded)
-    append_config_warnings(loaded.config, options, parsed, result);
+    append_config_warnings(loaded.config, load_options, parsed, result);
   return result;
 }
 
