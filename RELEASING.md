@@ -71,8 +71,17 @@ Each release:
 3. The job publishes the five platform packages first, then the main package.
    It skips a package version that already exists on npm.
 
-## GitHub release archives
+## GitHub release archives and curl installer
 
 `.github/workflows/release.yml` runs when a GitHub release is published. It
-builds and uploads the standalone binary archives and checksums for Linux,
-macOS, and Windows.
+builds and uploads standalone binary archives and checksums for Linux
+x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. Each archive contains
+both `cognity` and `cognity-lsp`.
+
+`scripts/install.sh` downloads those archives, verifies the `.sha256` file,
+and installs both binaries. The installer supports Linux and macOS only. Run
+its local test before changing the archive layout or script:
+
+```bash
+bash tests/install_sh.sh
+```
