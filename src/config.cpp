@@ -2096,7 +2096,11 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
                                       const ConfigLoadOptions& options,
                                       const CLI_PARSE_RESULT& parsed) {
   ConfigResolutionResult result;
-  ConfigLoadResult loaded = load_config(invocation_directory, options);
+  const bool compat_complexipy =
+    options.compat_complexipy || parsed.args.compat_complexipy;
+  ConfigLoadOptions load_options = options;
+  load_options.compat_complexipy = compat_complexipy;
+  ConfigLoadResult loaded = load_config(invocation_directory, load_options);
   result.warnings = std::move(loaded.warnings);
   result.source_path = loaded.config.source_path;
   result.loaded = loaded.config.loaded;
@@ -2108,6 +2112,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
   }
 
   result.args = cli_helpers::merge_cli_and_config(loaded.config, parsed);
+  result.args.compat_complexipy = compat_complexipy;
 
   if (loaded.config.loaded) {
     fs::path root(invocation_directory.empty() ? string(".")
@@ -2124,7 +2129,7 @@ ConfigResolutionResult resolve_config(const std::string& invocation_directory,
       !reject_option_like_reference(result.args.diff_only, result))
     return result;
   if (loaded.config.loaded)
-    append_config_warnings(loaded.config, options, parsed, result);
+    append_config_warnings(loaded.config, load_options, parsed, result);
   return result;
 }
 
