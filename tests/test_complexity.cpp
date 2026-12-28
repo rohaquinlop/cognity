@@ -3347,6 +3347,27 @@ static bool run_cache_tests() {
           "relative invocation path should create default cache files");
   }
 
+#ifndef _WIN32
+  {
+    ConfigTempDir dir("cache_symlink_escape");
+    ConfigTempDir outside("cache_symlink_victim");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    std::error_code symlink_ec;
+    std::filesystem::create_directory_symlink(
+      outside.path, dir.path / ".cognity_cache", symlink_ec);
+    check(!symlink_ec, "cache symlink setup should succeed");
+    if (!symlink_ec) {
+      (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                        make_files(), std::nullopt);
+      check(!std::filesystem::exists(outside.path / "v/cache/functions") &&
+              !std::filesystem::exists(outside.path / ".gitignore") &&
+              !std::filesystem::exists(outside.path / "CACHEDIR.TAG") &&
+              !std::filesystem::exists(outside.path / "README.md"),
+            "symlinked cache dir outside invocation should not write files");
+    }
+  }
+#endif
+
   {
     ConfigTempDir dir("cache_compat");
     write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
