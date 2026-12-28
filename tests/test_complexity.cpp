@@ -3348,6 +3348,21 @@ static bool run_cache_tests() {
   }
 
   {
+    ConfigTempDir dir("cache_symlink_escape");
+    ConfigTempDir outside("cache_symlink_victim");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    std::error_code symlink_ec;
+    std::filesystem::create_directory_symlink(
+      outside.path, dir.path / ".cognity_cache", symlink_ec);
+    if (!symlink_ec) {
+      (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                        make_files(), std::nullopt);
+      check(std::filesystem::is_empty(outside.path),
+            "symlinked cache dir outside invocation should stay empty");
+    }
+  }
+
+  {
     ConfigTempDir dir("cache_compat");
     write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
     (void)remember_previous_functions(dir.path.string(), {"mod.py"},
