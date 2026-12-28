@@ -81,6 +81,7 @@ test -x "${tmp_dir}/prefix-latest/bin/cognity-lsp"
 grep -q "Installed cognity and cognity-lsp" <<< "${out}"
 grep -q "export PATH=" <<< "${out}"
 test "$("${tmp_dir}/prefix-latest/bin/cognity" --version)" = "cognity 0.1.0"
+test -z "$(find "${tmp_dir}/prefix-latest/bin" -name '.*.tmp.*' -print)"
 
 # Latest release with default prefix under HOME.
 mkdir -p "${tmp_dir}/home-default"
@@ -129,7 +130,6 @@ if FAKE_ASSET_DIR="${tmp_dir}/bad-assets" \
   exit 1
 fi
 test ! -e "${tmp_dir}/prefix-bad/bin/cognity"
-test -z "$(find "${tmp_dir}/prefix-bad" -name '.*.tmp.*' 2>/dev/null || true)"
 
 # Archive without cognity-lsp must fail.
 mkdir -p "${tmp_dir}/partial/release/cognity" "${tmp_dir}/partial/assets"

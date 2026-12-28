@@ -157,14 +157,14 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               build-essential cmake git ca-certificates
           run: |
-            set -euo pipefail
+            set -eu
             cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
             cmake --build build --parallel
             ctest --test-dir build --output-on-failure
             mkdir -p dist/cognity
             cp build/cognity build/cognity-lsp dist/cognity/
-            tar -C dist -czf "cognity-${VERSION}-${{ matrix.label }}.tar.gz" cognity
-            sha256sum "cognity-${VERSION}-${{ matrix.label }}.tar.gz" > "cognity-${VERSION}-${{ matrix.label }}.tar.gz.sha256"
+            tar -C dist -czf "cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz" cognity
+            sha256sum "cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz" > "cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz.sha256"
 
       - name: Upload to Release (aarch64)
         if: matrix.use_container == 'true'
