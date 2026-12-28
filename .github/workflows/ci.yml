@@ -71,6 +71,11 @@ jobs:
         run: |
           ctest --test-dir "$env:BUILD_DIR" -C Release --output-on-failure
 
+      - name: Test curl installer
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash tests/install_sh.sh
+
       - name: Complexity gate (Linux)
         if: matrix.label == 'linux-x86_64'
         shell: bash

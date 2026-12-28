@@ -9,6 +9,9 @@ on:
       - .github/expected-npm-packages.txt
       - .github/workflows/wheels.yml
       - .github/workflows/wheel-check.yml
+      - .github/workflows/release.yml
+      - scripts/install.sh
+      - tests/install_sh.sh
 
 permissions:
   contents: read
@@ -30,6 +33,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+
+      - name: Test curl installer
+        shell: bash
+        run: bash tests/install_sh.sh
 
       - name: Build wheel in manylinux container
         shell: bash

@@ -24,6 +24,11 @@ focused on what is hardest to read.
   - Or run `npx cognity ...` without a global install.
   - The main package selects the matching platform package for Linux,
     macOS, or Windows.
+- From the release installer (Linux and macOS):
+  - `curl -fsSL https://raw.githubusercontent.com/rohaquinlop/cognity/main/scripts/install.sh | sh`
+  - Pin a version with `sh -s -- --version v0.1.0`.
+  - Binaries install into `$HOME/.local/bin`. Re-run to update.
+  - Use `sh -s -- --prefix /path` to choose another prefix.
 - From source (CMake ≥ 3.16, C++23 compiler):
   - `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`
   - `cmake --build build -j`
