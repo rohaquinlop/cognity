@@ -3016,6 +3016,34 @@ static bool run_config_tests() {
   }
 
   {
+    ConfigTempDir base("path_boundary");
+    const auto project = base.path / "project";
+    const auto sibling = base.path / "project-other";
+    std::filesystem::create_directories(project);
+    std::filesystem::create_directories(sibling);
+    auto cli = cli_with_paths({"a.py"});
+    write_config_file(project / "complexipy.toml",
+                      "output = \"../project-other/out.json\"\n");
+    auto result = resolve_config(project.string(), {}, cli);
+    check(!result.ok && text_has(result.error, "'output'"),
+          "sibling prefix output path should be rejected");
+    write_config_file(project / "complexipy.toml",
+                      "output = \"link/out.json\"\n");
+    std::error_code symlink_ec;
+    std::filesystem::create_directory_symlink(sibling, project / "link",
+                                              symlink_ec);
+    if (!symlink_ec) {
+      result = resolve_config(project.string(), {}, cli);
+      check(!result.ok && text_has(result.error, "'output'"),
+            "symlinked output outside project should be rejected");
+    }
+    write_config_file(project / "complexipy.toml",
+                      "output = \"safe/out.json\"\n");
+    result = resolve_config(project.string(), {}, cli);
+    check(result.ok, "output inside project should resolve");
+  }
+
+  {
     ConfigTempDir dir("size");
     write_config_file(dir.path / "complexipy.toml",
                       std::string(kMaxConfigBytes + 1, '#'));

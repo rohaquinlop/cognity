@@ -21,6 +21,7 @@
 #include "../include/config.h"
 #include "../include/gsg.h"
 #include "../include/languages.h"
+#include "../include/path_utils.h"
 
 using std::string;
 
@@ -1635,64 +1636,6 @@ static bool apply_config_document(const TomlDocument& doc, ConfigFileKind kind,
   return true;
 }
 
-static fs::path normalize_path(fs::path path) {
-  path = path.lexically_normal();
-  while (path.has_parent_path() && path.filename().empty() &&
-         path != path.root_path())
-    path = path.parent_path();
-  return path;
-}
-
-static bool is_path_within_components(const fs::path& root,
-                                      const fs::path& candidate) {
-  auto root_it = root.begin();
-  auto cand_it = candidate.begin();
-  for (; root_it != root.end(); ++root_it, ++cand_it) {
-    if (cand_it == candidate.end() || *root_it != *cand_it) return false;
-  }
-  return true;
-}
-
-static fs::path resolve_joined_candidate(const fs::path& normalized_root,
-                                         const fs::path& candidate_input) {
-  if (candidate_input.is_absolute()) return normalize_path(candidate_input);
-  return normalize_path(normalized_root / candidate_input);
-}
-
-static bool find_existing_ancestor(const fs::path& joined, fs::path& existing) {
-  existing = joined;
-  while (true) {
-    std::error_code status_ec;
-    fs::file_status status = fs::symlink_status(existing, status_ec);
-    if (!status_ec && fs::exists(status)) return true;
-    if (status_ec && status_ec != std::errc::no_such_file_or_directory)
-      return false;
-    fs::path parent = existing.parent_path();
-    if (parent.empty() || parent == existing) return true;
-    existing = parent;
-  }
-}
-
-static bool is_within(const fs::path& root, const fs::path& candidate_input) {
-  std::error_code ec;
-  fs::path absolute_root = fs::absolute(root, ec);
-  if (ec) return false;
-  fs::path normalized_root = normalize_path(absolute_root);
-  fs::path joined = resolve_joined_candidate(normalized_root, candidate_input);
-  if (!is_path_within_components(normalized_root, joined)) return false;
-
-  std::error_code root_ec;
-  fs::path canonical_root = fs::canonical(normalized_root, root_ec);
-  if (root_ec) return false;
-
-  fs::path existing;
-  if (!find_existing_ancestor(joined, existing)) return false;
-  std::error_code canonical_ec;
-  fs::path canonical_prefix = fs::canonical(existing, canonical_ec);
-  if (canonical_ec) return false;
-  return is_path_within_components(canonical_root, canonical_prefix);
-}
-
 static bool path_within_root(const fs::path& path,
                              const std::optional<fs::path>& root,
                              std::string& error, bool& missing) {
@@ -1713,7 +1656,7 @@ static bool path_within_root(const fs::path& path,
     error = "cannot resolve path";
     return false;
   }
-  if (!is_path_within_components(canonical_root, canonical_path)) {
+  if (!path_utils::path_within_components(canonical_root, canonical_path)) {
     error = "resolves outside the project directory";
     return false;
   }
@@ -1937,7 +1880,7 @@ static bool validate_loaded_paths(const LoadedConfig& config,
                                   ConfigResolutionResult& result) {
   if (!parsed.has_paths && config.present.paths) {
     for (const auto& path : config.args.paths) {
-      if (is_within(root, fs::path(path))) continue;
+      if (path_utils::is_within_project(root, fs::path(path))) continue;
       result.ok = false;
       result.error =
         "The 'paths' value \"" + path +
@@ -1954,7 +1897,7 @@ static bool validate_loaded_output(const LoadedConfig& config,
                                    const fs::path& root,
                                    ConfigResolutionResult& result) {
   if (config.output.has_value() && !parsed.has_output &&
-      !is_within(root, fs::path(*config.output))) {
+      !path_utils::is_within_project(root, fs::path(*config.output))) {
     result.ok = false;
     result.error =
       "The 'output' value \"" + *config.output +
@@ -1984,7 +1927,7 @@ static bool validate_loaded_cache_dir(const LoadedConfig& config,
       "file";
     return false;
   }
-  if (!is_within(root, fs::path(*config.cache_dir))) {
+  if (!path_utils::is_within_project(root, fs::path(*config.cache_dir))) {
     result.ok = false;
     result.error =
       "The 'cache-dir' value \"" + *config.cache_dir +
