@@ -9,6 +9,7 @@ namespace compatibility {
 inline constexpr const char* kName = "complexipy";
 inline constexpr const char* kConfigToml = "complexipy.toml";
 inline constexpr const char* kDotConfigToml = ".complexipy.toml";
+inline constexpr const char* kPyprojectTool = "tool";
 inline constexpr const char* kPyprojectSection = "tool.complexipy";
 inline constexpr const char* kSnapshotFile = "complexipy-snapshot.json";
 inline constexpr const char* kIgnoredJson = "complexipy-ignored.json";
@@ -19,10 +20,13 @@ inline constexpr const char* kResultsGitlab = "complexipy-results.gitlab.json";
 inline constexpr const char* kResultsSarif = "complexipy-results.sarif";
 inline constexpr const char* kCheckName = "complexipy/cognitive-complexity";
 inline constexpr const char* kDriverName = "complexipy";
+inline constexpr const char* kDriverVersion = "9.0.0";
 inline constexpr const char* kDriverUri = "https://complexipy.com/";
 inline constexpr const char* kHelpUri =
   "https://complexipy.com/understanding-scores/";
 inline constexpr const char* kFindingHashKey = "complexipyFindingHash/v1";
+inline constexpr const char* kRuleId = "CC001";
+inline constexpr const char* kRuleName = "CognitiveComplexity";
 inline constexpr const char* kIgnoreMarker = "complexipy";
 inline constexpr const char* kNoqaMarker = "noqa";
 inline constexpr const char* kCognityMarker = "cognity";

@@ -24,6 +24,7 @@
 #include "../include/languages.h"
 #include "../include/output.h"
 #include "../include/recursion.h"
+#include "../include/rules/python_rules.h"
 #include "../include/sourcing.h"
 
 static std::string read_file(const std::filesystem::path& p) {
@@ -3565,7 +3566,14 @@ static bool run_cli_tests() {
       auto sarif = parse_json_checked(report::serialize_sarif(rows, 2));
       check(sarif["version"] == "2.1.0" &&
               sarif["runs"][0]["tool"]["driver"]["name"] == "complexipy" &&
+              sarif["runs"][0]["tool"]["driver"]["version"] == "9.0.0" &&
+              sarif["runs"][0]["tool"]["driver"]["informationUri"] ==
+                "https://complexipy.com/" &&
               sarif["runs"][0]["tool"]["driver"]["rules"][0]["id"] == "CC001" &&
+              sarif["runs"][0]["tool"]["driver"]["rules"][0]["name"] ==
+                "CognitiveComplexity" &&
+              sarif["runs"][0]["tool"]["driver"]["rules"][0]["helpUri"] ==
+                "https://complexipy.com/understanding-scores/" &&
               sarif["runs"][0]["results"].size() == 1 &&
               sarif["runs"][0]["results"][0]["ruleId"] == "CC001" &&
               sarif["runs"][0]["results"][0]["level"] == "warning" &&
@@ -3592,6 +3600,27 @@ static bool run_cli_tests() {
             "sarif uri percent encoding");
     } catch (const nlohmann::json::exception&) {
       check(false, "machine output JSON did not parse");
+    }
+  }
+
+  {
+    auto provider = make_python_rule_provider();
+    const std::map<std::string, std::string> anchors = {
+      {"C001", "#c001-flatten-nested-conditions"},
+      {"C002", "#c002-loop-guards"},
+      {"C003", "#c003-extract-helper-function"},
+      {"C004", "#c004-split-dispatcher"},
+      {"C005", "#c005-extract-predicate"},
+      {"C011", "#c011-flatten-tryexcept"},
+      {"C007", "#c007-collapsible-if"},
+    };
+    const std::string base =
+      "https://github.com/rohaquinlop/cognity/blob/main/docs/"
+      "refactoring-rules.md";
+    for (const auto& rule : provider->rules()) {
+      const auto it = anchors.find(rule.id);
+      check(it != anchors.end() && rule.doc_url == base + it->second,
+            "rule documentation URL");
     }
   }
 

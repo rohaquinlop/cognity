@@ -541,9 +541,9 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
     if (!first) out.push_back(',');
     first = false;
     const std::string path = normalize_gitlab_path(row.file);
-    const std::string fingerprint =
-      sha256_hex("CC001:" + path + ":" + row.fn.name + ":" +
-                 std::to_string(function_rank_in_file(rows, row)) + ":0");
+    const std::string fingerprint = sha256_hex(
+      std::string(compatibility::kRuleId) + ":" + path + ":" + row.fn.name +
+      ":" + std::to_string(function_rank_in_file(rows, row)) + ":0");
     out += "\n  {\n";
     out += R"(    "check_name": ")";
     out += compatibility::kCheckName;
@@ -587,9 +587,9 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
       baseline == nullptr ? std::nullopt : baseline->fails(row.file, key);
     const std::string level =
       !fails.has_value() ? "warning" : (*fails ? "error" : "note");
-    const std::string fingerprint =
-      sha256_hex("CC001:" + row.file + ":" + row.fn.name + ":" +
-                 std::to_string(function_rank_in_file(rows, row)) + ":0");
+    const std::string fingerprint = sha256_hex(
+      std::string(compatibility::kRuleId) + ":" + row.file + ":" + row.fn.name +
+      ":" + std::to_string(function_rank_in_file(rows, row)) + ":0");
     results += "\n        {\n";
     results += R"(          "level": ")";
     results += level;
@@ -628,7 +628,9 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
     results += "\": ";
     append_json_string(results, fingerprint);
     results += "\n          },\n";
-    results += R"(          "ruleId": "CC001")";
+    results += R"(          "ruleId": ")";
+    results += compatibility::kRuleId;
+    results.push_back('"');
     if (baseline != nullptr) {
       results += R"(,
           "baselineState": ")";
@@ -658,8 +660,12 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
   out += R"(              "helpUri": ")";
   out += compatibility::kHelpUri;
   out += "\",\n";
-  out += "              \"id\": \"CC001\",\n";
-  out += "              \"name\": \"CognitiveComplexity\",\n";
+  out += R"(              "id": ")";
+  out += compatibility::kRuleId;
+  out += "\",\n";
+  out += R"(              "name": ")";
+  out += compatibility::kRuleName;
+  out += "\",\n";
   out += "              \"properties\": {\n                \"tags\": [\n";
   out += "                  \"maintainability\",\n";
   out +=
@@ -668,7 +674,9 @@ inline void append_plan_json(std::string& out, const RefactorPlan& plan) {
     "              \"shortDescription\": {\n                \"text\": "
     "\"Cognitive complexity exceeds threshold\"\n              }\n";
   out += "            }\n          ],\n";
-  out += "          \"version\": \"9.0.0\"\n        }\n      }\n    }\n  ],\n";
+  out += R"(          "version": ")";
+  out += compatibility::kDriverVersion;
+  out += "\"\n        }\n      }\n    }\n  ],\n";
   out += "  \"version\": \"2.1.0\"\n}\n";
   return out;
 }

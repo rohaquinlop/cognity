@@ -1091,7 +1091,7 @@ static bool parse_toml(std::string_view text, TomlDocument& doc,
 }
 
 static bool is_pyproject_path(const std::vector<std::string>& path) {
-  return path.size() >= 2 && path[0] == "tool" &&
+  return path.size() >= 2 && path[0] == compatibility::kPyprojectTool &&
          path[1] == compatibility::kName;
 }
 
