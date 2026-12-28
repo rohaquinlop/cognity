@@ -3382,6 +3382,9 @@ static bool run_cache_tests() {
     std::error_code symlink_ec;
     std::filesystem::create_directory_symlink(
       outside.path, dir.path / ".cognity_cache", symlink_ec);
+#ifndef _WIN32
+    check(!symlink_ec, "symlink setup should succeed");
+#endif
     if (!symlink_ec) {
       (void)remember_previous_functions(dir.path.string(), {"mod.py"},
                                         make_files(), std::nullopt);
