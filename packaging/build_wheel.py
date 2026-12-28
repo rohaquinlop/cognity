@@ -60,7 +60,7 @@ def add_bytes(archive, records, name, data, mode):
 
 
 def build_wheel(version, platform_tag, install_dir, output_dir):
-    package_dir = Path(__file__).resolve().parent / "cognity"
+    package_dir = Path(__file__).resolve().parent / "python"
     bin_dir = install_dir / "bin"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     dist_info = f"cognity-{version}.dist-info"
