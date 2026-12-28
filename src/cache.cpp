@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../include/compatibility.h"
+#include "../include/path_utils.h"
 #include "../include/snapshot.h"
 
 namespace {
@@ -90,60 +91,6 @@ fs::path resolve_cache_dir(const std::string& invocation_path,
   if (cache_dir.has_value() && !cache_dir->empty()) return {*cache_dir};
   return fs::path(invocation_path) /
          compatibility::cache_dir_name(compat_complexipy);
-}
-
-fs::path normalize_path(fs::path path) {
-  path = path.lexically_normal();
-  while (path.has_parent_path() && path.filename().empty() &&
-         path != path.root_path())
-    path = path.parent_path();
-  return path;
-}
-
-bool path_within_components(const fs::path& root, const fs::path& candidate) {
-  auto root_it = root.begin();
-  auto cand_it = candidate.begin();
-  for (; root_it != root.end(); ++root_it, ++cand_it) {
-    if (cand_it == candidate.end() || *root_it != *cand_it) return false;
-  }
-  return true;
-}
-
-bool find_existing_ancestor(const fs::path& path, fs::path& existing) {
-  existing = path;
-  while (true) {
-    std::error_code ec;
-    const auto status = fs::symlink_status(existing, ec);
-    if (!ec && fs::exists(status)) return true;
-    if (ec && ec != std::errc::no_such_file_or_directory) return false;
-    const fs::path parent = existing.parent_path();
-    if (parent.empty() || parent == existing) return false;
-    existing = parent;
-  }
-}
-
-bool resolve_with_canonical_prefix(const fs::path& input, fs::path& resolved) {
-  std::error_code ec;
-  fs::path absolute = fs::absolute(input, ec);
-  if (ec) return false;
-  absolute = normalize_path(absolute);
-  fs::path existing;
-  if (!find_existing_ancestor(absolute, existing)) return false;
-  std::error_code canonical_ec;
-  const fs::path canonical_prefix = fs::canonical(existing, canonical_ec);
-  if (canonical_ec) return false;
-  resolved =
-    normalize_path(canonical_prefix / absolute.lexically_relative(existing));
-  return true;
-}
-
-bool is_within(const fs::path& root, const fs::path& candidate) {
-  fs::path resolved_root;
-  fs::path resolved_candidate;
-  if (!resolve_with_canonical_prefix(root, resolved_root) ||
-      !resolve_with_canonical_prefix(candidate, resolved_candidate))
-    return false;
-  return path_within_components(resolved_root, resolved_candidate);
 }
 
 bool write_atomic(const fs::path& path, const std::string& content) {
@@ -498,9 +445,10 @@ bool cache_paths_safe(const std::string& invocation_path,
                       const std::optional<std::string>& cache_dir,
                       const fs::path& cache_dir_path,
                       const fs::path& cache_file) {
-  if (!is_within(cache_dir_path, cache_file)) return false;
+  if (!path_utils::is_within_canonical(cache_dir_path, cache_file))
+    return false;
   if (!cache_dir.has_value() &&
-      !is_within(fs::path(invocation_path), cache_file))
+      !path_utils::is_within_canonical(fs::path(invocation_path), cache_file))
     return false;
   return true;
 }
