@@ -1,7 +1,7 @@
 if(NOT DEFINED COGNITY)
   message(FATAL_ERROR "COGNITY executable path is required")
 endif()
-if(NOT DEFINED PROJECT_VERSION)
+if(NOT DEFINED PROJECT_VERSION OR PROJECT_VERSION STREQUAL "")
   message(FATAL_ERROR "PROJECT_VERSION is required")
 endif()
 
