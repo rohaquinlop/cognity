@@ -100,20 +100,50 @@ fs::path normalize_path(fs::path path) {
   return path;
 }
 
-bool is_within(const fs::path& root, const fs::path& candidate) {
-  std::error_code ec;
-  const fs::path absolute_root = normalize_path(fs::weakly_canonical(root, ec));
-  if (ec) return false;
-  const fs::path absolute_candidate =
-    normalize_path(fs::weakly_canonical(candidate, ec));
-  if (ec) return false;
-  auto root_it = absolute_root.begin();
-  auto cand_it = absolute_candidate.begin();
-  for (; root_it != absolute_root.end(); ++root_it, ++cand_it) {
-    if (cand_it == absolute_candidate.end() || *root_it != *cand_it)
-      return false;
+bool path_within_components(const fs::path& root, const fs::path& candidate) {
+  auto root_it = root.begin();
+  auto cand_it = candidate.begin();
+  for (; root_it != root.end(); ++root_it, ++cand_it) {
+    if (cand_it == candidate.end() || *root_it != *cand_it) return false;
   }
   return true;
+}
+
+bool find_existing_ancestor(const fs::path& path, fs::path& existing) {
+  existing = path;
+  while (true) {
+    std::error_code ec;
+    const auto status = fs::symlink_status(existing, ec);
+    if (!ec && fs::exists(status)) return true;
+    if (ec && ec != std::errc::no_such_file_or_directory) return false;
+    const fs::path parent = existing.parent_path();
+    if (parent.empty() || parent == existing) return false;
+    existing = parent;
+  }
+}
+
+bool resolve_with_canonical_prefix(const fs::path& input, fs::path& resolved) {
+  std::error_code ec;
+  fs::path absolute = fs::absolute(input, ec);
+  if (ec) return false;
+  absolute = normalize_path(absolute);
+  fs::path existing;
+  if (!find_existing_ancestor(absolute, existing)) return false;
+  std::error_code canonical_ec;
+  const fs::path canonical_prefix = fs::canonical(existing, canonical_ec);
+  if (canonical_ec) return false;
+  resolved =
+    normalize_path(canonical_prefix / absolute.lexically_relative(existing));
+  return true;
+}
+
+bool is_within(const fs::path& root, const fs::path& candidate) {
+  fs::path resolved_root;
+  fs::path resolved_candidate;
+  if (!resolve_with_canonical_prefix(root, resolved_root) ||
+      !resolve_with_canonical_prefix(candidate, resolved_candidate))
+    return false;
+  return path_within_components(resolved_root, resolved_candidate);
 }
 
 bool write_atomic(const fs::path& path, const std::string& content) {
