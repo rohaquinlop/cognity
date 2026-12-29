@@ -128,8 +128,7 @@ provider. `--suggest-refactors`, `--fix`, `--dry-run`, and `--explain` are
 CLI-only; config keys with those names are ignored. The `snapshot-create`,
 `snapshot-ignore`, `cache-dir`, and `[diff]` config keys apply;
 `snapshot-create = true`, `[diff] branch`, and `[diff] staged` print a warning
-when they change the gate, unless a CLI flag, `--config`, or `--isolated` pins
-the run.
+when they change the gate, unless a CLI flag or `--isolated` pins the run.
 
 ## Diff, Snapshot, and Cache Behavior
 

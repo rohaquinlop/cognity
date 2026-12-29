@@ -98,8 +98,8 @@ config values. Only `branch` and `staged` under `[diff]` apply; top-level
 `staged` and `diff_only` keys are ignored.
 
 `snapshot-create = true`, `[diff] branch`, and `[diff] staged` print a warning
-when they change the exit-code gate, unless the matching CLI flag, `--config`,
-or `--isolated` pins the run. `snapshot-create`, `snapshot-ignore`, and
+when they change the exit-code gate, unless the matching CLI flag or
+`--isolated` pins the run. `snapshot-create`, `snapshot-ignore`, and
 `cache-dir` apply from config.
 
 ## Language server settings
