@@ -29,7 +29,8 @@ normal threshold gate still decides the exit code. When both `--diff` and
 `--diff-only` are set, Cognity warns and uses `--diff-only`.
 
 `--staged` compares the Git index with `HEAD` or the selected reference. Outside
-a Git repository it warns and skips enforcement, so the run exits 0.
+a Git repository it warns and skips enforcement, so the staged diff does not
+decide the exit code.
 
 ## Function identity
 

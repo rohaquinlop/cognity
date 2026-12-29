@@ -20,6 +20,7 @@ Place options after the paths. Paths are scanned recursively. Run
 | `-i, --ignore-complexity[=bool]` | Ignore the threshold for the exit code. |
 | `-f, --failed[=bool]` | Filter console, JSON, and CSV output to failing functions. |
 | `-C, --color <auto\|yes\|no>` | ANSI color mode. `--plain` disables color. |
+| `--detail <low\|normal>` | Output detail level (default `normal`). Long-only; `-d` means diff. |
 | `-s, --sort <asc\|desc\|file_name>` | Sort order. `name` is an old alias for `file_name`. |
 | `--output <path\|->` | Report file, directory, or `-` for stdout with one format. |
 | `--output-format <csv\|json\|gitlab\|sarif>` | One or more report formats. Comma-separated or repeated. |

@@ -24,7 +24,7 @@ Score Python, JavaScript, TypeScript/TSX, C, and C++ with the same rule set and 
 
 ### Gates for changes
 
-Use `--diff`, `--staged`, and snapshots to fail only new or worse functions. Unchanged code that moves passes.
+Use `--diff`, `--staged`, and snapshots to fail only new or worse functions. Diff checks pass unchanged code that moves.
 
 </div>
 <div class="cog-card" markdown>
