@@ -76,8 +76,8 @@ jobs:
           actual="$(smoke-venv/bin/cognity --version)"
           test "$actual" = "$expected"
           printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > smoke_sample.py
-          smoke-venv/bin/cognity smoke_sample.py --plain --color no |
-            grep -q "smoke_sample.py:1 f 1"
+          output="$(smoke-venv/bin/cognity smoke_sample.py --plain --color no)"
+          grep -q "smoke_sample.py:1 f 1" <<< "$output"
           test -x smoke-venv/bin/cognity-lsp
 
       - name: Build npm packages
@@ -101,6 +101,6 @@ jobs:
           actual="$(npm-smoke/node_modules/.bin/cognity --version)"
           test "$actual" = "cognity ${version}"
           printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > npm-smoke/sample.py
-          npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no \
-            | grep -q "sample.py:1 f 1"
+          output="$(npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no)"
+          grep -q "sample.py:1 f 1" <<< "$output"
           test -x npm-smoke/node_modules/.bin/cognity-lsp
