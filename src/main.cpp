@@ -374,7 +374,11 @@ FileAnalyzeOutcome analyze_one_file(
   Language lang = language_from_path(path);
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) return FileAnalyzeOutcome::Skip;
-  ts_parser_set_language(parser, info->grammar(path));
+  if (!ts_parser_set_language(parser, info->grammar(path))) {
+    cli_helpers::print_error("Failed to process " + path +
+                             ": cannot load the language grammar");
+    return FileAnalyzeOutcome::Failed;
+  }
   std::string source_code;
   try {
     source_code = load_file_content(path);
@@ -631,8 +635,9 @@ bool apply_fix_pass_target(FixContext& ctx, FixTarget& target,
 void refresh_fix_target(FixContext& ctx, FixTarget& target) {
   if (!target.changed) return;
   try {
-    ts_parser_set_language(ctx.parser,
-                           language_info(target.lang)->grammar(target.display));
+    if (!ts_parser_set_language(
+          ctx.parser, language_info(target.lang)->grammar(target.display)))
+      throw std::runtime_error("cannot load the language grammar");
     SourceDecoding decoding = decode_source_pair(target.text, target.lang);
     const std::string& decoded_text = decoding.normalized;
     FileAnalysis fresh = analyze_file_complexity(
@@ -697,8 +702,9 @@ void update_written_state(FixContext& ctx, FixTarget& target) {
     SourceDecoding decoding = decode_source_pair(state.raw, state.lang);
     state.unnormalized = std::move(decoding.decoded);
     state.decoded = std::move(decoding.normalized);
-    ts_parser_set_language(ctx.parser,
-                           language_info(state.lang)->grammar(state.path));
+    if (!ts_parser_set_language(ctx.parser,
+                                language_info(state.lang)->grammar(state.path)))
+      throw std::runtime_error("cannot load the language grammar");
     FileAnalysis fresh = analyze_file_complexity(
       analysis_source_for(state.decoded, state.lang), ctx.parser, state.lang,
       ctx.cli_args.check_script, ctx.cli_args.no_ignore, ctx.collect_ignores,

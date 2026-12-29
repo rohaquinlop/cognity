@@ -277,7 +277,10 @@ bool source_parses(std::string_view source, Language language) {
   if (info == nullptr) return false;
   TSParser* parser = ts_parser_new();
   if (parser == nullptr) return false;
-  ts_parser_set_language(parser, info->grammar("source"));
+  if (!ts_parser_set_language(parser, info->grammar("source"))) {
+    ts_parser_delete(parser);
+    return false;
+  }
   TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
                                         static_cast<uint32_t>(source.size()));
   bool ok = tree != nullptr;

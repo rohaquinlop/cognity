@@ -3711,7 +3711,10 @@ class PythonRuleProvider final : public ILanguageRuleProvider {
     if (info == nullptr) return results;
     TSParser* parser = ts_parser_new();
     if (parser == nullptr) return results;
-    ts_parser_set_language(parser, info->grammar("a.py"));
+    if (!ts_parser_set_language(parser, info->grammar("a.py"))) {
+      ts_parser_delete(parser);
+      return results;
+    }
     TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
                                           static_cast<uint32_t>(source.size()));
     if (tree == nullptr) {
