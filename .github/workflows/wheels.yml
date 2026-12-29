@@ -386,6 +386,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
         with:
           node-version: "24"
+          registry-url: "https://registry.npmjs.org"
 
       - name: Check the tag matches the package version
         shell: bash
@@ -449,17 +450,21 @@ jobs:
 
       - name: Publish npm packages
         shell: bash
+        env:
+          # Bootstrap token for the first npm release, stored as an environment
+          # secret on the npm environment. Remove after trusted publishing (#139).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           for pkg in cognity-linux-x64 cognity-linux-arm64 cognity-darwin-x64 cognity-darwin-arm64 cognity-win32-x64; do
             if npm view "${pkg}@${version}" version >/dev/null 2>&1; then
               echo "${pkg}@${version} already published"
             else
-              npm publish "dist/npm/${pkg}-${version}.tgz" --access public
+              npm publish "dist/npm/${pkg}-${version}.tgz" --access public --provenance
             fi
           done
           if npm view "cognity@${version}" version >/dev/null 2>&1; then
             echo "cognity@${version} already published"
           else
-            npm publish "dist/npm/cognity-${version}.tgz" --access public
+            npm publish "dist/npm/cognity-${version}.tgz" --access public --provenance
           fi
