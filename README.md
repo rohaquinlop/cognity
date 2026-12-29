@@ -5,6 +5,8 @@
 [![CI](https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml/badge.svg)](https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/rohaquinlop/cognity?style=flat-square)](https://github.com/rohaquinlop/cognity/blob/main/LICENSE)
 
+[**Docs**](https://rohaquinlop.github.io/cognity/)
+
 Cognity measures cognitive complexity for Python, JavaScript, TypeScript/TSX, C,
 and C++. It ships as a native binary with a CLI and a language server.
 Tree-sitter parsers feed one shared scoring engine.
