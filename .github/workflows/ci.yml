@@ -150,6 +150,7 @@ jobs:
         with:
           key: ${{ matrix.label }}
           max-size: 1G
+          install: binary
 
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows'
