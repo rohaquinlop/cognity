@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -16,6 +17,7 @@ concurrency:
 jobs:
   changes:
     name: Detect changes
+    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || startsWith(github.event.label.name, 'ci:')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -78,6 +80,7 @@ jobs:
 
   workflow-checks:
     name: Workflow checks
+    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || startsWith(github.event.label.name, 'ci:')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -240,5 +243,5 @@ jobs:
 
       - name: Lint (changed lines)
         env:
-          CHECK_BASE: ${{ github.event.pull_request.base.sha }}
+          CHECK_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
         run: scripts/check.sh lint
