@@ -361,7 +361,7 @@ scripts/check.sh all
 
 `scripts/check.sh all` runs format, tests, complexity, and lint. The
 documentation site builds with
-`uvx --with-requirements requirements-docs.txt mkdocs build --strict`. See the
+`uvx --with-requirements requirements-docs.txt zensical build --strict`. See the
 [development guide](https://rohaquinlop.github.io/cognity/development/) and
 [AGENTS.md](AGENTS.md) for the repository rules.
 

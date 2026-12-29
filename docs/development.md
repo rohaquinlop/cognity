@@ -84,15 +84,15 @@ file -> sourcing (language by extension, ignore files, excludes)
 
 ## Documentation site
 
-The documentation site uses MkDocs with the Material theme. The configuration
-is in `mkdocs.yml`. Python 3.11 or newer is required.
+The documentation site uses Zensical with the `modern` theme variant. The
+configuration is in `mkdocs.yml`. Python 3.11 or newer is required.
 
 ```bash
 # Live preview
-uvx --with-requirements requirements-docs.txt mkdocs serve
+uvx --with-requirements requirements-docs.txt zensical serve
 
 # Strict build, the same as CI
-uvx --with-requirements requirements-docs.txt mkdocs build --strict
+uvx --with-requirements requirements-docs.txt zensical build --strict
 ```
 
 The pages live under `docs/`. The CI workflow deploys the site to GitHub Pages
