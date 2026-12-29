@@ -443,13 +443,13 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for pkg in cognity-linux-x64 cognity-linux-arm64 cognity-darwin-x64 cognity-darwin-arm64; do
+          while IFS= read -r pkg; do
             if npm view "${pkg}@${version}" version >/dev/null 2>&1; then
               echo "${pkg}@${version} already published"
             else
               npm publish "dist/npm/${pkg}-${version}.tgz" --access public --provenance
             fi
-          done
+          done < <(grep -vE '^[[:space:]]*(#|$)' .github/expected-npm-packages.txt | grep -vx 'cognity' | sort)
           if npm view "cognity@${version}" version >/dev/null 2>&1; then
             echo "cognity@${version} already published"
           else
