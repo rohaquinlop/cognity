@@ -1,47 +1,27 @@
 ---
-description: Cognity measures cognitive complexity for Python, JavaScript, TypeScript, C, and C++ with a native CLI and language server.
+description: cognity measures cognitive complexity for Python, JavaScript, TypeScript, C, and C++ with a native CLI and language server.
 ---
 
-# Cognity
+# 🦉 cognity
 
-<div class="cog-hero" markdown>
-<p class="cog-eyebrow">Native cognitive complexity analysis</p>
-<p class="cog-lede">Cognity parses Python, JavaScript, TypeScript, C, and C++ with Tree-sitter, scores every function, and gates only what a change makes worse. One binary runs the CLI and the language server.</p>
-<p class="cog-actions"><a class="cog-button" href="start/installation/">Install Cognity</a> <a class="cog-button cog-button--ghost" href="start/first-run/">Run the first analysis</a></p>
-</div>
+cognity measures cognitive complexity for Python, JavaScript, TypeScript/TSX, C,
+and C++. It parses with Tree-sitter, scores every function, and runs as one
+native binary for the CLI and the language server.
 
-## What you get
+[Install](start/installation.md) · [First analysis](start/first-run.md) ·
+[Commands](run/commands.md) · [Scoring model](reference/scoring.md)
 
-<div class="cog-grid" markdown>
-<div class="cog-card" markdown>
+## What it does
 
-### One analyzer for five languages
-
-Score Python, JavaScript, TypeScript/TSX, C, and C++ with the same rule set and the same function identity.
-
-</div>
-<div class="cog-card" markdown>
-
-### Gates for changes
-
-Use `--diff`, `--staged`, and snapshots to fail only new or worse functions. Diff checks pass unchanged code that moves.
-
-</div>
-<div class="cog-card" markdown>
-
-### Refactoring plans
-
-Python rules suggest guard clauses, helper extraction, and predicate extraction. Safe plans can apply with `--fix`.
-
-</div>
-<div class="cog-card" markdown>
-
-### One engine for editors and CI
-
-The language server publishes the same threshold diagnostics as the CLI. JSON, CSV, SARIF, and GitLab reports fit any pipeline.
-
-</div>
-</div>
+- **Five languages, one model.** The same rules, function identity, and
+  thresholds apply to Python, JavaScript, TypeScript/TSX, C, and C++.
+- **Gates for changes.** `--diff`, `--staged`, and snapshots fail only new or
+  worse functions. Diff checks pass unchanged code that moves.
+- **Refactoring plans.** Python rules suggest guard clauses, helper extraction,
+  and predicate extraction. Safe plans apply with `--fix`.
+- **One engine for editors and CI.** The language server publishes the same
+  threshold diagnostics as the CLI. JSON, CSV, SARIF, and GitLab reports fit
+  any pipeline.
 
 ## Try it
 
@@ -59,16 +39,25 @@ Functions strictly above the threshold fail the run. Exit codes are `0` for
 success, `1` for a threshold failure or run error, and `2` for invalid CLI
 arguments.
 
-## Where to go next
+## Docs
 
-- [Install Cognity](start/installation.md) for every channel and the platform matrix.
-- [Run the first analysis](start/first-run.md) to read the output and shape the report.
-- [Check supported languages](start/languages.md) and file extensions.
-- [Gate a change](gate/diff.md) with diff checks, snapshots, and the cache.
-- [Connect CI and editors](integrate/ci.md) with reports and the language server.
-- [Read the scoring model](reference/scoring.md) for the rules behind each score.
+- [Installation](start/installation.md) — every channel and the platform matrix
+- [First analysis](start/first-run.md) — read the output and shape the report
+- [Languages](start/languages.md) — supported extensions and parser behavior
+- [Commands](run/commands.md) — every CLI option and exit code
+- [Output formats](run/output.md) — JSON, CSV, SARIF, GitLab, and ordering
+- [Settings](run/settings.md) — config discovery, keys, and sections
+- [Inline markers](run/markers.md) — suppress functions and report stale markers
+- [Diff checks](gate/diff.md) — gate new or worse functions against Git
+- [Snapshots](gate/snapshots.md) — baseline an existing codebase
+- [Cache](gate/cache.md) — per-function history and delta notes
+- [Refactoring rules](refactoring-rules.md) — rules behind `--suggest-refactors`
+- [CI](integrate/ci.md) — pipelines, SARIF, and GitLab reports
+- [Editors](integrate/editors.md) — LSP setup and diagnostics
+- [Complexipy parity](integrate/complexipy.md) — the 9.0.0 compatibility contract
+- [Scoring model](reference/scoring.md) — increments, nesting, and exceptions
+- [Contribute](develop/contribute.md) — build, tests, and checks
 
-<p class="cog-note">Cognity implements the Cognitive Complexity metric defined
-by G. Ann Campbell. The Python score reference is Complexipy 9.0.0. Cognity is
-an independent project and is not affiliated with or endorsed by
-SonarSource.</p>
+cognity implements the Cognitive Complexity metric defined by G. Ann Campbell.
+The Python score reference is Complexipy 9.0.0. cognity is an independent
+project and is not affiliated with or endorsed by SonarSource.

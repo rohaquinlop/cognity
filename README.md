@@ -1,10 +1,9 @@
-# Cognity
+# 🦉 cognity
 
-[![PyPI](https://img.shields.io/pypi/v/cognity?color=0f766e&style=flat-square)](https://pypi.org/project/cognity/)
-[![npm](https://img.shields.io/npm/v/cognity?color=0f766e&style=flat-square)](https://www.npmjs.com/package/cognity)
+[![PyPI](https://img.shields.io/pypi/v/cognity?style=flat-square)](https://pypi.org/project/cognity/)
+[![npm](https://img.shields.io/npm/v/cognity?style=flat-square)](https://www.npmjs.com/package/cognity)
 [![CI](https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml/badge.svg)](https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/rohaquinlop/cognity?style=flat-square)](https://github.com/rohaquinlop/cognity/blob/main/LICENSE)
-[![Docs](https://img.shields.io/badge/docs-rohaquinlop.github.io%2Fcognity-0f766e?style=flat-square)](https://rohaquinlop.github.io/cognity/)
 
 Cognity measures cognitive complexity for Python, JavaScript, TypeScript/TSX, C,
 and C++. It ships as a native binary with a CLI and a language server.
