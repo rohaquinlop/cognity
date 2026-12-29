@@ -37,8 +37,8 @@ When you move or rename a page, add a redirect in
 
 ## Branding
 
-- Brand mark: the 🦉 owl emoji. Use it in the wordmark (`# 🦉 cognity`), the
-  README title, the docs logo, and the docs favicon. Keep it as the only emoji
+- Brand mark: the 🦉 owl emoji. Use it in the wordmark (`# 🦉 cognity`) on the
+  README title, and in the docs logo and favicon. Keep it as the only emoji
   brand mark.
 - Wordmark: lowercase `cognity`.
 - Theme: Zensical `modern` variant, teal primary and accent, Manrope text,
