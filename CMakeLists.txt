@@ -15,23 +15,6 @@ include(FetchContent)
 # Pinned tree-sitter core version
 set(TS_CORE_TAG        "v0.27.3")
 
-# Fetch tree-sitter core (same approach as grammars)
-FetchContent_Declare(
-  tree_sitter_core
-  GIT_REPOSITORY https://github.com/tree-sitter/tree-sitter
-  GIT_TAG        ${TS_CORE_TAG}
-)
-FetchContent_MakeAvailable(tree_sitter_core)
-
-add_library(tree_sitter STATIC
-  "${tree_sitter_core_SOURCE_DIR}/lib/src/lib.c"
-)
-target_include_directories(tree_sitter PUBLIC
-  "${tree_sitter_core_SOURCE_DIR}/lib/include"
-  # Needed for vendored ICU unicode headers (unicode/*.h)
-  "${tree_sitter_core_SOURCE_DIR}/lib/src"
-)
-
 # Pinned grammar versions (tags or commit SHAs).
 # To update, edit these values directly.
 set(TS_PYTHON_TAG      "v0.25.0")
@@ -93,6 +76,18 @@ function(ts_fetch_grammar_subdir LANG REPO SUBDIR TAG)
   ts_populate_grammar(${FETCH_NAME} ${REPO} ${TAG})
   ts_add_grammar(${LANG_LOWER} ${${FETCH_NAME}_SOURCE_DIR}/${SUBDIR})
 endfunction()
+
+# Populate tree-sitter core without adding its CMake project, so its install
+# rules stay out of the Cognity install prefix.
+ts_populate_grammar(ts_core_repo https://github.com/tree-sitter/tree-sitter ${TS_CORE_TAG})
+add_library(tree_sitter STATIC
+  "${ts_core_repo_SOURCE_DIR}/lib/src/lib.c"
+)
+target_include_directories(tree_sitter PUBLIC
+  "${ts_core_repo_SOURCE_DIR}/lib/include"
+  # Needed for vendored ICU unicode headers (unicode/*.h)
+  "${ts_core_repo_SOURCE_DIR}/lib/src"
+)
 
 # Always fetch grammars from upstream
 ts_fetch_grammar(PYTHON https://github.com/tree-sitter/tree-sitter-python ${TS_PYTHON_TAG})
