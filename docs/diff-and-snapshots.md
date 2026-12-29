@@ -27,8 +27,8 @@ threshold still decides the exit code. When both `--diff` and `--diff-only` are
 set, Cognity warns and uses `--diff-only`.
 
 `--staged` compares the git index against `HEAD` or the selected reference.
-Outside a git repository it warns and the staged diff does not decide the exit
-code.
+Outside a git repository it warns and skips enforcement, so the run does not
+fail on the threshold.
 
 ### Nested repositories
 
@@ -68,9 +68,10 @@ staged = true # compare staged changes by default
 
 `branch = ""` disables the section, including `staged`. CLI flags override
 config values. Only `[diff] branch` and `[diff] staged` apply from config;
-top-level `staged` and `diff_only` keys are ignored. Config values that change
-the exit-code gate print a warning unless the matching CLI flag or `--isolated`
-pins the run. See [Configuration](configuration.md).
+top-level `staged` and `diff_only` keys are ignored. `snapshot-create = true`,
+`[diff] branch`, and `[diff] staged` print a warning when they change the
+exit-code gate, unless the matching CLI flag, `--config`, or `--isolated` pins
+the run. See [Configuration](configuration.md).
 
 ## Snapshot baselines
 

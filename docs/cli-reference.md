@@ -55,7 +55,7 @@ See [Refactoring Rules](refactoring-rules.md) for the rule reference.
 |---|---|
 | `-d, --diff <DIFF>` | Short `-d` means diff; Cognity detail is long-only `--detail`. Compares the working tree with a git reference and fails NEW or REGRESSED functions above the threshold. Unchanged bodies that move or rename pass. Nested repositories compare at the gitlink commit the outer repository pins; unpinned nested repositories and missing pinned commits warn and report as NEW. Outside git or with a missing reference, functions report as NEW with a warning. Applies to every supported language with the same function keys. |
 | `--diff-only <DIFF>` | Shows the diff table without the diff gate; the normal threshold still decides the exit code. When both `--diff` and `--diff-only` are set, Cognity warns and uses `--diff-only`. |
-| `--staged[=bool]` | Compares the git index against `HEAD` or the selected reference. Outside a git repository it warns and the staged diff does not decide the exit code. |
+| `--staged[=bool]` | Compares the git index against `HEAD` or the selected reference. Outside a git repository it warns and skips enforcement, so the run does not fail on the threshold. |
 | `--snapshot-create[=bool]` | Writes `cognity-snapshot.json` (`complexipy-snapshot.json` with `--compat complexipy`) with functions above the threshold. Preserves entries for files outside the run, drops deleted files on rewrite, and keys duplicate names as `name#2`, `name#3`. |
 | `--snapshot-ignore[=bool]` | Skips snapshot comparison and rewriting, falling back to the absolute threshold. |
 | `--cache-dir <CACHE_DIR>` | Stores per-function cache data in `<dir>/v/cache/functions` with `.gitignore`, `CACHEDIR.TAG`, and `README.md`. Defaults to `.cognity_cache`; `--compat complexipy` restores `.complexipy_cache` and the legacy cache support text. Config `cache-dir` must stay inside the invocation directory. |
@@ -121,13 +121,15 @@ normalized path values across report formats. Console output escapes control
 and bidirectional characters.
 
 Exit codes are `0` for success, `1` for threshold failure or run error, and
-`2` for CLI usage or parse error. `scripts/check.sh` keeps its own exit codes.
+`2` for invalid CLI arguments. Run errors include missing paths, invalid config,
+and source parse failures. `scripts/check.sh` keeps its own exit codes.
 Config keys `select` and `ignore` configure rule selection for the Python rule
 provider. `--suggest-refactors`, `--fix`, `--dry-run`, and `--explain` are
 CLI-only; config keys with those names are ignored. The `snapshot-create`,
-`snapshot-ignore`, `cache-dir`, and `[diff]` config keys apply; config values
-that change the gate print a warning unless a CLI flag or `--isolated` pins the
-run.
+`snapshot-ignore`, `cache-dir`, and `[diff]` config keys apply;
+`snapshot-create = true`, `[diff] branch`, and `[diff] staged` print a warning
+when they change the gate, unless a CLI flag, `--config`, or `--isolated` pins
+the run.
 
 ## Diff, Snapshot, and Cache Behavior
 

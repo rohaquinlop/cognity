@@ -120,9 +120,9 @@ cognity src/ --output-format sarif --output reports/cognity.sarif
 - **Python parity with Complexipy 9.0.0**, including an opt-in
   `--compat complexipy` profile. See
   [Compatibility with Complexipy](compatibility.md).
-- **Gate only what a change makes worse**: `--diff`, `--diff-only`, and
-  `--staged` compare each function with a git reference. See
-  [Diff and Snapshots](diff-and-snapshots.md).
+- **Gate only what a change makes worse**: `--diff` and `--staged` compare
+  each function with a git reference. `--diff-only` shows the same report
+  without the gate. See [Diff and Snapshots](diff-and-snapshots.md).
 - **Snapshot baselines**: record the current state of an existing codebase,
   then fail only on new or worse functions.
 - **Refactor suggestions and `--fix`**: rules such as guard clauses, extract

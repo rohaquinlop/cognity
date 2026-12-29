@@ -19,7 +19,7 @@ The Python scoring reference is Complexipy 9.0.0.
   9.0.0. Rule documentation URLs stay in the Cognity documentation in both
   modes. See [Refactoring Rules](refactoring-rules.md).
 - CLI option names, aliases, and exit codes: `0` success, `1` threshold failure
-  or run error, and `2` CLI usage or parse error.
+  or run error, and `2` invalid CLI arguments.
 
 ## Default Cognity-native values
 

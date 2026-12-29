@@ -59,8 +59,7 @@ Every channel installs `cognity` and `cognity-lsp`. Platform support:
 - **npm packages**: Linux x64 and arm64 (glibc 2.28+), macOS x64 and arm64,
   Windows x64. Node.js 18 or newer is required. The npm package does not cover
   musl Linux systems such as Alpine: npm installs the glibc binary there and
-  the launcher fails at spawn time. Use the PyPI wheel or build from source on
-  those systems.
+  the launcher fails at spawn time. Build from source on those systems.
 - **Curl installer**: Linux and macOS on x86_64 and aarch64. Binaries install
   into `$HOME/.local/bin`. Pin a version with `sh -s -- --version v0.1.0`, or
   choose a prefix with `sh -s -- --prefix /path`.
@@ -138,8 +137,9 @@ src/checkout.py:1 apply_discount 16
 ```
 
 Functions strictly above the threshold fail the run. Exit codes are `0` for
-success, `1` for a threshold failure or run error, and `2` for a CLI usage or
-parse error.
+success, `1` for a threshold failure or run error, and `2` for invalid CLI
+arguments. Run errors include missing paths, invalid config, and source parse
+failures.
 
 ```bash
 # Filter languages
@@ -196,9 +196,9 @@ Run `cognity --help` for the full option list. See the
 - **Python parity with Complexipy 9.0.0**, including an opt-in
   `--compat complexipy` profile for config order, report names, cache metadata,
   and GitLab/SARIF metadata.
-- **Gate only what a change makes worse**: `--diff`, `--diff-only`, and
-  `--staged` compare each function with a git reference. Unchanged bodies that
-  move or rename pass.
+- **Gate only what a change makes worse**: `--diff` and `--staged` compare
+  each function with a git reference. `--diff-only` shows the same report
+  without the gate. Unchanged bodies that move or rename pass.
 - **Snapshot baselines**: record the current state of a codebase, then fail
   only on new or worse functions.
 - **Refactor suggestions and `--fix`**: rules such as guard clauses, extract

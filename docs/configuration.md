@@ -97,9 +97,10 @@ staged = true # compare staged changes by default
 config values. Only `branch` and `staged` under `[diff]` apply; top-level
 `staged` and `diff_only` keys are ignored.
 
-Config values that change the exit-code gate print a warning unless the
-matching CLI flag or `--isolated` pins the run. `snapshot-create`,
-`snapshot-ignore`, and `cache-dir` apply from config.
+`snapshot-create = true`, `[diff] branch`, and `[diff] staged` print a warning
+when they change the exit-code gate, unless the matching CLI flag, `--config`,
+or `--isolated` pins the run. `snapshot-create`, `snapshot-ignore`, and
+`cache-dir` apply from config.
 
 ## Language server settings
 

@@ -10,7 +10,9 @@ machine-readable output formats make it a fit for any CI system.
 | -- | -- |
 | `0` | Success |
 | `1` | A threshold failure or a run error |
-| `2` | A CLI usage or parse error |
+| `2` | Invalid CLI arguments |
+
+Run errors include missing paths, invalid config, and source parse failures.
 
 `--quiet` returns only the exit code, so it is safe in jobs that do not show
 the report.

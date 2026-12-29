@@ -52,7 +52,9 @@ the score.
   `finally` add nothing.
 - Logical operator sequences add one increment per run of like operators. Read
   left to right. A change between `and` and `or` starts a new run. Parentheses
-  and `not` start a new expression for this rule.
+  that group operands of the same sequence keep the run. A logical sequence
+  nested inside another expression, such as `not (a and b) and c`, starts a new
+  run.
 - Recursion adds one increment per function in a recursion cycle. The cycle can
   be direct or indirect. Add it once per function, not once per recursive call.
 - `goto`, labeled `break` and `continue`, and multi-level jumps add one. Plain
@@ -63,8 +65,8 @@ the score.
 ## Nesting
 
 - These structures add a nesting penalty when nested: `if`, ternary, `switch`,
-  `for`, `while`, `do while`, `catch`, and nested method-like structures such
-  as lambdas and nested functions.
+  `for`, `while`, `do while`, `catch` and `except` handlers, and nested
+  method-like structures such as lambdas and nested functions.
 - `else if` and `else` get +1 with no nesting penalty of their own. Their
   bodies raise nesting by one.
 - `try` and `finally` do not raise nesting. `catch` does.

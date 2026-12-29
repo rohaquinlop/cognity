@@ -43,7 +43,7 @@ platform package at install time:
 
     The npm package does not cover musl Linux systems such as Alpine. npm
     installs the glibc Linux binary there, and the launcher fails at spawn
-    time. Use the PyPI wheel or build from source on those systems.
+    time. Build from source on those systems.
 
 ## Release installer
 

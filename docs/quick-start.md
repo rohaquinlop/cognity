@@ -54,7 +54,7 @@ cognity src --color no --sort desc
 cognity src --exclude 'tests/**,vendor/**'
 
 # Apply excludes to explicit file arguments
-cognity src/generated.py --exclude 'src/generated/**' --force-exclude
+cognity src/generated/file.py --exclude 'src/generated/**' --force-exclude
 ```
 
 ## Write machine-readable reports
@@ -157,7 +157,9 @@ cognity lsp
 | -- | -- |
 | `0` | Success |
 | `1` | A threshold failure or a run error |
-| `2` | A CLI usage or parse error |
+| `2` | Invalid CLI arguments |
+
+Run errors include missing paths, invalid config, and source parse failures.
 
 See [Configuration](configuration.md) and
 [CLI Options](cli-reference.md) for the full reference.
