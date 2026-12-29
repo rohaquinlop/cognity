@@ -2,9 +2,10 @@
 #
 # The verification step in the wheels workflow compares the built tarballs
 # against this file before anything reaches npm.
+#
+# cognity-win32-x64 is paused until npm clears the spam block (#149).
 cognity
 cognity-darwin-arm64
 cognity-darwin-x64
 cognity-linux-arm64
 cognity-linux-x64
-cognity-win32-x64
