@@ -1,5 +1,5 @@
 [project]
-site_name = "Cognity"
+site_name = "cognity"
 site_description = "Cognitive complexity analysis for Python, JavaScript, TypeScript, C, and C++."
 site_url = "https://rohaquinlop.github.io/cognity/"
 repo_url = "https://github.com/rohaquinlop/cognity"
@@ -9,7 +9,6 @@ copyright = "&copy; 2026 Robin Quintero"
 exclude_docs = """
 diagnoses/
 """
-extra_css = ["stylesheets/extra.css"]
 
 nav = [
   { "Home" = "index.md" },
@@ -48,8 +47,8 @@ nav = [
 [project.theme]
 variant = "modern"
 language = "en"
-logo = "img/cognity_icon.svg"
-favicon = "img/cognity_icon.svg"
+logo = "img/owl.svg"
+favicon = "img/owl.svg"
 features = [
   "content.code.copy",
   "content.code.select",
@@ -73,7 +72,7 @@ code = "JetBrains Mono"
 media = "(prefers-color-scheme: light)"
 scheme = "default"
 primary = "teal"
-accent = "amber"
+accent = "teal"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
@@ -81,7 +80,7 @@ toggle.name = "Switch to dark mode"
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
 primary = "teal"
-accent = "amber"
+accent = "teal"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 

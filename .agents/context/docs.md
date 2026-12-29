@@ -37,11 +37,17 @@ When you move or rename a page, add a redirect in
 
 ## Branding
 
-- Theme: Zensical `modern` variant, teal primary, amber accent, Manrope text,
+- Brand mark: the 🦉 owl emoji. Use it in the wordmark (`# 🦉 cognity`), the
+  README title, the docs logo, and the docs favicon. Keep it as the only emoji
+  brand mark.
+- Wordmark: lowercase `cognity`.
+- Theme: Zensical `modern` variant, teal primary and accent, Manrope text,
   JetBrains Mono code.
-- Logo and favicon: `docs/img/cognity_icon.svg` (teal background, amber dot).
-- Landing page: `docs/index.md` with `cog-*` classes from
-  `docs/stylesheets/extra.css`.
+- Logo and favicon: `docs/img/owl.svg`, an SVG emoji glyph. Do not add
+  illustrated logo art or gradient hero styles.
+- Landing page: `docs/index.md` stays text-first with plain Markdown. Do not
+  add custom CSS for hero cards or buttons.
+- Keep the emoji out of CLI output, diagnostics, and report formats.
 - Do not reuse the Material purple palette or the complexipy theme config.
 
 ## Build
