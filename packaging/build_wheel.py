@@ -21,7 +21,17 @@ def project_version():
     return match.group(1)
 
 
-def wheel_metadata(version, readme):
+def os_classifier(platform_tag):
+    if platform_tag.startswith("manylinux"):
+        return "Operating System :: POSIX :: Linux"
+    if platform_tag.startswith("macosx"):
+        return "Operating System :: MacOS"
+    if platform_tag.startswith("win"):
+        return "Operating System :: Microsoft :: Windows"
+    raise SystemExit(f"unknown platform tag: {platform_tag}")
+
+
+def wheel_metadata(version, readme, platform_tag):
     headers = [
         "Metadata-Version: 2.1",
         "Name: cognity",
@@ -35,7 +45,7 @@ def wheel_metadata(version, readme):
         "Keywords: cognitive,complexity,quality,static-analysis,lsp",
         "Classifier: Environment :: Console",
         "Classifier: Intended Audience :: Developers",
-        "Classifier: Operating System :: OS Independent",
+        f"Classifier: {os_classifier(platform_tag)}",
         "Classifier: Programming Language :: Python :: 3",
         "Classifier: Programming Language :: Python :: 3 :: Only",
         "Classifier: Topic :: Software Development :: Quality Assurance",
@@ -72,7 +82,7 @@ def build_wheel(version, platform_tag, install_dir, output_dir):
         ("cognity/cli.py", (package_dir / "cli.py").read_bytes(), 0o644),
         (
             f"{dist_info}/METADATA",
-            wheel_metadata(version, readme).encode("utf-8"),
+            wheel_metadata(version, readme, platform_tag).encode("utf-8"),
             0o644,
         ),
         (
