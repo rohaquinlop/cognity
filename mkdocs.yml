@@ -27,6 +27,7 @@ nav:
 
 theme:
   name: material
+  variant: modern
   features:
     - navigation.instant
     - navigation.tracking
