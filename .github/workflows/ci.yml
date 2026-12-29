@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   # A rerun of an old commit must not cancel the latest push to the same PR.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.sha }}
+  # Unrelated label events get their own group so they cannot cancel a PR run.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.sha }}-${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && !startsWith(github.event.label.name, 'ci:') && github.event.label.name || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -243,5 +244,9 @@ jobs:
 
       - name: Lint (changed lines)
         env:
-          CHECK_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: scripts/check.sh lint
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            BASE_SHA=HEAD^
+          fi
+          CHECK_BASE="$BASE_SHA" scripts/check.sh lint
