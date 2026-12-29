@@ -1,164 +1,74 @@
+---
+description: Cognity measures cognitive complexity for Python, JavaScript, TypeScript, C, and C++ with a native CLI and language server.
+---
+
 # Cognity
 
-<div align="center">
-  <img src="img/cognity_icon.svg" alt="Cognity" width="120" height="120">
-
-  <p><em>Cognitive complexity analysis for Python, JavaScript, TypeScript, C, and C++.</em></p>
-
-  <p>
-    <a href="https://pypi.org/project/cognity/"><img src="https://img.shields.io/pypi/v/cognity?color=blue&style=flat-square" alt="PyPI"></a>
-    <a href="https://www.npmjs.com/package/cognity"><img src="https://img.shields.io/npm/v/cognity?color=blue&style=flat-square" alt="npm"></a>
-    <a href="https://github.com/rohaquinlop/cognity/blob/main/LICENSE"><img src="https://img.shields.io/github/license/rohaquinlop/cognity?style=flat-square" alt="License"></a>
-    <a href="https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml"><img src="https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  </p>
+<div class="cog-hero" markdown>
+<p class="cog-eyebrow">Native cognitive complexity analysis</p>
+<p class="cog-lede">Cognity parses Python, JavaScript, TypeScript, C, and C++ with Tree-sitter, scores every function, and gates only what a change makes worse. One binary runs the CLI and the language server.</p>
+<p class="cog-actions"><a class="cog-button" href="start/installation/">Install Cognity</a> <a class="cog-button cog-button--ghost" href="start/first-run/">Run the first analysis</a></p>
 </div>
 
-Cognity is a native multi-language tool that measures cognitive complexity. It
-uses Tree-sitter to parse source files, reports a score for each function, and
-helps you keep reviews focused on the code that is hardest to read. The
-Python scoring reference is Complexipy 9.0.0. Other languages follow the
-Cognitive Complexity paper by G. Ann Campbell.
+## What you get
 
-## Installation
+<div class="cog-grid" markdown>
+<div class="cog-card" markdown>
 
-=== "uv tool"
+### One analyzer for five languages
 
-    ```bash
-    uv tool install cognity
-    ```
+Score Python, JavaScript, TypeScript/TSX, C, and C++ with the same rule set and the same function identity.
 
-=== "pip"
+</div>
+<div class="cog-card" markdown>
 
-    ```bash
-    pip install cognity
-    ```
+### Gates for changes
 
-=== "npm"
+Use `--diff`, `--staged`, and snapshots to fail only new or worse functions. Diff checks pass unchanged code that moves.
 
-    ```bash
-    npm install -g cognity
-    ```
+</div>
+<div class="cog-card" markdown>
 
-=== "curl installer"
+### Refactoring plans
 
-    ```bash
-    curl -fsSL https://raw.githubusercontent.com/rohaquinlop/cognity/main/scripts/install.sh | sh
-    ```
+Python rules suggest guard clauses, helper extraction, and predicate extraction. Safe plans can apply with `--fix`.
 
-=== "From source"
+</div>
+<div class="cog-card" markdown>
 
-    ```bash
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build -j
-    ```
+### One engine for editors and CI
 
-Each channel installs both `cognity` and `cognity-lsp`. See
-[Installation](installation.md) for the platform matrix and installer options.
+The language server publishes the same threshold diagnostics as the CLI. JSON, CSV, SARIF, and GitLab reports fit any pipeline.
 
-## What is Cognitive Complexity?
+</div>
+</div>
 
-> Cognitive complexity measures how hard a function's control flow is to follow.
-> Use it to keep code easy to review and change, whether a person or an AI
-> agent wrote it.
-
-These two functions have the same cyclomatic complexity, 4. Their cognitive
-complexity is different:
-
-=== "Flat: score 3"
-
-    ```python
-    def example1(a, b, c):
-        if a:        # +1
-            return 1
-        if b:        # +1
-            return 2
-        if c:        # +1
-            return 3
-        return 4
-    ```
-
-=== "Nested: score 6"
-
-    ```python
-    def example2(a, b, c):
-        if a:        # +1
-            if b:    # +2 (1 + nesting level)
-                if c:  # +3 (1 + nesting level)
-                    return 1
-        return 4
-    ```
-
-Nested code makes the reader hold more context, so each nesting level adds to
-the score. Cognity implements the
-[Cognitive Complexity](https://www.sonarsource.com/resources/cognitive-complexity/)
-metric by G. Ann Campbell. See [Understanding Scores](understanding-scores.md)
-for the full rule set.
-
-## Quick Start
+## Try it
 
 ```bash
-# Analyze a project
-cognity src/
-
-# Set a threshold of 10
-cognity src/ --max-complexity-allowed 10
-
-# Show only failing functions
-cognity src/ --failed
-
-# Block regressions against a git reference
-cognity src/ --diff main
-
-# Save a SARIF report for code scanning
-cognity src/ --output-format sarif --output reports/cognity.sarif
+pip install cognity
+cognity src --max-complexity-allowed 10
 ```
 
-## Features
+```text
+$ cognity src --plain --max-complexity-allowed 2
+src/order.py:1 validate_order 3
+```
 
-- **Cognitive complexity scores** that follow G. Ann Campbell's paper for
-  Python, JavaScript, TypeScript/TSX, C, and C++.
-- **Python parity with Complexipy 9.0.0**, including an opt-in
-  `--compat complexipy` profile. See
-  [Compatibility with Complexipy](compatibility.md).
-- **Gate only what a change makes worse**: `--diff` and `--staged` compare
-  each function with a git reference. `--diff-only` shows the same report
-  without the gate. See [Diff and Snapshots](diff-and-snapshots.md).
-- **Snapshot baselines**: record the current state of an existing codebase,
-  then fail only on new or worse functions.
-- **Refactor suggestions and `--fix`**: rules such as guard clauses, extract
-  helper, and extract predicate, with safe automatic fixes. See
-  [Refactoring Rules](refactoring-rules.md).
-- **Output formats**: JSON, CSV, SARIF for GitHub code scanning, and GitLab
-  Code Quality. See [CI Integration](ci.md).
-- **Inline ignores**: `cognity: ignore` markers, rule-specific suppression,
-  and stale marker reporting. See [Inline Ignores](ignores.md).
-- **Language server**: threshold diagnostics in any LSP-capable editor. See
-  [Editor Integration](editors.md).
-- **Configuration file**: `cognity.toml` with a compatibility contract for
-  `complexipy.toml` and `pyproject.toml`. See [Configuration](configuration.md).
+Functions strictly above the threshold fail the run. Exit codes are `0` for
+success, `1` for a threshold failure or run error, and `2` for invalid CLI
+arguments.
 
-## Learn More
+## Where to go next
 
-- [Installation](installation.md): every install channel and the platform matrix
-- [Quick Start](quick-start.md): the basic CLI workflow and output formats
-- [Configuration](configuration.md): config search order, keys, and sections
-- [Inline Ignores](ignores.md): markers, rule filters, and stale reports
-- [Diff and Snapshots](diff-and-snapshots.md): diff gates, snapshots, and the cache
-- [Refactoring Rules](refactoring-rules.md): the rules behind `--suggest-refactors`
-- [Editor Integration](editors.md): the language server and editor setup
-- [CI Integration](ci.md): exit codes, SARIF, GitLab, and pipeline examples
-- [CLI Options](cli-reference.md): every CLI flag
-- [Compatibility with Complexipy](compatibility.md): the Complexipy 9.0.0 contract
-- [Understanding Scores](understanding-scores.md): how scores are calculated
-- [Building and Contributing](development.md): build, test, and check commands
+- [Install Cognity](start/installation.md) for every channel and the platform matrix.
+- [Run the first analysis](start/first-run.md) to read the output and shape the report.
+- [Check supported languages](start/languages.md) and file extensions.
+- [Gate a change](gate/diff.md) with diff checks, snapshots, and the cache.
+- [Connect CI and editors](integrate/ci.md) with reports and the language server.
+- [Read the scoring model](reference/scoring.md) for the rules behind each score.
 
-______________________________________________________________________
-
-<div align="center">
-
-<sub>Inspired by the <a href="https://www.sonarsource.com/resources/cognitive-complexity/">Cognitive Complexity</a> research by G. Ann Campbell</sub><br>
-<sub>Cognity is an independent project and is not affiliated with or endorsed by SonarSource</sub>
-
-**[GitHub](https://github.com/rohaquinlop/cognity) • [PyPI](https://pypi.org/project/cognity/) • [npm](https://www.npmjs.com/package/cognity)**
-
-</div>
+<p class="cog-note">Cognity implements the Cognitive Complexity metric defined
+by G. Ann Campbell. The Python score reference is Complexipy 9.0.0. Cognity is
+an independent project and is not affiliated with or endorsed by
+SonarSource.</p>

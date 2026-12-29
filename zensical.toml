@@ -1,0 +1,123 @@
+[project]
+site_name = "Cognity"
+site_description = "Cognitive complexity analysis for Python, JavaScript, TypeScript, C, and C++."
+site_url = "https://rohaquinlop.github.io/cognity/"
+repo_url = "https://github.com/rohaquinlop/cognity"
+repo_name = "rohaquinlop/cognity"
+edit_uri = "edit/main/docs/"
+copyright = "&copy; 2026 Robin Quintero"
+exclude_docs = """
+diagnoses/
+"""
+extra_css = ["stylesheets/extra.css"]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Start" = [
+      { "Installation" = "start/installation.md" },
+      { "First analysis" = "start/first-run.md" },
+      { "Languages" = "start/languages.md" },
+  ]},
+  { "Run" = [
+      { "Commands" = "run/commands.md" },
+      { "Output formats" = "run/output.md" },
+      { "Settings" = "run/settings.md" },
+      { "Inline markers" = "run/markers.md" },
+  ]},
+  { "Gate changes" = [
+      { "Diff checks" = "gate/diff.md" },
+      { "Snapshots" = "gate/snapshots.md" },
+      { "Cache" = "gate/cache.md" },
+  ]},
+  { "Refactor" = [
+      { "Rules" = "refactoring-rules.md" },
+  ]},
+  { "Integrate" = [
+      { "CI" = "integrate/ci.md" },
+      { "Editors" = "integrate/editors.md" },
+      { "Complexipy parity" = "integrate/complexipy.md" },
+  ]},
+  { "Reference" = [
+      { "Scoring model" = "reference/scoring.md" },
+  ]},
+  { "Develop" = [
+      { "Contribute" = "develop/contribute.md" },
+  ]},
+]
+
+[project.theme]
+variant = "modern"
+language = "en"
+logo = "img/cognity_icon.svg"
+favicon = "img/cognity_icon.svg"
+features = [
+  "content.code.copy",
+  "content.code.select",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[project.theme.font]
+text = "Manrope"
+code = "JetBrains Mono"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "teal"
+accent = "amber"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "teal"
+accent = "amber"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/rohaquinlop"
+
+[project.plugins.redirects.redirect_maps]
+"installation.md" = "start/installation.md"
+"quick-start.md" = "start/first-run.md"
+"configuration.md" = "run/settings.md"
+"ignores.md" = "run/markers.md"
+"cli-reference.md" = "run/commands.md"
+"diff-and-snapshots.md" = "gate/diff.md"
+"editors.md" = "integrate/editors.md"
+"ci.md" = "integrate/ci.md"
+"compatibility.md" = "integrate/complexipy.md"
+"understanding-scores.md" = "reference/scoring.md"
+"development.md" = "develop/contribute.md"
+"diff-and-snapshots.md#snapshot-baselines" = "gate/snapshots.md"
+"diff-and-snapshots.md#cache" = "gate/cache.md"
+"cli-reference.md#language-server-option" = "integrate/editors.md"
+"cli-reference.md#refactoring-and-rule-options" = "refactoring-rules.md"
+"cli-reference.md#configuration-discovery" = "run/settings.md"
+"quick-start.md#exit-codes" = "run/commands.md#exit-codes"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+footnotes = {}
+md_in_html = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+toc.permalink = true
+toc.toc_depth = 3

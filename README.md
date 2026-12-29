@@ -1,43 +1,37 @@
 # Cognity
 
-<div align="center">
-  <img src="https://raw.githubusercontent.com/rohaquinlop/cognity/main/docs/img/cognity_icon.svg" alt="Cognity" width="120" height="120">
+[![PyPI](https://img.shields.io/pypi/v/cognity?color=0f766e&style=flat-square)](https://pypi.org/project/cognity/)
+[![npm](https://img.shields.io/npm/v/cognity?color=0f766e&style=flat-square)](https://www.npmjs.com/package/cognity)
+[![CI](https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml/badge.svg)](https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/rohaquinlop/cognity?style=flat-square)](https://github.com/rohaquinlop/cognity/blob/main/LICENSE)
+[![Docs](https://img.shields.io/badge/docs-rohaquinlop.github.io%2Fcognity-0f766e?style=flat-square)](https://rohaquinlop.github.io/cognity/)
 
-  <p><em>Cognitive complexity analysis for Python, JavaScript, TypeScript, C, and C++.</em></p>
+Cognity measures cognitive complexity for Python, JavaScript, TypeScript/TSX, C,
+and C++. It ships as a native binary with a CLI and a language server.
+Tree-sitter parsers feed one shared scoring engine.
 
-  <p>
-    <a href="https://pypi.org/project/cognity/"><img src="https://img.shields.io/pypi/v/cognity?color=blue&style=flat-square" alt="PyPI"></a>
-    <a href="https://www.npmjs.com/package/cognity"><img src="https://img.shields.io/npm/v/cognity?color=blue&style=flat-square" alt="npm"></a>
-    <a href="https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml"><img src="https://github.com/rohaquinlop/cognity/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://github.com/rohaquinlop/cognity/blob/main/LICENSE"><img src="https://img.shields.io/github/license/rohaquinlop/cognity?style=flat-square" alt="License"></a>
-  </p>
+## Why Cognity
 
-  <p>
-    <a href="#installation">Installation</a> •
-    <a href="#quick-start">Quick Start</a> •
-    <a href="#features">Features</a> •
-    <a href="#integrations">Integrations</a> •
-    <a href="#compatibility-with-complexipy-900">Compatibility</a> •
-    <a href="https://rohaquinlop.github.io/cognity/">Documentation</a>
-  </p>
-</div>
+- **Five languages, one model.** The same scoring rules, function identity, and
+  thresholds apply to Python, JavaScript, TypeScript/TSX, C, and C++.
+- **Gate the change, not the repo.** `--diff`, `--staged`, and snapshots fail
+  only new or worse functions. Diff checks pass unchanged code that moves.
+- **Refactoring plans with safe fixes.** Python rules propose guard clauses,
+  helper extraction, and predicate extraction. Safe plans apply with `--fix`.
+- **Reports for any pipeline.** JSON, CSV, SARIF for GitHub code scanning, and
+  GitLab Code Quality.
+- **Same engine in the editor.** `cognity lsp` publishes the CLI threshold as
+  editor warnings.
+- **Complexipy parity when you need it.** `--compat complexipy` restores the
+  Complexipy 9.0.0 defaults and file names.
 
-Cognity is a native multi-language tool that measures cognitive complexity. It
-uses Tree-sitter to parse source files, reports a score for each function, and
-helps you keep reviews focused on the code that is hardest to read.
-
-> Cognitive complexity measures how hard a function's control flow is to
-> follow. Use it to keep code easy to review and change, whether a person or an
-> AI agent wrote it.
-
-## Installation
+## Install
 
 ```bash
-# uv
-uv tool install cognity
-
-# pip
+# PyPI
 pip install cognity
+# or
+uv tool install cognity
 
 # npm
 npm install -g cognity
@@ -57,83 +51,50 @@ Every channel installs `cognity` and `cognity-lsp`. Platform support:
 - **PyPI wheels**: Linux x86_64 and aarch64 (glibc 2.28+), macOS 11+ x86_64
   and arm64, Windows x86_64.
 - **npm packages**: Linux x64 and arm64 (glibc 2.28+), macOS x64 and arm64,
-  Windows x64. Node.js 18 or newer is required. The npm package does not cover
-  musl Linux systems such as Alpine: npm installs the glibc binary there and
-  the launcher fails at spawn time. Build from source on those systems.
-- **Curl installer**: Linux and macOS on x86_64 and aarch64. Binaries install
-  into `$HOME/.local/bin`. Pin a version with `sh -s -- --version v0.1.0`, or
-  choose a prefix with `sh -s -- --prefix /path`.
-- **From source**: Requires CMake 3.16 or newer and a C++23 compiler. The first
+  Windows x64. Node.js 18 or newer is required. musl Linux systems such as
+  Alpine are not supported: npm installs the glibc binary there and the
+  launcher fails at spawn time. Build from source on those systems.
+- **Curl installer**: Linux and macOS on x86_64 and aarch64. Binaries go to
+  `$HOME/.local/bin`. Use `sh -s -- --version v0.1.0` to pin a version and
+  `sh -s -- --prefix /path` to choose a prefix.
+- **From source**: CMake 3.16 or newer and a C++23 compiler. The first
   configure fetches the Tree-sitter grammars from GitHub.
 
-The `--diff`, `--diff-only`, and `--staged` options need Git on your `PATH`.
-Plain analysis does not. See the
-[Installation guide](https://rohaquinlop.github.io/cognity/installation/) for
-details.
+`--diff`, `--diff-only`, and `--staged` invoke Git. Plain analysis does not.
+See the [installation guide](https://rohaquinlop.github.io/cognity/start/installation/)
+for details.
 
-## What is Cognitive Complexity?
-
-These two functions have the same cyclomatic complexity, 4. Their cognitive
-complexity is different:
-
-```python
-# Cognitive complexity: 3
-def example1(a, b, c):
-    if a:        # +1
-        return 1
-    if b:        # +1
-        return 2
-    if c:        # +1
-        return 3
-    return 4
-```
-
-```python
-# Cognitive complexity: 6
-def example2(a, b, c):
-    if a:        # +1
-        if b:    # +2 (1 + nesting level)
-            if c:  # +3 (1 + nesting level)
-                return 1
-    return 4
-```
-
-Nested code makes the reader hold more context, so each nesting level adds to
-the score. Cognity implements the
-[Cognitive Complexity](https://www.sonarsource.com/resources/cognitive-complexity/)
-metric by G. Ann Campbell. The Python scoring reference is Complexipy 9.0.0.
-Other languages follow the paper. See
-[Understanding Scores](https://rohaquinlop.github.io/cognity/understanding-scores/)
-for the full rule set.
-
-## Quick Start
-
-Analyze files and directories; languages are inferred by extension.
+## Use Cognity
 
 ```bash
-# Analyze a project
-cognity src/
+# Score a project with a threshold of 10
+cognity src --max-complexity-allowed 10
 
-# Set a threshold of 10
-cognity src/ --max-complexity-allowed 10
+# Check only specific languages
+cognity src -l py,js
 
-# Show only failing functions
-cognity src/ --failed
+# Show only failing functions, or the top 10
+cognity src --failed
+cognity src --top 10
 
-# Block regressions against a git reference
-cognity src/ --diff main
+# Write JSON to stdout or JSON and CSV files
+cognity src --output-format json --output -
+cognity src --output-format csv,json
 
-# Save a SARIF report for code scanning
-cognity src/ --output-format sarif --output reports/cognity.sarif
+# Suggest refactors and preview safe fixes
+cognity src --suggest-refactors --select readability
+cognity src --fix --dry-run
+
+# Explain a rule
+cognity --explain C007
+
+# Start the language server
+cognity lsp
 ```
 
 ```text
-$ cognity src --max-complexity-allowed 5
-File             Function          cognitive complexity
-src/checkout.py  apply_dis... @ 1  16                    (exceeds 5)
-
-$ cognity src --plain --max-complexity-allowed 5
-src/checkout.py:1 apply_discount 16
+$ cognity src --plain --max-complexity-allowed 2
+src/order.py:1 validate_order 3
 ```
 
 Functions strictly above the threshold fail the run. Exit codes are `0` for
@@ -141,171 +102,36 @@ success, `1` for a threshold failure or run error, and `2` for invalid CLI
 arguments. Run errors include missing paths, invalid config, and source parse
 failures.
 
+For the full flag list, see
+[commands and options](https://rohaquinlop.github.io/cognity/run/commands/).
+
+## Gate a change
+
 ```bash
-# Filter languages
-cognity src -l py,js
+# Compare the working tree with main and fail new or worse functions
+cognity src --diff main
 
-# Show the top results, plain output, or no color
-cognity src --top 10
-cognity src --plain
-cognity src --color no --sort desc
-
-# Exclude paths
-cognity src --exclude 'tests/**,vendor/**'
-
-# Write JSON and CSV reports with default names
-cognity . --output-format csv,json
-
-# Write JSON to stdout
-cognity . --output-format json --output -
-
-# Show refactor plans, select rules, and preview safe fixes
-cognity src --suggest-refactors --select readability
-cognity src --fix --dry-run
-
-# Explain a refactoring rule
-cognity --explain C007
-
-# Report inline ignore markers
-cognity src --report-ignored
-
-# Compare against a git reference, staged changes, or a snapshot baseline
-cognity src --diff HEAD~1
-cognity src --diff-only main
+# Check staged changes
 cognity src --staged
+
+# Record a baseline for an existing codebase
 cognity src --snapshot-create --max-complexity-allowed 15
-
-# Restore the Complexipy 9.0.0 compatibility profile
-cognity src --compat complexipy
-
-# Quiet mode (no output, exit code only)
-cognity . -mx 10 -q
-
-# Start the language server for an editor
-cognity lsp
 ```
-
-Run `cognity --help` for the full option list. See the
-[Quick Start guide](https://rohaquinlop.github.io/cognity/quick-start/) and the
-[CLI reference](https://rohaquinlop.github.io/cognity/cli-reference/).
-
-## Features
-
-- **Cognitive complexity scores** that follow G. Ann Campbell's paper for
-  Python, JavaScript, TypeScript/TSX, C, and C++.
-- **Python parity with Complexipy 9.0.0**, including an opt-in
-  `--compat complexipy` profile for config order, report names, cache metadata,
-  and GitLab/SARIF metadata.
-- **Gate only what a change makes worse**: `--diff` and `--staged` compare
-  each function with a git reference. `--diff-only` shows the same report
-  without the gate. Unchanged bodies that move or rename pass.
-- **Snapshot baselines**: record the current state of a codebase, then fail
-  only on new or worse functions.
-- **Refactor suggestions and `--fix`**: rules such as guard clauses, extract
-  helper, and extract predicate, with safe automatic fixes for Python.
-- **Output formats**: JSON, CSV, SARIF for GitHub code scanning, and GitLab
-  Code Quality.
-- **Inline ignores**: `cognity: ignore` markers, rule-specific suppression,
-  and stale marker reporting.
-- **Language server**: threshold diagnostics for every supported language in
-  any LSP-capable editor.
-- **Configuration file**: `cognity.toml`, with compatibility names
-  `complexipy.toml`, `.complexipy.toml`, and `pyproject.toml`.
-
-## Integrations
-
-<details>
-<summary><strong>GitHub Actions</strong></summary>
 
 ```yaml
-name: Complexity
-
-on: [pull_request]
-
-permissions:
-  contents: read
-  security-events: write
-
-jobs:
-  cognity:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install cognity
-        run: pip install cognity
-
-      - name: Check complex functions
-        run: cognity . --max-complexity-allowed 15
-
-      - name: Gate regressions
-        run: cognity . --diff origin/${{ github.base_ref }}
-
-      - name: Write SARIF report
-        if: always()
-        run: cognity . --output-format sarif --output cognity.sarif
-
-      - name: Upload SARIF report
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: cognity.sarif
+# GitHub Actions
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: pip install cognity
+- run: cognity . --diff origin/${{ github.base_ref }}
 ```
 
-</details>
+See [diff checks](https://rohaquinlop.github.io/cognity/gate/diff/),
+[snapshots](https://rohaquinlop.github.io/cognity/gate/snapshots/), and
+[CI integrations](https://rohaquinlop.github.io/cognity/integrate/ci/).
 
-<details>
-<summary><strong>GitLab Code Quality</strong></summary>
-
-```yaml
-cognity:
-  image: python:3.13-slim
-  script:
-    - pip install cognity
-    - cognity . --output-format gitlab
-  artifacts:
-    reports:
-      codequality: cognity-results.gitlab.json
-    when: always
-```
-
-</details>
-
-<details>
-<summary><strong>Pre-commit hook</strong></summary>
-
-```yaml
-repos:
-  - repo: local
-    hooks:
-      - id: cognity
-        name: cognity
-        entry: cognity
-        language: system
-        args: [".", "--staged"]
-        pass_filenames: false
-```
-
-</details>
-
-<details>
-<summary><strong>Editors</strong></summary>
-
-Run `cognity lsp` or `cognity-lsp` from any LSP-capable editor. The server
-uses the same analyzer and threshold logic as the CLI and publishes threshold
-diagnostics for open files. See the
-[Editor Integration guide](https://rohaquinlop.github.io/cognity/editors/) for
-Neovim setup and the `[lsp]` settings.
-
-</details>
-
-## Supported Languages
+## Supported languages
 
 | Language | Extensions |
 | -- | -- |
@@ -315,43 +141,46 @@ Neovim setup and the `[lsp]` settings.
 | C | `.c` |
 | C++ | `.cpp`, `.cc`, `.cxx` |
 
-Unsupported files are skipped. If filters match nothing, Cognity reports
+Unsupported files are skipped. When filters match no files, Cognity prints
 `No matching source files found`.
 
-## Compatibility with Complexipy 9.0.0
+## Complexipy 9.0.0 parity
 
-Cognity is an independent multi-language tool. Cognity-native defaults are
-active unless compatibility mode is selected. The `--compat complexipy` option
-restores the legacy Complexipy 9.0.0 config order, report and snapshot file
-names, cache directory and cache support text, and GitLab/SARIF metadata.
+Cognity uses its own defaults by default. The `--compat complexipy` option
+restores the Complexipy 9.0.0 config order, report and snapshot file names,
+cache directory, and GitLab/SARIF metadata. Compatibility inputs also work in
+both modes: `complexipy.toml`, `.complexipy.toml`, `pyproject.toml` under
+`[tool.complexipy]`, the `complexipy: ignore` and `noqa: complexipy` markers,
+Python rule IDs, and legacy option names.
 
-Compatibility inputs stay accepted in both modes: the config names
-`complexipy.toml`, `.complexipy.toml`, and `pyproject.toml` under
-`[tool.complexipy]`; the markers `complexipy: ignore` and `noqa: complexipy`;
-the Python rule IDs; and the CLI option names and exit codes. See the
-[Compatibility guide](https://rohaquinlop.github.io/cognity/compatibility/) for
-the full contract and the intentional differences.
+The Python score reference is Complexipy 9.0.0. Other languages follow the
+Cognitive Complexity paper by G. Ann Campbell. See the
+[Complexipy parity guide](https://rohaquinlop.github.io/cognity/integrate/complexipy/)
+and the [scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/).
 
 ## Documentation
 
 - [Documentation home](https://rohaquinlop.github.io/cognity/)
-- [Installation](https://rohaquinlop.github.io/cognity/installation/)
-- [Quick Start](https://rohaquinlop.github.io/cognity/quick-start/)
-- [Configuration](https://rohaquinlop.github.io/cognity/configuration/)
-- [Inline Ignores](https://rohaquinlop.github.io/cognity/ignores/)
-- [Diff and Snapshots](https://rohaquinlop.github.io/cognity/diff-and-snapshots/)
-- [Refactoring Rules](https://rohaquinlop.github.io/cognity/refactoring-rules/)
-- [Editor Integration](https://rohaquinlop.github.io/cognity/editors/)
-- [CI Integration](https://rohaquinlop.github.io/cognity/ci/)
-- [CLI Options](https://rohaquinlop.github.io/cognity/cli-reference/)
-- [Compatibility with Complexipy](https://rohaquinlop.github.io/cognity/compatibility/)
-- [Understanding Scores](https://rohaquinlop.github.io/cognity/understanding-scores/)
-- [Building and Contributing](https://rohaquinlop.github.io/cognity/development/)
+- [Installation](https://rohaquinlop.github.io/cognity/start/installation/)
+- [First analysis](https://rohaquinlop.github.io/cognity/start/first-run/)
+- [Languages](https://rohaquinlop.github.io/cognity/start/languages/)
+- [Commands and options](https://rohaquinlop.github.io/cognity/run/commands/)
+- [Output formats](https://rohaquinlop.github.io/cognity/run/output/)
+- [Settings](https://rohaquinlop.github.io/cognity/run/settings/)
+- [Inline markers](https://rohaquinlop.github.io/cognity/run/markers/)
+- [Diff checks](https://rohaquinlop.github.io/cognity/gate/diff/)
+- [Snapshots](https://rohaquinlop.github.io/cognity/gate/snapshots/)
+- [Cache](https://rohaquinlop.github.io/cognity/gate/cache/)
+- [Refactoring rules](https://rohaquinlop.github.io/cognity/refactoring-rules/)
+- [CI](https://rohaquinlop.github.io/cognity/integrate/ci/)
+- [Editors](https://rohaquinlop.github.io/cognity/integrate/editors/)
+- [Complexipy parity](https://rohaquinlop.github.io/cognity/integrate/complexipy/)
+- [Scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/)
+- [Contribute](https://rohaquinlop.github.io/cognity/develop/contribute/)
 
-## Development
+## Build and test
 
-Requirements: CMake 3.16 or newer, a C++23 compiler, Git, and `uv` for the
-pinned clang-format and clang-tidy tools.
+Requirements: CMake 3.16 or newer, a C++23 compiler, Git, and `uv`.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -359,25 +188,18 @@ cmake --build build -j
 scripts/check.sh all
 ```
 
-`scripts/check.sh all` runs format, tests, complexity, and lint. The
-documentation site builds with
-`uvx --with-requirements requirements-docs.txt zensical build --strict`. See the
-[development guide](https://rohaquinlop.github.io/cognity/development/) and
-[AGENTS.md](AGENTS.md) for the repository rules.
+`scripts/check.sh all` runs format, tests, complexity, and lint. The docs site
+builds with
+`uvx --with-requirements requirements-docs.txt zensical build --strict`. See
+the [contribution guide](https://rohaquinlop.github.io/cognity/develop/contribute/)
+and [AGENTS.md](AGENTS.md).
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
 
-______________________________________________________________________
+---
 
-<div align="center">
-
-<sub>Inspired by the <a href="https://www.sonarsource.com/resources/cognitive-complexity/">Cognitive Complexity</a> research by G. Ann Campbell</sub><br>
-<sub>Cognity is an independent project and is not affiliated with or endorsed by SonarSource</sub>
-
-**[Documentation](https://rohaquinlop.github.io/cognity/) • [GitHub](https://github.com/rohaquinlop/cognity) • [PyPI](https://pypi.org/project/cognity/) • [npm](https://www.npmjs.com/package/cognity)**
-
-<sub>Built by <a href="https://github.com/rohaquinlop">@rohaquinlop</a></sub>
-
-</div>
+Cognity implements the Cognitive Complexity metric defined by G. Ann Campbell.
+The Python score reference is Complexipy 9.0.0. Cognity is an independent
+project and is not affiliated with or endorsed by SonarSource.

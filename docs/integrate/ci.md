@@ -1,8 +1,8 @@
-# CI Integration
+# CI
 
-Cognity exits with a non-zero code when a function exceeds the allowed
-threshold, or when a diff gate fails. The exit code, the diff options, and the
-machine-readable output formats make it a fit for any CI system.
+Cognity exits non-zero when a function exceeds the allowed threshold or when a
+diff gate fails. Combine the exit code with the machine report formats to use
+it in any CI system.
 
 ## Exit codes
 
@@ -13,24 +13,14 @@ machine-readable output formats make it a fit for any CI system.
 | `2` | Invalid CLI arguments |
 
 Run errors include missing paths, invalid config, and source parse failures.
+`--quiet` returns only the exit code for jobs that do not show the report.
 
-`--quiet` returns only the exit code, so it is safe in jobs that do not show
-the report.
+## Report formats
 
-## Output formats
-
-`--output-format` accepts one or more comma-separated values:
-
-| Format | Default file | Use |
-| -- | -- | -- |
-| `json` | `cognity-results.json` | Machine processing and reports |
-| `csv` | `cognity-results.csv` | Spreadsheets and dashboards |
-| `sarif` | `cognity-results.sarif` | GitHub code scanning and SARIF tooling |
-| `gitlab` | `cognity-results.gitlab.json` | GitLab Code Quality reports |
-
-Pass `--output <path>` to choose a path, or `--output -` to write one selected
-format to stdout. `--compat complexipy` restores the `complexipy-results.*`
-file names.
+Use `--output-format` with one or more of `json`, `csv`, `sarif`, and `gitlab`.
+Without `--output`, reports use default names in the working directory. Pass
+`--output <path>` to choose a path, or `--output -` to write one format to
+stdout. See [Output formats](../run/output.md) for file names and ordering.
 
 ## GitHub Actions
 
@@ -75,10 +65,9 @@ jobs:
           sarif_file: cognity.sarif
 ```
 
-`fetch-depth: 0` makes the base branch available for `--diff`. Code scanning
-upload requires code scanning to be enabled for the repository. The SARIF
-report uses driver name `cognity`, rule ID `CC001`, and fingerprint key
-`cognityFindingHash/v1`.
+`fetch-depth: 0` makes the base branch available to `--diff`. Code scanning
+upload needs code scanning enabled for the repository. The SARIF report uses
+driver `cognity`, rule `CC001`, and fingerprint key `cognityFindingHash/v1`.
 
 ## GitLab Code Quality
 
@@ -111,22 +100,20 @@ repos:
         pass_filenames: false
 ```
 
-`--staged` compares the git index against `HEAD`, so the hook checks the
-changes in the commit. Install `cognity` on the developer machine first.
+`--staged` compares the Git index with `HEAD`. Install `cognity` on each
+developer machine first.
 
-## Gate only new code
+## Adopt an existing codebase
 
-To adopt Cognity in an existing codebase, record a snapshot baseline and then
-fail only on new or worse functions:
+Record a baseline, then fail only on new or worse functions:
 
 ```bash
 # One-time baseline
 cognity . --snapshot-create --max-complexity-allowed 15
 
-# Later runs gate against the snapshot
+# Later runs
 cognity . --max-complexity-allowed 15
 ```
 
 Use `--diff main` or `--staged` to gate only functions a change touches. See
-[Diff and Snapshots](diff-and-snapshots.md) for the full gate behavior and
-[CLI Options](cli-reference.md) for every flag.
+[Snapshots](../gate/snapshots.md) and [Diff checks](../gate/diff.md).
