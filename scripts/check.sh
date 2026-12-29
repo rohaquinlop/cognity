@@ -14,6 +14,7 @@
 #               (default: origin/main)
 #   COGNITY     optional path to a built cognity binary for complexity
 #   FETCHCONTENT_BASE_DIR  optional CMake FetchContent base directory
+#   FETCHCONTENT_CACHE_HIT  set to true when the dependency cache was restored
 #   JOBS        max parallel clang-tidy processes (default: CPU count)
 #   CLANG_FORMAT, CLANG_TIDY  override the pinned uvx tools
 set -euo pipefail
@@ -57,9 +58,14 @@ project_files() {
 cmd_configure() {
   require cmake
   mkdir -p "$BUILD_DIR"
-  local args=(-DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
+  local args=()
   if [ -n "${FETCHCONTENT_BASE_DIR:-}" ]; then
     args+=("-DFETCHCONTENT_BASE_DIR=${FETCHCONTENT_BASE_DIR}")
+  fi
+  if [ "${FETCHCONTENT_CACHE_HIT:-}" = "true" ]; then
+    args+=(-DFETCHCONTENT_FULLY_DISCONNECTED=ON)
+  else
+    args+=(-DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
   fi
   if ! cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     "${args[@]}" >"$BUILD_DIR/configure.log" 2>&1; then
@@ -244,7 +250,7 @@ reap_tidy() {
 }
 
 usage() {
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
