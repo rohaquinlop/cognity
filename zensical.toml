@@ -1,6 +1,6 @@
 [project]
 site_name = "cognity"
-site_description = "Cognitive complexity analysis for Python, JavaScript, TypeScript, C, and C++."
+site_description = "Multi-language cognitive complexity analysis with a native CLI, language server, and CI gates."
 site_url = "https://rohaquinlop.github.io/cognity/"
 repo_url = "https://github.com/rohaquinlop/cognity"
 repo_name = "rohaquinlop/cognity"
