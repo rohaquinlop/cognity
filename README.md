@@ -51,8 +51,8 @@ Every channel installs `cognity` and `cognity-lsp`. Platform support:
 
 - **PyPI wheels**: Linux x86_64 and aarch64 (glibc 2.28+), macOS 11+ x86_64
   and arm64, Windows x86_64.
-- **npm packages**: Linux x64 and arm64 (glibc 2.28+), macOS x64 and arm64,
-  Windows x64. Node.js 18 or newer is required. musl Linux systems such as
+- **npm packages**: Linux x64 and arm64 (glibc 2.28+), macOS x64 and arm64.
+  Node.js 18 or newer is required. musl Linux systems such as
   Alpine are not supported: npm installs the glibc binary there and the
   launcher fails at spawn time. Build from source on those systems.
 - **Curl installer**: Linux and macOS on x86_64 and aarch64. Binaries go to

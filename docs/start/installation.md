@@ -34,7 +34,6 @@ package at install time.
 | -- | -- |
 | Linux | x86_64 and arm64, glibc 2.28 or newer |
 | macOS | x86_64 and arm64 |
-| Windows | x64 |
 
 !!! warning "musl Linux is not supported"
 
