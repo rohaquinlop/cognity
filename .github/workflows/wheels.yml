@@ -214,11 +214,6 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
-        with:
-          node-version: "24"
-
       - name: Set up CMake
         uses: lukka/get-cmake@71b7adfe2603f48bb9ed50d2b01a72499ae94885 # v3.31.0
 
@@ -249,21 +244,10 @@ jobs:
           if (-not ($out -match 'smoke_sample\.py:1 f 1')) { throw "unexpected analysis: $out" }
           if (-not (Test-Path .\smoke-venv\Scripts\cognity-lsp.exe)) { throw "missing cognity-lsp" }
 
-      - name: Build npm platform package
-        shell: pwsh
-        run: |
-          python packaging/build_npm.py --platform win32-x64 --install-dir dist/install --output-dir dist/npm
-          npm pack --pack-destination "$env:GITHUB_WORKSPACE/dist/npm" "dist/npm/cognity-win32-x64"
-
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheels-windows-x86_64
           path: dist/*.whl
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: npm-windows-x86_64
-          path: dist/npm/*.tgz
 
   npm-main:
     name: npm main package
@@ -459,7 +443,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for pkg in cognity-linux-x64 cognity-linux-arm64 cognity-darwin-x64 cognity-darwin-arm64 cognity-win32-x64; do
+          for pkg in cognity-linux-x64 cognity-linux-arm64 cognity-darwin-x64 cognity-darwin-arm64; do
             if npm view "${pkg}@${version}" version >/dev/null 2>&1; then
               echo "${pkg}@${version} already published"
             else
