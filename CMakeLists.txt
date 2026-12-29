@@ -13,7 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(FetchContent)
 
 # Pinned tree-sitter core version
-set(TS_CORE_TAG        "v0.25.9")
+set(TS_CORE_TAG        "v0.27.3")
 
 # Fetch tree-sitter core (same approach as grammars)
 FetchContent_Declare(
