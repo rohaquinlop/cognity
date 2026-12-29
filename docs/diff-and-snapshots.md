@@ -70,7 +70,8 @@ staged = true # compare staged changes by default
 config values. Only `[diff] branch` and `[diff] staged` apply from config;
 top-level `staged` and `diff_only` keys are ignored. `snapshot-create = true`,
 `[diff] branch`, and `[diff] staged` print a warning when they change the
-exit-code gate, unless the matching CLI flag or `--isolated` pins the run. See [Configuration](configuration.md).
+exit-code gate, unless the matching CLI flag or `--isolated` pins the run. See
+[Configuration](configuration.md).
 
 ## Snapshot baselines
 
