@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Cognity">
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="#5e35b1"/>
-  <path d="M84 43a29 29 0 1 0 0 42" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="93" cy="64" r="8" fill="#b39ddb"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0f766e"/>
+  <path d="M83 44a27 27 0 1 0 0 40" fill="none" stroke="#f0fdfa" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="93" cy="64" r="8" fill="#f59e0b"/>
 </svg>

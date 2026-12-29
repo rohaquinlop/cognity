@@ -11,6 +11,7 @@ Read this file first. Then load only the context packs that the task needs:
 - `.agents/context/scoring.md` — paper rules, Complexipy parity, and language decisions.
 - `.agents/context/testing.md` — fixtures, rule tables, coverage gate, and proof.
 - `.agents/context/workflow.md` — delegation, handoff, review, and issue flow.
+- `.agents/context/docs.md` — documentation site, page map, and docs style rules.
 
 ## Project status
 
