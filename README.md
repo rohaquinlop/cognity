@@ -7,14 +7,14 @@
 
 [**Docs**](https://rohaquinlop.github.io/cognity/)
 
-Cognity measures cognitive complexity for Python, JavaScript, TypeScript/TSX, C,
-and C++. It ships as a native binary with a CLI and a language server.
-Tree-sitter parsers feed one shared scoring engine.
+Cognity provides multi-language cognitive complexity analysis with a native CLI,
+language server, and CI gates. Tree-sitter parsers feed one shared scoring
+engine.
 
-## Why Cognity
+## What it does
 
-- **Five languages, one model.** The same scoring rules, function identity, and
-  thresholds apply to Python, JavaScript, TypeScript/TSX, C, and C++.
+- **One model for every language.** The same scoring rules, function identity,
+  and thresholds apply to every supported language.
 - **Gate the change, not the repo.** `--diff`, `--staged`, and snapshots fail
   only new or worse functions. Diff checks pass unchanged code that moves.
 - **Refactoring plans with safe fixes.** Python rules propose guard clauses,
@@ -65,7 +65,7 @@ Every channel installs `cognity` and `cognity-lsp`. Platform support:
 See the [installation guide](https://rohaquinlop.github.io/cognity/start/installation/)
 for details.
 
-## Use Cognity
+## Try it
 
 ```bash
 # Score a project with a threshold of 10
@@ -104,9 +104,9 @@ arguments. Run errors include missing paths, invalid config, and source parse
 failures.
 
 For the full flag list, see
-[commands and options](https://rohaquinlop.github.io/cognity/run/commands/).
+[Commands](https://rohaquinlop.github.io/cognity/run/commands/).
 
-## Gate a change
+## Gate changes
 
 ```bash
 # Compare the working tree with main and fail new or worse functions
@@ -128,9 +128,9 @@ cognity src --snapshot-create --max-complexity-allowed 15
 - run: cognity . --diff origin/${{ github.base_ref }}
 ```
 
-See [diff checks](https://rohaquinlop.github.io/cognity/gate/diff/),
-[snapshots](https://rohaquinlop.github.io/cognity/gate/snapshots/), and
-[CI integrations](https://rohaquinlop.github.io/cognity/integrate/ci/).
+See [Diff checks](https://rohaquinlop.github.io/cognity/gate/diff/),
+[Snapshots](https://rohaquinlop.github.io/cognity/gate/snapshots/), and
+[CI](https://rohaquinlop.github.io/cognity/integrate/ci/).
 
 ## Supported languages
 
@@ -145,9 +145,12 @@ See [diff checks](https://rohaquinlop.github.io/cognity/gate/diff/),
 Unsupported files are skipped. When filters match no files, Cognity prints
 `No matching source files found`.
 
+See [Languages](https://rohaquinlop.github.io/cognity/start/languages/) for
+parser behavior and language notes.
+
 ## Complexipy 9.0.0 parity
 
-Cognity uses its own defaults by default. The `--compat complexipy` option
+Cognity uses its own defaults. The `--compat complexipy` option
 restores the Complexipy 9.0.0 config order, report and snapshot file names,
 cache directory, and GitLab/SARIF metadata. Compatibility inputs also work in
 both modes: `complexipy.toml`, `.complexipy.toml`, `pyproject.toml` under
@@ -159,25 +162,24 @@ Cognitive Complexity paper by G. Ann Campbell. See the
 [Complexipy parity guide](https://rohaquinlop.github.io/cognity/integrate/complexipy/)
 and the [scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/).
 
-## Documentation
+## Docs
 
-- [Documentation home](https://rohaquinlop.github.io/cognity/)
-- [Installation](https://rohaquinlop.github.io/cognity/start/installation/)
-- [First analysis](https://rohaquinlop.github.io/cognity/start/first-run/)
-- [Languages](https://rohaquinlop.github.io/cognity/start/languages/)
-- [Commands and options](https://rohaquinlop.github.io/cognity/run/commands/)
-- [Output formats](https://rohaquinlop.github.io/cognity/run/output/)
-- [Settings](https://rohaquinlop.github.io/cognity/run/settings/)
-- [Inline markers](https://rohaquinlop.github.io/cognity/run/markers/)
-- [Diff checks](https://rohaquinlop.github.io/cognity/gate/diff/)
-- [Snapshots](https://rohaquinlop.github.io/cognity/gate/snapshots/)
-- [Cache](https://rohaquinlop.github.io/cognity/gate/cache/)
-- [Refactoring rules](https://rohaquinlop.github.io/cognity/refactoring-rules/)
-- [CI](https://rohaquinlop.github.io/cognity/integrate/ci/)
-- [Editors](https://rohaquinlop.github.io/cognity/integrate/editors/)
-- [Complexipy parity](https://rohaquinlop.github.io/cognity/integrate/complexipy/)
-- [Scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/)
-- [Contribute](https://rohaquinlop.github.io/cognity/develop/contribute/)
+- [Installation](https://rohaquinlop.github.io/cognity/start/installation/) — every channel and the platform matrix
+- [First analysis](https://rohaquinlop.github.io/cognity/start/first-run/) — read the output and shape the report
+- [Languages](https://rohaquinlop.github.io/cognity/start/languages/) — supported extensions and parser behavior
+- [Commands](https://rohaquinlop.github.io/cognity/run/commands/) — every CLI option and exit code
+- [Output formats](https://rohaquinlop.github.io/cognity/run/output/) — JSON, CSV, SARIF, GitLab, and ordering
+- [Settings](https://rohaquinlop.github.io/cognity/run/settings/) — config discovery, keys, and sections
+- [Inline markers](https://rohaquinlop.github.io/cognity/run/markers/) — suppress functions and report stale markers
+- [Diff checks](https://rohaquinlop.github.io/cognity/gate/diff/) — gate new or worse functions against Git
+- [Snapshots](https://rohaquinlop.github.io/cognity/gate/snapshots/) — baseline an existing codebase
+- [Cache](https://rohaquinlop.github.io/cognity/gate/cache/) — per-function history and delta notes
+- [Refactoring rules](https://rohaquinlop.github.io/cognity/refactoring-rules/) — rules behind `--suggest-refactors`
+- [CI](https://rohaquinlop.github.io/cognity/integrate/ci/) — pipelines, SARIF, and GitLab reports
+- [Editors](https://rohaquinlop.github.io/cognity/integrate/editors/) — LSP setup and diagnostics
+- [Complexipy parity](https://rohaquinlop.github.io/cognity/integrate/complexipy/) — the 9.0.0 compatibility contract
+- [Scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/) — increments, nesting, and exceptions
+- [Contribute](https://rohaquinlop.github.io/cognity/develop/contribute/) — build, tests, and checks
 
 ## Build and test
 
