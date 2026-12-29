@@ -96,7 +96,7 @@ jobs:
           enable-cache: true
 
       - name: actionlint
-        run: uvx --from actionlint-py==1.7.12.25 --with shellcheck-py actionlint
+        run: uvx --from actionlint-py==1.7.12.25 --with shellcheck-py==0.12.0.1 actionlint
 
       - name: zizmor
         run: uvx --from zizmor==1.33.1 zizmor --min-severity medium .github/workflows
