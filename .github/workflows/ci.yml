@@ -127,6 +127,7 @@ jobs:
     env:
       BUILD_DIR: build
       FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.cache/fetchcontent
+      SCCACHE_GHA_ENABLED: "true"
 
     steps:
       - name: Checkout
@@ -152,6 +153,14 @@ jobs:
           key: ${{ matrix.label }}
           max-size: 1G
           install: binary
+
+      - name: Set up MSVC developer prompt
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+
+      - name: Set up sccache
+        if: runner.os == 'Windows'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows'
@@ -180,9 +189,11 @@ jobs:
           } else {
             $fetchMode = "-DFETCHCONTENT_UPDATES_DISCONNECTED=ON"
           }
-          cmake -S . -B "$env:BUILD_DIR" -A x64 `
+          cmake -S . -B "$env:BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release `
             "-DFETCHCONTENT_BASE_DIR=$env:FETCHCONTENT_BASE_DIR" `
-            $fetchMode
+            $fetchMode `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Build (Linux/macOS)
         if: runner.os != 'Windows'
@@ -193,7 +204,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cmake --build "$env:BUILD_DIR" --config Release
+          cmake --build "$env:BUILD_DIR" --parallel
 
       - name: Test (Linux/macOS)
         if: runner.os != 'Windows'
@@ -204,7 +215,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ctest --test-dir "$env:BUILD_DIR" -C Release --output-on-failure
+          ctest --test-dir "$env:BUILD_DIR" --output-on-failure
 
       - name: Test curl installer
         if: runner.os != 'Windows'
