@@ -13,6 +13,7 @@
 #   CHECK_BASE  ref that lint compares against via merge-base
 #               (default: origin/main)
 #   COGNITY     optional path to a built cognity binary for complexity
+#   FETCHCONTENT_BASE_DIR  optional CMake FetchContent base directory
 #   JOBS        max parallel clang-tidy processes (default: CPU count)
 #   CLANG_FORMAT, CLANG_TIDY  override the pinned uvx tools
 set -euo pipefail
@@ -56,8 +57,12 @@ project_files() {
 cmd_configure() {
   require cmake
   mkdir -p "$BUILD_DIR"
+  local args=(-DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
+  if [ -n "${FETCHCONTENT_BASE_DIR:-}" ]; then
+    args+=("-DFETCHCONTENT_BASE_DIR=${FETCHCONTENT_BASE_DIR}")
+  fi
   if ! cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-    -DFETCHCONTENT_UPDATES_DISCONNECTED=ON >"$BUILD_DIR/configure.log" 2>&1; then
+    "${args[@]}" >"$BUILD_DIR/configure.log" 2>&1; then
     tail -n 20 "$BUILD_DIR/configure.log" >&2
     log "configure failed (grammars are fetched from GitHub on first run)"
     exit $ENV_FAIL

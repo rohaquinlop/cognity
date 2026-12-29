@@ -2,14 +2,107 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  # A rerun of an old commit must not cancel the latest push to the same PR.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed files
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          CI_SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
+          CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          set -euo pipefail
+          code=true
+          if [ "$CI_SKIP" = "true" ]; then
+            code=false
+          elif [ "$CI_FULL" = "true" ]; then
+            code=true
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            base=$(git rev-parse "HEAD^1")
+            files=$(git diff --no-ext-diff --no-textconv --name-only "$base" HEAD)
+            code=false
+            while IFS= read -r file; do
+              [ -z "$file" ] && continue
+              case "$file" in
+                docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
+                  ;;
+                *)
+                  code=true
+                  break
+                  ;;
+              esac
+            done <<< "$files"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              files=$(git diff --no-ext-diff --no-textconv --name-only "$PUSH_BEFORE" HEAD)
+              code=false
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                case "$file" in
+                  docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
+                    ;;
+                  *)
+                    code=true
+                    break
+                    ;;
+                esac
+              done <<< "$files"
+            fi
+          fi
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+
+  workflow-checks:
+    name: Workflow checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+
+      - name: actionlint
+        run: uvx --from actionlint-py==1.7.12.25 actionlint
+
+      - name: zizmor
+        run: uvx --from zizmor==1.33.1 zizmor --min-severity medium .github/workflows
+
   build-test:
     name: Test ${{ matrix.label }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -29,25 +122,47 @@ jobs:
 
     env:
       BUILD_DIR: build
+      FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.cache/fetchcontent
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up CMake (Linux/macOS)
         if: runner.os != 'Windows'
-        uses: lukka/get-cmake@v3.31.0
+        uses: lukka/get-cmake@71b7adfe2603f48bb9ed50d2b01a72499ae94885 # v3.31.0
+
+      - name: Cache FetchContent dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache/fetchcontent
+          key: ${{ runner.os }}-${{ runner.arch }}-fetchcontent-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Set up ccache
+        if: runner.os != 'Windows'
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2
+        with:
+          key: ${{ matrix.label }}
+          max-size: 1G
 
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows'
         run: |
-          cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
+            -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+            -DFETCHCONTENT_UPDATES_DISCONNECTED=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cmake -S . -B "$env:BUILD_DIR" -A x64
+          cmake -S . -B "$env:BUILD_DIR" -A x64 `
+            "-DFETCHCONTENT_BASE_DIR=$env:FETCHCONTENT_BASE_DIR" `
+            -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
 
       - name: Build (Linux/macOS)
         if: runner.os != 'Windows'
@@ -91,21 +206,34 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
-
   lint:
     name: Format and lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.cache/fetchcontent
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
 
       - name: Set up CMake
-        uses: lukka/get-cmake@v3.31.0
+        uses: lukka/get-cmake@71b7adfe2603f48bb9ed50d2b01a72499ae94885 # v3.31.0
+
+      - name: Cache FetchContent dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache/fetchcontent
+          key: ${{ runner.os }}-${{ runner.arch }}-fetchcontent-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Format
         run: scripts/check.sh format

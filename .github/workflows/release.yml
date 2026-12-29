@@ -11,6 +11,7 @@ jobs:
   build-and-upload:
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -39,11 +40,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up CMake (Linux/macOS)
         if: runner.os != 'Windows' && matrix.use_container != 'true'
-        uses: lukka/get-cmake@v3.31.0
+        uses: lukka/get-cmake@71b7adfe2603f48bb9ed50d2b01a72499ae94885 # v3.31.0
 
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows' && matrix.use_container != 'true'
@@ -126,7 +129,7 @@ jobs:
 
       - name: Upload to Release (Linux/macOS)
         if: runner.os != 'Windows' && matrix.use_container != 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
             cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz
@@ -136,7 +139,7 @@ jobs:
 
       - name: Upload to Release (Windows)
         if: runner.os == 'Windows'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
             cognity-${{ env.VERSION }}-${{ matrix.label }}.zip
@@ -147,7 +150,7 @@ jobs:
       # Build and package Linux aarch64 against the older Ubuntu 22.04 baseline.
       - name: Build & Package in aarch64 container
         if: matrix.use_container == 'true'
-        uses: uraimo/run-on-arch-action@v2
+        uses: uraimo/run-on-arch-action@ac33288c3728ca72563c97b8b88dda5a65a84448 # v2
         with:
           arch: aarch64
           distro: ubuntu22.04
@@ -168,7 +171,7 @@ jobs:
 
       - name: Upload to Release (aarch64)
         if: matrix.use_container == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
             cognity-${{ env.VERSION }}-${{ matrix.label }}.tar.gz
