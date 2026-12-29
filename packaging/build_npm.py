@@ -83,6 +83,7 @@ def build_main(version, output_dir):
     shutil.copytree(MAIN_TEMPLATE / "entries", package_dir / "bin")
     for script in (package_dir / "bin").glob("*.js"):
         script.chmod(0o755)
+    shutil.copy2(ROOT / "README.md", package_dir / "README.md")
 
     package_json = {
         "name": "cognity",
