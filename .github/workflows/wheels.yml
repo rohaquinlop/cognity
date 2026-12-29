@@ -35,15 +35,17 @@ jobs:
             npm_platform: linux-arm64
             npm_artifact: npm-linux-aarch64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
         with:
           node-version: "24"
 
@@ -80,8 +82,8 @@ jobs:
           actual="$(smoke-venv/bin/cognity --version)"
           test "$actual" = "$expected"
           printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > smoke_sample.py
-          smoke-venv/bin/cognity smoke_sample.py --plain --color no |
-            grep -q "smoke_sample.py:1 f 1"
+          output="$(smoke-venv/bin/cognity smoke_sample.py --plain --color no)"
+          grep -q "smoke_sample.py:1 f 1" <<< "$output"
           test -x smoke-venv/bin/cognity-lsp
 
       - name: Build npm platform package
@@ -94,12 +96,12 @@ jobs:
           npm pack --pack-destination "$PWD/dist/npm" \
             "dist/npm/cognity-${{ matrix.npm_platform }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/*.whl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.npm_artifact }}
           path: dist/npm/*.tgz
@@ -127,20 +129,22 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
         with:
           node-version: "24"
 
       - name: Set up CMake
-        uses: lukka/get-cmake@v3.31.0
+        uses: lukka/get-cmake@71b7adfe2603f48bb9ed50d2b01a72499ae94885 # v3.31.0
 
       - name: Build wheel
         shell: bash
@@ -172,8 +176,8 @@ jobs:
           actual="$(smoke-venv/bin/cognity --version)"
           test "$actual" = "$expected"
           printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > smoke_sample.py
-          smoke-venv/bin/cognity smoke_sample.py --plain --color no |
-            grep -q "smoke_sample.py:1 f 1"
+          output="$(smoke-venv/bin/cognity smoke_sample.py --plain --color no)"
+          grep -q "smoke_sample.py:1 f 1" <<< "$output"
           test -x smoke-venv/bin/cognity-lsp
 
       - name: Build npm platform package
@@ -186,12 +190,12 @@ jobs:
           npm pack --pack-destination "$PWD/dist/npm" \
             "dist/npm/cognity-${{ matrix.npm_platform }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/*.whl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.npm_artifact }}
           path: dist/npm/*.tgz
@@ -201,20 +205,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
         with:
           node-version: "24"
 
       - name: Set up CMake
-        uses: lukka/get-cmake@v3.31.0
+        uses: lukka/get-cmake@71b7adfe2603f48bb9ed50d2b01a72499ae94885 # v3.31.0
 
       - name: Build wheel
         shell: pwsh
@@ -246,12 +252,12 @@ jobs:
           python packaging/build_npm.py --platform win32-x64 --install-dir dist/install --output-dir dist/npm
           npm pack --pack-destination "$env:GITHUB_WORKSPACE/dist/npm" "dist/npm/cognity-win32-x64"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheels-windows-x86_64
           path: dist/*.whl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: npm-windows-x86_64
           path: dist/npm/*.tgz
@@ -261,15 +267,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
         with:
           node-version: "24"
 
@@ -279,7 +287,7 @@ jobs:
           python3 packaging/build_npm.py --main --output-dir dist/npm
           npm pack --pack-destination "$PWD/dist/npm" "dist/npm/cognity"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: npm-main
           path: dist/npm/*.tgz
@@ -295,7 +303,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Check the tag matches the package version
         shell: bash
@@ -311,7 +321,7 @@ jobs:
           fi
 
       - name: Download wheel artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: wheels-*
           path: artifacts
@@ -347,7 +357,7 @@ jobs:
           echo "wheel set verified: ${count} wheels, none missing"
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/
           skip-existing: true
@@ -363,15 +373,17 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4  # zizmor: ignore[cache-poisoning] -- no package-manager cache configured
         with:
           node-version: "24"
 
@@ -389,7 +401,7 @@ jobs:
           fi
 
       - name: Download npm artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: npm-*
           path: artifacts
@@ -405,7 +417,7 @@ jobs:
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          actual="$(for f in dist/npm/*.tgz; do base="$(basename "$f" .tgz)"; printf '%s\n' "${base%-$version}"; done | sort -u)"
+          actual="$(for f in dist/npm/*.tgz; do base="$(basename "$f" .tgz)"; printf '%s\n' "${base%-"$version"}"; done | sort -u)"
           expected="$(grep -vE '^[[:space:]]*(#|$)' .github/expected-npm-packages.txt | sort -u)"
           missing="$(comm -13 <(printf '%s\n' "$actual") <(printf '%s\n' "$expected"))"
           extra="$(comm -23 <(printf '%s\n' "$actual") <(printf '%s\n' "$expected"))"
@@ -431,8 +443,8 @@ jobs:
           actual="$(npm-smoke/node_modules/.bin/cognity --version)"
           test "$actual" = "cognity ${version}"
           printf 'def f(x):\n    if x:\n        return 1\n    return 0\n' > npm-smoke/sample.py
-          npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no \
-            | grep -q "sample.py:1 f 1"
+          output="$(npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no)"
+          grep -q "sample.py:1 f 1" <<< "$output"
           test -x npm-smoke/node_modules/.bin/cognity-lsp
 
       - name: Publish npm packages

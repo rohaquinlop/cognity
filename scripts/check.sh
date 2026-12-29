@@ -13,6 +13,8 @@
 #   CHECK_BASE  ref that lint compares against via merge-base
 #               (default: origin/main)
 #   COGNITY     optional path to a built cognity binary for complexity
+#   FETCHCONTENT_BASE_DIR  optional CMake FetchContent base directory
+#   FETCHCONTENT_CACHE_HIT  set to true when the dependency cache was restored
 #   JOBS        max parallel clang-tidy processes (default: CPU count)
 #   CLANG_FORMAT, CLANG_TIDY  override the pinned uvx tools
 set -euo pipefail
@@ -56,8 +58,17 @@ project_files() {
 cmd_configure() {
   require cmake
   mkdir -p "$BUILD_DIR"
+  local args=()
+  if [ -n "${FETCHCONTENT_BASE_DIR:-}" ]; then
+    args+=("-DFETCHCONTENT_BASE_DIR=${FETCHCONTENT_BASE_DIR}")
+  fi
+  if [ "${FETCHCONTENT_CACHE_HIT:-}" = "true" ]; then
+    args+=(-DFETCHCONTENT_FULLY_DISCONNECTED=ON)
+  else
+    args+=(-DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
+  fi
   if ! cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-    -DFETCHCONTENT_UPDATES_DISCONNECTED=ON >"$BUILD_DIR/configure.log" 2>&1; then
+    "${args[@]}" >"$BUILD_DIR/configure.log" 2>&1; then
     tail -n 20 "$BUILD_DIR/configure.log" >&2
     log "configure failed (grammars are fetched from GitHub on first run)"
     exit $ENV_FAIL
@@ -239,7 +250,7 @@ reap_tidy() {
 }
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in

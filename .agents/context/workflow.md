@@ -138,3 +138,14 @@ question. Do not let an agent choose a scoring rule or user-facing default.
 - Use the `create-pr` skill when asked to open a pull request. Include the
   review result in the PR body.
 - Keep issue and PR text in normal prose. Do not include AI footers.
+
+## CI behavior
+
+- `ci.yml` detects changed files and skips the C/C++ build matrix and lint jobs
+  for docs-only changes.
+- Apply the `ci:skip` label to a pull request to skip the heavy CI jobs.
+- Apply the `ci:full` label to a docs-only pull request to force the heavy CI
+  jobs.
+- Keep workflow actions pinned to commit SHAs with a version comment.
+- `actionlint` and `zizmor` run in the `Workflow checks` job. zizmor gates at
+  medium severity or higher.
