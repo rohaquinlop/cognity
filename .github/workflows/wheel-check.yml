@@ -41,6 +41,10 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Check npm package metadata
+        shell: bash
+        run: python3 packaging/build_npm.py --check-metadata
+
       - name: Test curl installer
         shell: bash
         run: bash tests/install_sh.sh
