@@ -273,6 +273,8 @@ jobs:
         run: |
           python3 packaging/build_npm.py --main --output-dir dist/npm
           npm pack --pack-destination "$PWD/dist/npm" "dist/npm/cognity"
+          version="$(python3 -c 'import re; from pathlib import Path; text=Path("CMakeLists.txt").read_text(); print(re.search(r"project\(\s*cognity\s+VERSION\s+([^ )]+)", text).group(1))')"
+          grep -qx "package/README.md" <(tar -tzf "dist/npm/cognity-${version}.tgz")
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
