@@ -818,7 +818,12 @@ class Server {
       std::cerr << kServerName << ": cannot create a parser\n";
       return diagnostics;
     }
-    ts_parser_set_language(parser, info->grammar(path));
+    if (!ts_parser_set_language(parser, info->grammar(path))) {
+      std::cerr << kServerName << ": cannot load the language grammar for "
+                << path << '\n';
+      ts_parser_delete(parser);
+      return diagnostics;
+    }
     try {
       const FileAnalysis analysis = analyze_file_complexity(
         source, parser, lang, false, config.args.no_ignore, false, threshold);

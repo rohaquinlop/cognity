@@ -1251,7 +1251,10 @@ ContentAnalysis analyze_content(const std::string& content, Language lang,
   if (info == nullptr) return result;
   TSParser* parser = ts_parser_new();
   if (parser == nullptr) return result;
-  ts_parser_set_language(parser, info->grammar(path));
+  if (!ts_parser_set_language(parser, info->grammar(path))) {
+    ts_parser_delete(parser);
+    return result;
+  }
   try {
     auto analysis = analyze_file_complexity(content, parser, lang, false,
                                             no_ignore, false, 15);
@@ -1384,7 +1387,10 @@ BodyMap extract_body_tokens(const std::string& content, Language lang,
   }
   TSParser* parser = ts_parser_new();
   if (parser == nullptr) return result;
-  ts_parser_set_language(parser, info->grammar(path));
+  if (!ts_parser_set_language(parser, info->grammar(path))) {
+    ts_parser_delete(parser);
+    return result;
+  }
   TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
                                         static_cast<uint32_t>(source.size()));
   if (tree == nullptr) {
@@ -1777,7 +1783,10 @@ std::vector<CommentRange> collect_comment_ranges(const std::string& content,
   if (info == nullptr || content.size() > UINT32_MAX) return {};
   TSParser* parser = ts_parser_new();
   if (parser == nullptr) return {};
-  ts_parser_set_language(parser, info->grammar(path));
+  if (!ts_parser_set_language(parser, info->grammar(path))) {
+    ts_parser_delete(parser);
+    return {};
+  }
   TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(),
                                         static_cast<uint32_t>(content.size()));
   if (tree == nullptr) {
