@@ -1,5 +1,5 @@
 ---
-description: cognity measures cognitive complexity for Python, JavaScript, TypeScript, C, and C++ with a native CLI and language server.
+description: Multi-language cognitive complexity analysis with a native CLI, language server, and CI gates.
 ---
 
 # 🦉 cognity
