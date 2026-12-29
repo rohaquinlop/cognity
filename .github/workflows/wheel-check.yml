@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - CMakeLists.txt
+      - README.md
       - packaging/**
       - .github/expected-wheels.txt
       - .github/expected-npm-packages.txt
@@ -95,6 +96,7 @@ jobs:
         shell: bash
         run: |
           version="$(python3 -c 'import re; from pathlib import Path; text=Path("CMakeLists.txt").read_text(); print(re.search(r"project\(\s*cognity\s+VERSION\s+([^ )]+)", text).group(1))')"
+          grep -qx "package/README.md" <(tar -tzf "dist/npm/cognity-${version}.tgz")
           npm install --prefix "$PWD/npm-smoke" --omit=optional \
             "dist/npm/cognity-${version}.tgz" \
             "dist/npm/cognity-linux-x64-${version}.tgz"
