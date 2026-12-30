@@ -18,7 +18,8 @@ focused edit. Delegate when:
 
 - The task needs read-only research across several files.
 - The work divides into independent parts with disjoint files.
-- A language specialist is needed for Python, JavaScript/TypeScript, or C/C++.
+- A language specialist is needed for Python, JavaScript/TypeScript, C/C++, or
+  Rust.
 - Tests need a dedicated author.
 - The change needs a fresh read-only review after commit, before push or PR.
 
@@ -67,6 +68,7 @@ Use the `subagent` tool with `agentScope: "both"` (the default) or `"project"`.
 | Python scoring or recursion | `python-parity` |
 | JavaScript, TypeScript, or TSX builder | `javascript-builder` |
 | C or C++ builder | `c-builder` |
+| Rust builder | `rust-builder` |
 | Fixtures, rule tables, coverage gate | `test-author` |
 | Docs, scripts, tooling, or repo cleanup | `maintainer` |
 | Fresh review | `reviewer` |

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -48,12 +49,13 @@ struct CommentNode {
   unsigned int end_row{0};
 };
 
-void collect_comments(TSNode root, std::vector<CommentNode>& out) {
+void collect_comments(TSNode root, std::vector<CommentNode>& out,
+                      std::span<const std::string_view> comment_types) {
   std::vector<TSNode> stack{root};
   while (!stack.empty()) {
     TSNode node = stack.back();
     stack.pop_back();
-    if (std::string_view(ts_node_grammar_type(node)) == "comment") {
+    if (is_comment_type(comment_types, ts_node_grammar_type(node))) {
       out.push_back(CommentNode{.start_byte = ts_node_start_byte(node),
                                 .end_byte = ts_node_end_byte(node),
                                 .start_row = ts_node_start_point(node).row,
@@ -320,13 +322,12 @@ TSTree* parse_source_tree(const std::string& source, TSParser* parser) {
   return tree;
 }
 
-std::vector<CommentNode> inspect_source_comments(TSNode root_node,
-                                                 const std::string& source,
-                                                 bool no_ignore,
-                                                 bool collect_ignores) {
+std::vector<CommentNode> inspect_source_comments(
+  TSNode root_node, const std::string& source, bool no_ignore,
+  bool collect_ignores, std::span<const std::string_view> comment_types) {
   std::vector<CommentNode> comments;
   if ((no_ignore || collect_ignores) && has_marker_keyword(source))
-    collect_comments(root_node, comments);
+    collect_comments(root_node, comments, comment_types);
   return comments;
 }
 
@@ -415,7 +416,8 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
   }
 
   const std::vector<CommentNode> comments =
-    inspect_source_comments(root_node, source, no_ignore, collect_ignores);
+    inspect_source_comments(root_node, source, no_ignore, collect_ignores,
+                            info->make_builder()->comment_types());
 
   const std::string sanitized_source =
     comments.empty() ? source : sanitize_marker_comments(source, comments);

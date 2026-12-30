@@ -42,7 +42,8 @@ reads, scope, and expected output in the task text.
 Delegate when:
 
 - Research spans several files and the main context should stay focused.
-- The task needs a language specialist (Python, JavaScript/TypeScript, C/C++).
+- The task needs a language specialist (Python, JavaScript/TypeScript, C/C++,
+  Rust).
 - Test design is separate from implementation.
 - A fresh reviewer inspects the committed change before push or PR.
 - Several read-only investigations can run in parallel.
@@ -58,6 +59,7 @@ they need the same file at the same time.
 | `python-parity` | Python scoring, Python recursion, Complexipy checks | Diff, tests, oracle evidence |
 | `javascript-builder` | JavaScript, TypeScript, or TSX rules | Diff, tests, paper mapping |
 | `c-builder` | C or C++ rules, preprocessor, recursion | Diff, tests, paper mapping |
+| `rust-builder` | Rust rules, expression forms, recursion | Diff, tests, paper mapping |
 | `test-author` | Fixtures, rule tables, coverage gate, test gaps | New tests, failing/passing evidence |
 | `maintainer` | Docs, scripts, tooling, and repo cleanup | Clean diff, deleted/renamed paths |
 | `reviewer` | Fresh review of a committed change | Findings in `pre-push-review` format, no edits |

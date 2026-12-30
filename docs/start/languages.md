@@ -11,6 +11,7 @@ threshold rules.
 | TypeScript/TSX | `.ts`, `.tsx` |
 | C | `.c` |
 | C++ | `.cpp`, `.cc`, `.cxx` |
+| Rust | `.rs` |
 
 Files with other extensions are skipped. When filters match no files, Cognity
 prints `No matching source files found`.
@@ -22,7 +23,7 @@ pass `--check-script`, which includes module scope and a `<module>` row.
 
 Line numbers in reports are one-based. Ignore markers follow each language's
 comment syntax: `#` for Python, and `//` or `/* */` for JavaScript,
-TypeScript, C, and C++.
+TypeScript, C, C++, and Rust.
 
 ## Language differences
 

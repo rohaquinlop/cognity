@@ -147,6 +147,13 @@ unsigned count_newlines(std::string_view text, size_t end) {
   return rows;
 }
 
+uint32_t trim_comment_end(const std::string& source, uint32_t start,
+                          uint32_t end) {
+  while (end > start && (source[end - 1] == '\n' || source[end - 1] == '\r'))
+    --end;
+  return end;
+}
+
 std::optional<unsigned> marker_row(std::string_view text,
                                    unsigned comment_start_row,
                                    std::string_view& first_word,
@@ -220,13 +227,14 @@ bool only_trailing_space(const std::string& src, size_t from) {
   return true;
 }
 
-unsigned signature_end_row(TSNode def, TSNode body, unsigned def_start) {
+unsigned signature_end_row(TSNode def, TSNode body, unsigned def_start,
+                           std::span<const std::string_view> comment_types) {
   unsigned sig_end = def_start;
   const uint32_t child_count = ts_node_named_child_count(def);
   for (uint32_t i = 0; i < child_count; ++i) {
     TSNode ch = ts_node_named_child(def, i);
     if (!ts_node_is_null(body) && ts_node_eq(ch, body)) continue;
-    if (std::string_view(ts_node_grammar_type(ch)) == "comment") continue;
+    if (is_comment_type(comment_types, ts_node_grammar_type(ch))) continue;
     sig_end = std::max(sig_end, ts_node_end_point(ch).row);
   }
   return sig_end;
@@ -244,17 +252,19 @@ bool has_duplicate_hit(const std::vector<Hit>& hits, uint32_t def_byte,
 
 }  // namespace
 
-IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source)
-    : source_(&source) {
+IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source,
+                             std::span<const std::string_view> comment_types)
+    : source_(&source), comment_types_(comment_types) {
   if (!has_marker_keyword(source)) return;
   std::vector<TSNode> stack{root};
   while (!stack.empty()) {
     TSNode node = stack.back();
     stack.pop_back();
     const std::string ty = ts_node_grammar_type(node);
-    if (ty == "comment") {
+    if (is_comment_type(comment_types_, ty)) {
       const uint32_t a = ts_node_start_byte(node);
-      const uint32_t b = ts_node_end_byte(node);
+      const uint32_t b = trim_comment_end(source, a, ts_node_end_byte(node));
+      const std::string_view raw(source.data() + a, b - a);
       const std::string_view text(source.data() + a, b - a);
       const unsigned start_row = ts_node_start_point(node).row;
       std::string_view first;
@@ -262,15 +272,15 @@ IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source)
       bool has_rule_list = false;
       auto row = marker_row(text, start_row, first, rules, has_rule_list);
       if (row.has_value())
-        comments_.push_back(
-          MarkerComment{.start_byte = a,
-                        .end_byte = b,
-                        .end_row = ts_node_end_point(node).row,
-                        .marker_row = *row,
-                        .text = marker_text(text, first, rules, has_rule_list),
-                        .rules = has_rule_list ? std::move(rules)
-                                               : std::vector<std::string>{},
-                        .whole_function = !has_rule_list});
+        comments_.push_back(MarkerComment{
+          .start_byte = a,
+          .end_byte = b,
+          .end_row = start_row + count_newlines(text, text.size()),
+          .marker_row = *row,
+          .text = marker_text(raw, first, rules, has_rule_list),
+          .rules =
+            has_rule_list ? std::move(rules) : std::vector<std::string>{},
+          .whole_function = !has_rule_list});
       continue;
     }
     const uint32_t m = ts_node_named_child_count(node);
@@ -301,7 +311,8 @@ bool IgnoreScanner::is_ignored(TSNode def, unsigned start_row_override) {
       ? def_start
       : std::min(def_start, start_row_override);
   TSNode body = ts_node_child_by_field_name(def, "body", 4);
-  const unsigned sig_end = signature_end_row(def, body, def_start);
+  const unsigned sig_end =
+    signature_end_row(def, body, def_start, comment_types_);
   bool ignored = false;
   const uint32_t def_byte = ts_node_start_byte(def);
   for (const auto& c : comments_) {
@@ -404,10 +415,22 @@ TSNode expr_unwrap_parens(const ExprSpec& spec, TSNode n) {
   return n;
 }
 
+string_view token_bool_op(const ExprSpec& spec, string_view ty) {
+  if (type_contains(spec.and_ops, ty)) return "&&";
+  if (type_contains(spec.or_ops, ty)) return "||";
+  return {};
+}
+
+bool type_contains_any(const TypeList& types, TSNode n) {
+  return type_contains(types, ts_node_grammar_type(n)) ||
+         type_contains(types, ts_node_type(n));
+}
+
 string_view expr_bool_op(const ExprSpec& spec, TSNode n) {
-  if (ts_node_is_null(n) ||
-      !type_contains(spec.bool_types, ts_node_grammar_type(n)))
-    return {};
+  if (ts_node_is_null(n)) return {};
+  if (type_contains_any(spec.bool_chain_types, n)) return "&&";
+  if (!type_contains_any(spec.bool_types, n))
+    return token_bool_op(spec, ts_node_type(n));
   string_view op{ts_node_type(expr_field(n, "operator"))};
   if (type_contains(spec.and_ops, op)) return "&&";
   if (type_contains(spec.or_ops, op)) return "||";
@@ -417,7 +440,27 @@ string_view expr_bool_op(const ExprSpec& spec, TSNode n) {
 enum class ExprStep : uint8_t { Expr, Operand, Op, ChainEnd };
 using ExprStack = std::vector<std::pair<TSNode, ExprStep>>;
 
-void expr_expand(TSNode b, ExprStack& stack) {
+void push_chain_expansion(const ExprSpec& spec, TSNode b, ExprStack& stack) {
+  std::vector<std::pair<TSNode, ExprStep>> sequence;
+  const uint32_t m = ts_node_child_count(b);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode ch = ts_node_child(b, i);
+    if (ts_node_is_extra(ch)) continue;
+    if (ts_node_is_named(ch)) {
+      sequence.emplace_back(ch, ExprStep::Operand);
+    } else if (!token_bool_op(spec, ts_node_grammar_type(ch)).empty()) {
+      sequence.emplace_back(ch, ExprStep::Op);
+    }
+  }
+  std::ranges::reverse(sequence);
+  for (const auto& item : sequence) stack.push_back(item);
+}
+
+void expr_expand(const ExprSpec& spec, TSNode b, ExprStack& stack) {
+  if (type_contains_any(spec.bool_chain_types, b)) {
+    push_chain_expansion(spec, b, stack);
+    return;
+  }
   stack.emplace_back(expr_field(b, "right"), ExprStep::Operand);
   stack.emplace_back(b, ExprStep::Op);
   stack.emplace_back(expr_field(b, "left"), ExprStep::Operand);
@@ -439,7 +482,7 @@ bool advance_expr(TSNode n, ExprStep step, const ExprSpec& spec,
   if (step == ExprStep::Operand) {
     TSNode inner = expr_unwrap_parens(spec, n);
     if (!expr_bool_op(spec, inner).empty())
-      expr_expand(inner, stack);
+      expr_expand(spec, inner, stack);
     else
       stack.emplace_back(n, ExprStep::Expr);
     return true;
@@ -448,7 +491,7 @@ bool advance_expr(TSNode n, ExprStep step, const ExprSpec& spec,
   if (!expr_bool_op(spec, n).empty()) {
     previous.emplace_back();
     stack.emplace_back(n, ExprStep::ChainEnd);
-    expr_expand(n, stack);
+    expr_expand(spec, n, stack);
     return true;
   }
   return false;
@@ -557,6 +600,19 @@ bool StmtBuilderBase::build_known_statement(TSNode s, const string& src,
   return true;
 }
 
+static TSNode single_non_extra_named_child(TSNode n) {
+  TSNode only{};
+  uint32_t count = 0;
+  const uint32_t m = ts_node_named_child_count(n);
+  for (uint32_t i = 0; i < m; ++i) {
+    TSNode ch = ts_node_named_child(n, i);
+    if (ts_node_is_extra(ch)) continue;
+    only = ch;
+    ++count;
+  }
+  return count == 1 ? only : TSNode{};
+}
+
 bool StmtBuilderBase::build_jump(TSNode s, string_view ty,
                                  std::vector<GSGNode>& out) {
   for (const auto& [type, required] : spec_.jumps) {
@@ -586,12 +642,10 @@ void StmtBuilderBase::build_if(TSNode n, const string& src,
     build_if(alt, src, out, GSGNodeKind::ElseIf);
     return;
   }
-  if (ts_node_named_child_count(alt) == 1) {
-    TSNode only = ts_node_named_child(alt, 0);
-    if (type_in(spec_.if_types, grammar_type(only))) {
-      build_if(only, src, out, GSGNodeKind::ElseIf);
-      return;
-    }
+  const TSNode only = single_non_extra_named_child(alt);
+  if (!ts_node_is_null(only) && type_in(spec_.if_types, grammar_type(only))) {
+    build_if(only, src, out, GSGNodeKind::ElseIf);
+    return;
   }
   GSGNode el;
   el.kind = GSGNodeKind::Else;

@@ -29,6 +29,7 @@ set(TS_TYPESCRIPT_TAG  "v0.23.0")
 set(TS_TSX_TAG         "v0.23.0")
 set(TS_C_TAG           "v0.23.0")
 set(TS_CPP_TAG         "v0.23.0")
+set(TS_RUST_TAG        "v0.24.2")
 
 # Helper to add a Tree-sitter grammar as a static library
 # Usage: ts_add_grammar(<lang> <path-to-grammar-root>)
@@ -102,10 +103,11 @@ ts_fetch_grammar_subdir(TYPESCRIPT https://github.com/tree-sitter/tree-sitter-ty
 ts_fetch_grammar_subdir(TSX https://github.com/tree-sitter/tree-sitter-typescript tsx ${TS_TSX_TAG})
 ts_fetch_grammar(C https://github.com/tree-sitter/tree-sitter-c ${TS_C_TAG})
 ts_fetch_grammar(CPP https://github.com/tree-sitter/tree-sitter-cpp ${TS_CPP_TAG})
+ts_fetch_grammar(RUST https://github.com/tree-sitter/tree-sitter-rust ${TS_RUST_TAG})
 
 # Grammar node-types.json files, read by the test coverage gate
 set(COGNITY_NODE_TYPES_DEFS)
-foreach(PAIR python:src javascript:src typescript:typescript/src tsx:tsx/src c:src cpp:src)
+foreach(PAIR python:src javascript:src typescript:typescript/src tsx:tsx/src c:src cpp:src rust:src)
   string(REPLACE ":" ";" PAIR "${PAIR}")
   list(GET PAIR 0 NT_LANG)
   list(GET PAIR 1 NT_SUBDIR)
@@ -152,6 +154,8 @@ set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/javascript_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_gsg_builder.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_recursion.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_gsg_builder.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
 )
@@ -164,6 +168,7 @@ target_link_libraries(cognity PRIVATE
   ts_tsx
   ts_c
   ts_cpp
+  ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
 )
@@ -190,6 +195,8 @@ add_executable(cognity_lsp
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/javascript_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_gsg_builder.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_recursion.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_gsg_builder.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
 )
 target_link_libraries(cognity_lsp PRIVATE
@@ -199,6 +206,7 @@ target_link_libraries(cognity_lsp PRIVATE
   ts_tsx
   ts_c
   ts_cpp
+  ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
 )
@@ -221,6 +229,8 @@ add_executable(cognity_tests
   src/builders/javascript_recursion.cpp
   src/builders/c_gsg_builder.cpp
   src/builders/c_recursion.cpp
+  src/builders/rust_gsg_builder.cpp
+  src/builders/rust_recursion.cpp
   src/gitignore.cpp
   src/file_operations.cpp
   src/cli_arguments.cpp
@@ -236,6 +246,7 @@ target_link_libraries(cognity_tests PRIVATE
   ts_tsx
   ts_c
   ts_cpp
+  ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
 )

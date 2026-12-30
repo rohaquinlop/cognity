@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1307,9 +1308,10 @@ bool is_function_node(const std::string& type) {
          type == "lambda_expression" || type == "method_signature";
 }
 
-void tokenize_node(TSNode node, const std::string& source, std::string& out) {
+void tokenize_node(TSNode node, const std::string& source, std::string& out,
+                   std::span<const std::string_view> comment_types) {
   const std::string type = ts_node_grammar_type(node);
-  if (type == "comment") return;
+  if (is_comment_type(comment_types, type)) return;
   const uint32_t child_count = ts_node_child_count(node);
   if (child_count == 0) {
     const uint32_t start = ts_node_start_byte(node);
@@ -1321,7 +1323,7 @@ void tokenize_node(TSNode node, const std::string& source, std::string& out) {
     return;
   }
   for (uint32_t i = 0; i < child_count; ++i)
-    tokenize_node(ts_node_child(node, i), source, out);
+    tokenize_node(ts_node_child(node, i), source, out, comment_types);
 }
 
 struct BodyCandidate {
@@ -1331,7 +1333,8 @@ struct BodyCandidate {
 };
 
 void collect_body_candidates(TSNode node, const std::string& source,
-                             std::vector<BodyCandidate>& out) {
+                             std::vector<BodyCandidate>& out,
+                             std::span<const std::string_view> comment_types) {
   const std::string type = ts_node_grammar_type(node);
   if (type != "class_definition" && type != "class_declaration" &&
       type != "class" && type != "struct_specifier" &&
@@ -1341,13 +1344,14 @@ void collect_body_candidates(TSNode node, const std::string& source,
       BodyCandidate candidate;
       candidate.start_row = ts_node_start_point(node).row;
       candidate.end_row = ts_node_end_point(node).row;
-      tokenize_node(body, source, candidate.token);
+      tokenize_node(body, source, candidate.token, comment_types);
       out.push_back(std::move(candidate));
     }
   }
   const uint32_t count = ts_node_named_child_count(node);
   for (uint32_t i = 0; i < count; ++i)
-    collect_body_candidates(ts_node_named_child(node, i), source, out);
+    collect_body_candidates(ts_node_named_child(node, i), source, out,
+                            comment_types);
 }
 
 using BodyMap = std::map<std::pair<std::string, unsigned int>, std::string>;
@@ -1404,7 +1408,8 @@ BodyMap extract_body_tokens(const std::string& content, Language lang,
     return result;
   }
   std::vector<BodyCandidate> candidates;
-  collect_body_candidates(root, source, candidates);
+  const auto comment_types = info->make_builder()->comment_types();
+  collect_body_candidates(root, source, candidates, comment_types);
   for (const auto& fn : functions) {
     const BodyCandidate* best =
       best_body_candidate(candidates, fn.row, fn.end_row);
@@ -1794,11 +1799,12 @@ std::vector<CommentRange> collect_comment_ranges(const std::string& content,
     return {};
   }
   std::vector<CommentRange> ranges;
+  const auto comment_types = info->make_builder()->comment_types();
   std::vector<TSNode> stack{ts_tree_root_node(tree)};
   while (!stack.empty()) {
     const TSNode node = stack.back();
     stack.pop_back();
-    if (std::string_view(ts_node_grammar_type(node)) == "comment") {
+    if (is_comment_type(comment_types, ts_node_grammar_type(node))) {
       ranges.push_back(CommentRange{.start = ts_node_start_byte(node),
                                     .end = ts_node_end_byte(node)});
       continue;

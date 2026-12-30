@@ -3,9 +3,13 @@
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Supported languages. Add new values between Unknown and Count.
@@ -16,8 +20,17 @@ enum class Language {
   Cpp,
   JavaScript,
   TypeScript,
+  Rust,
   Count,
 };
+
+inline constexpr std::array<std::string_view, 1> kDefaultCommentTypes = {
+  "comment"};
+
+inline bool is_comment_type(std::span<const std::string_view> comment_types,
+                            std::string_view ty) {
+  return std::ranges::find(comment_types, ty) != comment_types.end();
+}
 
 // General Syntax Graph node kinds
 enum class GSGNodeKind {
@@ -94,6 +107,10 @@ struct IBuilder {
   }
   [[nodiscard]] virtual std::vector<IgnoreHit> ignore_hits() const {
     return {};
+  }
+  [[nodiscard]] virtual std::span<const std::string_view> comment_types()
+    const {
+    return kDefaultCommentTypes;
   }
 };
 

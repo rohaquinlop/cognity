@@ -2,7 +2,7 @@
 
 Cognity implements the Cognitive Complexity metric by G. Ann Campbell. Python
 scores use Complexipy 9.0.0 as the reference. JavaScript, TypeScript/TSX, C,
-and C++ follow the paper. One shared scorer applies the rules to every
+C++, and Rust follow the paper. One shared scorer applies the rules to every
 language.
 
 ## How a score grows
@@ -73,6 +73,24 @@ def classify(item):
   namespace does not add nesting to nested functions.
 - Python decorators: a narrow decorator shape does not add nesting to the
   nested function.
+
+## Rust mapping
+
+- `if`, `match`, `while`, `loop`, and `for` are expressions. They score like
+  their statement forms.
+- `loop` counts as `while`.
+- A `match` guard adds expression cost only, like a switch case label.
+- `let ... else` counts as `else`, and its block raises nesting.
+- Closures and `async`/`gen` blocks raise nesting for their bodies. `unsafe`,
+  `const`, and `try` blocks are plain blocks.
+- `let` chain `&&` operands join the same logical sequence as other `&&` runs.
+- `?`, macros, attributes, generics, patterns, and type syntax add nothing.
+- Labeled `break` and `continue` add one. Plain `break`, `continue`, and
+  `return` add nothing.
+- Function names qualify as `Type::method`, `Trait::method` for trait default
+  methods, and `mod::fn`.
+- Top-level and module `const`/`static` values score in module scope.
+  Associated constants and enum discriminants score only with `--check-script`.
 
 ## Module scope and threshold
 

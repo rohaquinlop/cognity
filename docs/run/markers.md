@@ -5,7 +5,7 @@ canonical marker is `cognity: ignore`. The markers `complexipy: ignore` and
 `noqa: complexipy` are compatibility aliases and stay accepted in both modes.
 
 Comment syntax follows the language: `#` for Python, and `//` or `/* */` for
-JavaScript, TypeScript, C, and C++.
+JavaScript, TypeScript, C, C++, and Rust.
 
 ```python
 # cognity: ignore

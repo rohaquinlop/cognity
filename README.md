@@ -141,6 +141,7 @@ See [Diff checks](https://rohaquinlop.github.io/cognity/gate/diff/),
 | TypeScript/TSX | `.ts`, `.tsx` |
 | C | `.c` |
 | C++ | `.cpp`, `.cc`, `.cxx` |
+| Rust | `.rs` |
 
 Unsupported files are skipped. When filters match no files, Cognity prints
 `No matching source files found`.

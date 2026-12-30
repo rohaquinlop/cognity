@@ -1,6 +1,7 @@
 #ifndef GSG_BUILDER_BASE_H
 #define GSG_BUILDER_BASE_H
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,7 +13,8 @@ using TypeList = std::vector<std::string_view>;
 
 class IgnoreScanner {
  public:
-  IgnoreScanner(TSNode root, const std::string& source);
+  IgnoreScanner(TSNode root, const std::string& source,
+                std::span<const std::string_view> comment_types);
 
   [[nodiscard]] bool is_ignored(TSNode def, unsigned start_row_override);
   [[nodiscard]] const std::vector<IgnoreHit>& hits() const { return hits_; }
@@ -32,6 +34,7 @@ class IgnoreScanner {
                                        unsigned definition_row) const;
 
   const std::string* source_;
+  std::span<const std::string_view> comment_types_;
   std::vector<MarkerComment> comments_;
   std::vector<IgnoreHit> hits_;
 };
@@ -41,6 +44,7 @@ struct ExprSpec {
   TypeList bool_types;
   TypeList and_ops;
   TypeList or_ops;
+  TypeList bool_chain_types;
 };
 
 struct StmtSpec {
