@@ -4188,8 +4188,13 @@ static bool run_cache_tests() {
         remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
                                     std::nullopt, false, seeded.size());
       const std::string after_boundary = read_file(store);
-      boundary_ok = boundary.has_value() && !boundary->empty() &&
-                    boundary->begin()->second == 2 && after_boundary == seeded;
+      bool score_ok = false;
+      if (boundary.has_value()) {
+        const PreviousFunctions::key_type expected{"mod.py", "mod.py", "f"};
+        const auto it = boundary->find(expected);
+        score_ok = it != boundary->end() && it->second == 2;
+      }
+      boundary_ok = score_ok && after_boundary == seeded;
       const auto previous =
         remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
                                     std::nullopt, false, seeded.size() - 1);
@@ -4205,6 +4210,44 @@ static bool run_cache_tests() {
           "store at byte limit should keep history and file unchanged");
     check(guarded,
           "store over byte limit should discard history and drop extra fields");
+  }
+
+  {
+    ConfigTempDir dir("cache_update_preserves_field");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    std::string key;
+    try {
+      const auto parsed = nlohmann::json::parse(read_file(store));
+      key = parsed["entries"].begin().key();
+    } catch (...) {
+      key.clear();
+    }
+    check(!key.empty(), "field preservation setup reads its cache key");
+    bool preserved = false;
+    try {
+      nlohmann::json root = nlohmann::json::object();
+      root["pad"] = "keep";
+      root["entries"] = nlohmann::json::object();
+      nlohmann::json entry = nlohmann::json::object();
+      entry["targets"] = nlohmann::json::array();
+      entry["functions"] = nlohmann::json::array();
+      entry["updated_at"] = 1;
+      root["entries"][key] = entry;
+      write_config_file(store, root.dump());
+      (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                        make_files(), std::nullopt);
+      const std::string updated = read_file(store);
+      preserved = updated.find(R"("pad":"keep")") != std::string::npos &&
+                  updated.find(R"("complexity":2)") != std::string::npos &&
+                  updated.find('\n') == std::string::npos;
+    } catch (...) {
+      preserved = false;
+    }
+    check(preserved,
+          "fast-path update should preserve unknown top-level fields");
   }
 
   {
