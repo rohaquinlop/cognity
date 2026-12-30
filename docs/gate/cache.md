@@ -3,7 +3,7 @@
 Cognity stores per-function history in a cache directory. A normal run reports
 previous complexity as a delta note, for example `(last: 5, Δ = -2)` or
 `(new, Δ = +3)`. Console glyph fallbacks are in
-[Output formats](../run/output.md).
+[Console output](../run/output.md#console-and-plain-output).
 
 ```bash
 cognity src --cache-dir .cache/cognity
