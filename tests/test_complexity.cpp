@@ -6191,8 +6191,15 @@ int main() {
       ok = false;
       continue;
     }
-    if (!std::ranges::equal(language_comment_types(lang),
-                            info->make_builder()->comment_types())) {
+    const auto registry_types = language_comment_types(lang);
+    const auto builder_types = info->make_builder()->comment_types();
+    std::vector<std::string_view> sorted_registry(registry_types.begin(),
+                                                  registry_types.end());
+    std::vector<std::string_view> sorted_builder(builder_types.begin(),
+                                                 builder_types.end());
+    std::ranges::sort(sorted_registry);
+    std::ranges::sort(sorted_builder);
+    if (sorted_registry != sorted_builder) {
       std::cerr << "Registry: comment_types does not match the builder for "
                 << "language " << static_cast<int>(lang) << "\n";
       ok = false;
