@@ -499,7 +499,7 @@ void merge_file_result(FileAnalyzeResult& result, bool& had_failure,
     removable_rows.push_back(std::move(row));
 }
 
-void analyze_source_files(std::vector<std::string>& files,
+bool analyze_source_files(std::vector<std::string>& files,
                           const std::vector<std::string>& original_files,
                           TSParser* parser, const CLI_ARGUMENTS& cli_args,
                           bool collect_ignores, bool attach_plans,
@@ -509,7 +509,7 @@ void analyze_source_files(std::vector<std::string>& files,
                           std::vector<IgnoredRow>& ignored_rows,
                           std::vector<RemovableRow>& removable_rows) {
   const size_t count = files.size();
-  if (count == 0) return;
+  if (count == 0) return true;
   std::vector<FileAnalyzeResult> results(count);
   const AnalyzeBatch batch{.files = files,
                            .original_files = original_files,
@@ -527,23 +527,28 @@ void analyze_source_files(std::vector<std::string>& files,
     if (extra == nullptr) break;
     extra_parsers.push_back(extra);
   }
+  struct ExtraParserCleanup {
+    std::vector<TSParser*>& parsers;
+    ~ExtraParserCleanup() {
+      for (TSParser* extra : parsers) ts_parser_delete(extra);
+    }
+  };
+  const ExtraParserCleanup cleanup{extra_parsers};
   try {
     run_analysis_workers(batch, parser, extra_parsers);
   } catch (const std::exception& error) {
-    for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
     cli_helpers::print_error(std::string("Analysis failed: ") + error.what());
     had_failure = true;
-    return;
+    return false;
   } catch (...) {
-    for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
     cli_helpers::print_error("Analysis failed with an unknown error");
     had_failure = true;
-    return;
+    return false;
   }
-  for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
   for (auto& result : results)
     merge_file_result(result, had_failure, file_states, ignored_rows,
                       removable_rows);
+  return true;
 }
 
 struct OutputMode {
@@ -1313,6 +1318,29 @@ std::optional<int> resolve_cli_session(std::vector<std::string>& args,
 
 }  // namespace
 
+bool emit_reports(const std::vector<report::Row>& all_rows,
+                  const CLI_ARGUMENTS& cli_args, const OutputMode& output_mode,
+                  const report::DiffBaseline* baseline_ptr, bool show_plans,
+                  const std::string& fix_console,
+                  const std::vector<IgnoredRow>& ignored_rows,
+                  const std::vector<RemovableRow>& removable_rows,
+                  const SourcingReport& sourcing_report,
+                  const SnapshotEvaluation& snap,
+                  const std::string& snapshot_path,
+                  const DiffPhase& diff_phase) {
+  if (!handle_output_channels(all_rows, cli_args, output_mode, baseline_ptr,
+                              show_plans))
+    return false;
+  emit_fix_console(fix_console, output_mode.suppress_console);
+  if (!emit_ignored_report(ignored_rows, cli_args, output_mode,
+                           sourcing_report))
+    return false;
+  emit_removable_rows(removable_rows, output_mode.suppress_console);
+  emit_snapshot_messages(snap, snapshot_path, output_mode.suppress_console);
+  emit_diff_report(diff_phase.result, output_mode.suppress_console);
+  return true;
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
   _setmode(_fileno(stdout), _O_BINARY);
@@ -1351,10 +1379,13 @@ int main(int argc, char** argv) {
   const unsigned int max_allowed =
     static_cast<unsigned int>(std::max(0, cli_args.max_complexity_allowed));
 
-  analyze_source_files(
-    files, original_files, parser, cli_args, output_mode.collect_ignores,
-    cli_args.suggest_refactors || do_fix, rule_set, max_allowed, had_failure,
-    file_states, ignored_rows, removable_rows);
+  if (!analyze_source_files(
+        files, original_files, parser, cli_args, output_mode.collect_ignores,
+        cli_args.suggest_refactors || do_fix, rule_set, max_allowed,
+        had_failure, file_states, ignored_rows, removable_rows)) {
+    ts_parser_delete(parser);
+    return 1;
+  }
 
   std::string fix_console;
   run_fix_phase(parser, cli_args, output_mode.collect_ignores, max_allowed,
@@ -1404,20 +1435,12 @@ int main(int argc, char** argv) {
                       display_ok, cli_args.ignore_complexity);
   const bool show_plans = cli_args.suggest_refactors && !cli_args.dry_run;
 
-  if (!handle_output_channels(all_rows, cli_args, output_mode, baseline_ptr,
-                              show_plans)) {
+  if (!emit_reports(all_rows, cli_args, output_mode, baseline_ptr, show_plans,
+                    fix_console, ignored_rows, removable_rows, sourcing_report,
+                    snap, snapshot_path, diff_phase)) {
     ts_parser_delete(parser);
     return 1;
   }
-  emit_fix_console(fix_console, output_mode.suppress_console);
-  if (!emit_ignored_report(ignored_rows, cli_args, output_mode,
-                           sourcing_report)) {
-    ts_parser_delete(parser);
-    return 1;
-  }
-  emit_removable_rows(removable_rows, output_mode.suppress_console);
-  emit_snapshot_messages(snap, snapshot_path, output_mode.suppress_console);
-  emit_diff_report(diff_phase.result, output_mode.suppress_console);
   ts_parser_delete(parser);
   return exit_code;
 }
