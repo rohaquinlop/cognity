@@ -68,8 +68,11 @@ template <typename CodePageFn>
                                                std::string_view ascii) {
   return std::string(use_unicode ? unicode : ascii);
 }
+inline constexpr std::string_view kDiffArrowUnicode = "\xE2\x86\x92";
+inline constexpr std::string_view kDiffArrowAscii = "->";
+
 [[nodiscard]] inline std::string diff_arrow(bool use_unicode) {
-  return console_glyph(use_unicode, "\xE2\x86\x92", "->");
+  return console_glyph(use_unicode, kDiffArrowUnicode, kDiffArrowAscii);
 }
 
 [[nodiscard]] inline std::string escape_controls(const std::string& text) {
