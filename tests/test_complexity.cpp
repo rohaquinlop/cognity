@@ -6193,7 +6193,8 @@ int main() {
     }
     if (!std::ranges::equal(language_comment_types(lang),
                             info->make_builder()->comment_types())) {
-      std::cerr << "Registry: comment_types does not match the builder\n";
+      std::cerr << "Registry: comment_types does not match the builder for "
+                << "language " << static_cast<int>(lang) << "\n";
       ok = false;
     }
   }
