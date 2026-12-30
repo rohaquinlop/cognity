@@ -923,9 +923,8 @@ bool compute_row_passing(
 }
 
 std::string delta_note_for(const report::Row& row, const std::string& file_name,
-                           const PreviousFunctions& previous) {
-  const std::string glyph =
-    report::console_uses_unicode() ? "\xCE\x94" : "delta";
+                           const PreviousFunctions& previous,
+                           const std::string& glyph) {
   const auto it = previous.find({row.file, file_name, row.fn.name});
   if (it == previous.end()) {
     return " (new, " + glyph + " = +" + std::to_string(row.fn.complexity) + ")";
@@ -948,6 +947,8 @@ bool update_rows_for_display(
   const std::optional<SnapshotMap>& active_snapshot,
   const std::optional<PreviousFunctions>& previous_functions) {
   bool display_ok = true;
+  const std::string delta_glyph =
+    report::console_uses_unicode() ? "\xCE\x94" : "delta";
   for (auto& row : all_rows) {
     const auto key_it = row_keys.find({row.file, row.fn.name, row.fn.row});
     const std::string key =
@@ -961,7 +962,8 @@ bool update_rows_for_display(
     row.passing = passes;
     if (!passes) display_ok = false;
     if (previous_functions.has_value() && over)
-      row.delta_note = delta_note_for(row, file_name, *previous_functions);
+      row.delta_note =
+        delta_note_for(row, file_name, *previous_functions, delta_glyph);
   }
   return display_ok;
 }
