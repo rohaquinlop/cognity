@@ -6226,12 +6226,11 @@ int main() {
     return value == Language::Unknown ? std::string_view("Unknown")
                                       : std::string_view("Count");
   };
-  if (language_info(Language::Unknown) != nullptr ||
-      language_info(Language::Count) != nullptr) {
-    std::cerr << "Registry: Unknown or Count has an entry\n";
-    ok = false;
-  }
   for (const auto invalid : {Language::Unknown, Language::Count}) {
+    if (language_info(invalid) != nullptr) {
+      std::cerr << "Registry: " << language_name(invalid) << " has an entry\n";
+      ok = false;
+    }
     if (!language_comment_types(invalid).empty()) {
       std::cerr << "Registry: " << language_name(invalid)
                 << " has comment types\n";
