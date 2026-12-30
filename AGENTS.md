@@ -136,8 +136,8 @@ file → sourcing.cpp (language by extension, ignore files, excludes)
 - `src/builders/*_recursion.cpp` and `src/recursion.cpp` resolve recursion
   cycles per language and find strongly connected components.
 - `src/sourcing.cpp`, `src/gitignore.cpp`, `src/config.cpp`,
-  `src/cli_arguments.cpp`, and `src/output.cpp` own file discovery, config,
-  CLI, and output.
+  `src/cli_arguments.cpp`, `src/output.cpp`, and `src/console.cpp` own file
+  discovery, config, CLI, and output.
 
 Before editing a shared file, read `.agents/context/architecture.md` and
 check which other roles or agents own it.
