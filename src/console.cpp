@@ -23,8 +23,9 @@ namespace report {
 
 bool console_uses_unicode() {
 #ifdef _WIN32
-  if (ISATTY(FILENO(stdout)) == 0) return true;
-  return console_uses_unicode(true,
+  const bool is_tty = ISATTY(FILENO(stdout)) != 0;
+  if (!is_tty) return true;
+  return console_uses_unicode(is_tty,
                               static_cast<unsigned int>(GetConsoleOutputCP()));
 #else
   return true;
