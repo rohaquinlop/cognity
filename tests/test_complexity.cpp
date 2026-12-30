@@ -4360,6 +4360,8 @@ static bool run_cli_tests() {
     check(
       filtered.functions.size() == 1 && filtered.functions[0].name == "normal",
       "markers should hide functions by default");
+    check(filtered.complexity == 0,
+          "ignored functions should not add to the file score");
     check(filtered.ignored_locations.size() == 2 &&
             filtered.ignored_locations[0].line == 2 &&
             filtered.ignored_locations[0].comment == "# cognity: ignore" &&

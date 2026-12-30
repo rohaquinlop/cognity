@@ -8,8 +8,8 @@ class CLikeGSGBuilder : public StmtBuilderBase {
  public:
   explicit CLikeGSGBuilder(bool cpp = false);
 
-  std::vector<GSGNode> build_functions(TSNode root,
-                                       const std::string& source) override;
+  std::vector<GSGNode> build_functions(TSNode root, const std::string& source,
+                                       bool include_ignored) override;
   GSGNode build_module(TSNode root, const std::string& source,
                        bool check_script) override;
 
@@ -28,6 +28,7 @@ class CLikeGSGBuilder : public StmtBuilderBase {
  private:
   IgnoreScanner* scanner_{nullptr};
   bool cpp_;
+  bool include_ignored_functions_{false};
 
   static std::string function_name_from_declarator(TSNode decl,
                                                    const std::string& src);

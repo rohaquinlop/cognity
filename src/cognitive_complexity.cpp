@@ -253,7 +253,7 @@ unsigned int record_function(const GSGNode& fn,
                              const std::vector<RecursiveDef>& recursive,
                              const std::vector<size_t>& starts,
                              const std::vector<IgnoreHit>& ignore_hits,
-                             ScoredFile& scored) {
+                             ScoredFile& scored, bool report) {
   std::vector<LineComplexity> lines;
   unsigned int c = score_function_children(fn, lines);
   add_recursive_call_costs(c, lines, fn, recursive);
@@ -266,6 +266,7 @@ unsigned int record_function(const GSGNode& fn,
                     .end_byte = fn.loc.end_byte};
   attach_suppressed_rules(span, ignore_hits);
   scored.spans.push_back(span);
+  if (!report) return 0;
   FunctionComplexity fc{.name = fn.name,
                         .complexity = c,
                         .row = fn.loc.row,
@@ -280,10 +281,11 @@ unsigned int record_function(const GSGNode& fn,
 
 ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
                            const std::string& source, bool check_script,
-                           bool include_module) {
+                           bool include_module, bool include_ignored) {
   ScoredFile scored;
   auto builder = info->make_builder();
-  auto func_nodes = builder->build_functions(root_node, source);
+  auto func_nodes =
+    builder->build_functions(root_node, source, include_ignored);
   scored.ignore_hits = builder->ignore_hits();
   GSGNode module_node;
   if (include_module)
@@ -293,8 +295,8 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   const auto starts = line_starts(source);
   unsigned int functions_complexity = 0;
   for (const auto& fn : func_nodes)
-    functions_complexity +=
-      record_function(fn, recursive, starts, scored.ignore_hits, scored);
+    functions_complexity += record_function(
+      fn, recursive, starts, scored.ignore_hits, scored, !fn.ignored);
   if (include_module) {
     auto [module_complexity, module_lines] =
       compute_cognitive_complexity_gsg(module_node, 0);
@@ -366,32 +368,6 @@ void record_ignore_locations(const std::vector<IgnoreHit>& hits,
   }
 }
 
-void collect_ignore_matches(TSNode root_node, const LanguageInfo* info,
-                            const std::string& source,
-                            const std::string& sanitized_source,
-                            const ScoredFile& scored, bool no_ignore,
-                            unsigned int max_complexity_allowed,
-                            FileAnalysis& analysis) {
-  std::vector<IgnoreHit> hits;
-  const std::vector<FunctionSpan>* spans = nullptr;
-  ScoredFile all_scored;
-  if (no_ignore) {
-    ScoredFile original =
-      score_file_once(root_node, info, source, false, false);
-    hits = std::move(original.ignore_hits);
-    spans = &scored.spans;
-  } else {
-    hits = scored.ignore_hits;
-    if (!hits.empty()) {
-      all_scored =
-        score_file_once(root_node, info, sanitized_source, false, false);
-      spans = &all_scored.spans;
-    }
-  }
-  if (spans != nullptr)
-    record_ignore_locations(hits, *spans, max_complexity_allowed, analysis);
-}
-
 }  // namespace
 
 FileAnalysis analyze_file_complexity(const std::string& source_code,
@@ -424,11 +400,20 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
   const std::string builder_source = no_ignore ? sanitized_source : source;
 
   ScoredFile scored =
-    score_file_once(root_node, info, builder_source, check_script, true);
+    score_file_once(root_node, info, builder_source, check_script, true,
+                    collect_ignores && !no_ignore);
 
-  if (collect_ignores && !comments.empty())
-    collect_ignore_matches(root_node, info, source, sanitized_source, scored,
-                           no_ignore, max_complexity_allowed, analysis);
+  if (collect_ignores && !comments.empty()) {
+    if (no_ignore) {
+      ScoredFile original =
+        score_file_once(root_node, info, source, false, false, false);
+      record_ignore_locations(original.ignore_hits, scored.spans,
+                              max_complexity_allowed, analysis);
+    } else {
+      record_ignore_locations(scored.ignore_hits, scored.spans,
+                              max_complexity_allowed, analysis);
+    }
+  }
 
   analysis.functions = std::move(scored.functions);
   analysis.module_complexity = scored.module_complexity;

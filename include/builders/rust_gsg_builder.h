@@ -16,8 +16,8 @@ class RustGSGBuilder : public StmtBuilderBase {
 
   RustGSGBuilder();
 
-  std::vector<GSGNode> build_functions(TSNode root,
-                                       const std::string& source) override;
+  std::vector<GSGNode> build_functions(TSNode root, const std::string& source,
+                                       bool include_ignored) override;
   GSGNode build_module(TSNode root, const std::string& source,
                        bool check_script) override;
 
@@ -75,6 +75,7 @@ class RustGSGBuilder : public StmtBuilderBase {
   void build_jump_like(TSNode s, const std::string& src,
                        std::vector<GSGNode>& out);
   IgnoreScanner* scanner_{nullptr};
+  bool include_ignored_functions_{false};
   std::vector<IgnoreHit> ignore_hits_;
 };
 

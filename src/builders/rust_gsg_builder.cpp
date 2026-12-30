@@ -126,11 +126,14 @@ std::string RustGSGBuilder::type_path_text(TSNode type_node,
 }
 
 std::vector<GSGNode> RustGSGBuilder::build_functions(TSNode root,
-                                                     const string& src) {
+                                                     const string& src,
+                                                     bool include_ignored) {
   std::vector<GSGNode> funcs;
   IgnoreScanner scanner(root, src, comment_types());
   scanner_ = &scanner;
+  include_ignored_functions_ = include_ignored;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+  include_ignored_functions_ = false;
   scanner_ = nullptr;
   ignore_hits_ = scanner.hits();
   return funcs;
@@ -149,8 +152,11 @@ void RustGSGBuilder::collect_function_child(TSNode ch, const string& src,
                                             std::vector<GSGNode>& out) {
   const string ty = t(ch);
   if (ty == "function_item") {
-    if (not_ignored(ch, attribute_start_row(ch)))
-      out.emplace_back(build_function(ch, src, qual));
+    const bool ignored = !not_ignored(ch, attribute_start_row(ch));
+    if (ignored && !include_ignored_functions_) return;
+    GSGNode g = build_function(ch, src, qual);
+    g.ignored = ignored;
+    out.emplace_back(std::move(g));
     return;
   }
   if (!is_item_container(ty)) return;
