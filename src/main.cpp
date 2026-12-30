@@ -924,15 +924,17 @@ bool compute_row_passing(
 
 std::string delta_note_for(const report::Row& row, const std::string& file_name,
                            const PreviousFunctions& previous,
-                           const std::string& glyph) {
+                           bool use_unicode) {
   const auto it = previous.find({row.file, file_name, row.fn.name});
   if (it == previous.end()) {
-    return " (new, " + glyph + " = +" + std::to_string(row.fn.complexity) + ")";
+    return " (new, " + report::console_glyph(use_unicode, "\xCE\x94", "delta") +
+           " = +" + std::to_string(row.fn.complexity) + ")";
   }
   if (it->second != row.fn.complexity) {
     const long long delta = static_cast<long long>(row.fn.complexity) -
                             static_cast<long long>(it->second);
-    return " (last: " + std::to_string(it->second) + ", " + glyph + " = " +
+    return " (last: " + std::to_string(it->second) + ", " +
+           report::console_glyph(use_unicode, "\xCE\x94", "delta") + " = " +
            signed_delta(delta) + ")";
   }
   return "";
@@ -947,8 +949,7 @@ bool update_rows_for_display(
   const std::optional<SnapshotMap>& active_snapshot,
   const std::optional<PreviousFunctions>& previous_functions) {
   bool display_ok = true;
-  const std::string delta_glyph =
-    report::console_glyph(report::console_uses_unicode(), "\xCE\x94", "delta");
+  std::optional<bool> console_unicode;
   for (auto& row : all_rows) {
     const auto key_it = row_keys.find({row.file, row.fn.name, row.fn.row});
     const std::string key =
@@ -961,9 +962,12 @@ bool update_rows_for_display(
                                             over, key, file_name);
     row.passing = passes;
     if (!passes) display_ok = false;
-    if (previous_functions.has_value() && over)
+    if (previous_functions.has_value() && over) {
+      if (!console_unicode.has_value())
+        console_unicode = report::console_uses_unicode();
       row.delta_note =
-        delta_note_for(row, file_name, *previous_functions, delta_glyph);
+        delta_note_for(row, file_name, *previous_functions, *console_unicode);
+    }
   }
   return display_ok;
 }
