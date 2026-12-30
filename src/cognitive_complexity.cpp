@@ -266,7 +266,7 @@ unsigned int record_function(const GSGNode& fn,
                     .end_byte = fn.loc.end_byte};
   attach_suppressed_rules(span, ignore_hits);
   scored.spans.push_back(span);
-  if (!report) return c;
+  if (!report) return 0;
   FunctionComplexity fc{.name = fn.name,
                         .complexity = c,
                         .row = fn.loc.row,
