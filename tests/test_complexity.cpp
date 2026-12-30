@@ -4188,8 +4188,8 @@ static bool run_cache_tests() {
         remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
                                     std::nullopt, false, seeded.size());
       const std::string after_boundary = read_file(store);
-      boundary_ok = boundary.has_value() &&
-                    after_boundary.find("\"pad\"") != std::string::npos;
+      boundary_ok = boundary.has_value() && !boundary->empty() &&
+                    boundary->begin()->second == 2 && after_boundary == seeded;
       const auto previous =
         remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
                                     std::nullopt, false, seeded.size() - 1);
