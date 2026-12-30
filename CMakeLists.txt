@@ -134,6 +134,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 # Executable
 set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/analysis_runner.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
@@ -243,6 +244,7 @@ add_executable(cognity_tests
   src/diff.cpp
   src/snapshot.cpp
   src/cache.cpp
+  src/analysis_runner.cpp
 )
 target_link_libraries(cognity_tests PRIVATE
   ts_python

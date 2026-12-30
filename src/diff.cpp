@@ -42,6 +42,7 @@
 #include "../include/file_operations.h"
 #include "../include/function_identity.h"
 #include "../include/gitignore.h"
+#include "../include/ignore_stack_cache.h"
 #include "../include/languages.h"
 #include "../include/output.h"
 
@@ -1109,23 +1110,14 @@ class Coverage {
     const fs::path relative = file.lexically_relative(directory);
     if (relative.empty() || relative.is_absolute()) return false;
     const fs::path parent = relative.parent_path();
-    const std::pair<std::string, std::string> key{slashed(directory),
-                                                  slashed(parent)};
-    auto it = ignore_stack_cache_.find(key);
-    if (it == ignore_stack_cache_.end()) {
-      it =
-        ignore_stack_cache_.emplace(key, build_ignore_stack(directory, parent))
-          .first;
-    }
-    return relative_hits_ignored(directory, relative, it->second);
+    return relative_hits_ignored(directory, relative,
+                                 ignore_stack_cache_.get(directory, parent));
   }
 
   fs::path invocation_;
   std::vector<Entry> entries_;
   std::vector<std::string> excludes_;
-  mutable std::map<std::pair<std::string, std::string>,
-                   std::vector<ignore::RulesFile>>
-    ignore_stack_cache_;
+  IgnoreStackCache ignore_stack_cache_{build_ignore_stack};
   std::vector<Language> languages_;
 };
 

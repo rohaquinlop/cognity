@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,7 @@
 #include <tuple>
 #include <vector>
 
+#include "../include/analysis_runner.h"
 #include "../include/builders/javascript_gsg_builder.h"
 #include "../include/builders/python_gsg_builder.h"
 #include "../include/cache.h"
@@ -23,6 +25,7 @@
 #include "../include/diff.h"
 #include "../include/fix_engine.h"
 #include "../include/gitignore.h"
+#include "../include/ignore_stack_cache.h"
 #include "../include/languages.h"
 #include "../include/output.h"
 #include "../include/path_utils.h"
@@ -112,6 +115,19 @@ static std::vector<std::string> sorted_paths(
   std::vector<std::string> sorted = paths;
   std::ranges::sort(sorted);
   return sorted;
+}
+
+static FileAnalyzeResult throw_worker_error(const std::string&,
+                                            const std::string&, TSParser*,
+                                            const CLI_ARGUMENTS&, bool, bool,
+                                            const RuleSet&, unsigned int) {
+  throw std::runtime_error("worker boom");
+}
+
+static std::string last_worker_error;
+
+static void capture_worker_error(const std::string& message) {
+  last_worker_error = message;
 }
 
 static bool test_output() {
@@ -649,6 +665,70 @@ static bool test_sourcing() {
       }
     }
     std::filesystem::remove_all(root);
+  }
+
+  auto check = [&](bool condition, const char* message) {
+    if (condition) return;
+    std::cerr << message << '\n';
+    ok = false;
+  };
+
+  {
+    int loads = 0;
+    IgnoreStackCache cache(
+      [&](const std::filesystem::path&, const std::filesystem::path&) {
+        ++loads;
+        return std::vector<ignore::RulesFile>{};
+      });
+    (void)cache.get("x", "sub/deep");
+    (void)cache.get("x", "sub/deep");
+    check(loads == 1, "ignore stack cache should load once per parent");
+    (void)cache.get("x", "sub");
+    check(loads == 2, "ignore stack cache should load distinct parents");
+    (void)cache.get("x|a", "b");
+    (void)cache.get("x", "a|b");
+    check(loads == 4, "ignore stack cache keys should not join with |");
+  }
+
+  {
+    CLI_ARGUMENTS args;
+    const RuleSet rules;
+    std::vector<std::string> files{"a.py", "b.py"};
+    const std::vector<std::string> originals = files;
+    TSParser* parser = ts_parser_new();
+    bool had_failure = false;
+    std::vector<FileState> states;
+    std::vector<IgnoredRow> ignored;
+    std::vector<RemovableRow> removable;
+    last_worker_error.clear();
+    const bool ok_run = analyze_source_files(
+      files, originals, parser, args, false, false, rules, 15, had_failure,
+      states, ignored, removable, capture_worker_error, throw_worker_error);
+    check(!ok_run && had_failure && states.empty() && ignored.empty() &&
+            removable.empty() &&
+            last_worker_error == "Analysis failed: worker boom",
+          "worker exception should fail analysis without merging rows");
+    ts_parser_delete(parser);
+  }
+
+  {
+    int dummy = 0;
+    std::vector<int*> extras{&dummy};
+    std::atomic<int> calls{0};
+    bool threw = false;
+    try {
+      run_indexed_workers(4, static_cast<int*>(nullptr), extras,
+                          [&](std::size_t index, int*) {
+                            calls.fetch_add(1, std::memory_order_relaxed);
+                            if (index == 1)
+                              throw std::runtime_error("worker boom");
+                          });
+    } catch (const std::runtime_error&) {
+      threw = true;
+    }
+    const int seen = calls.load(std::memory_order_relaxed);
+    check(threw && seen >= 1 && seen <= 4,
+          "worker exception should rethrow after joining threads");
   }
 
   return ok;
@@ -4132,6 +4212,47 @@ static bool run_cache_tests() {
     }
     check(count_ok && keep_ok,
           "prune should keep the requested entry despite stale timestamps");
+  }
+
+  {
+    ConfigTempDir dir("cache_prune_bytes");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    constexpr std::size_t kStoreLimit =
+      static_cast<std::size_t>(32) * 1024u * 1024u;
+    std::string entries = "{";
+    for (int i = 0; i < 65; ++i) {
+      if (i > 0) entries += ',';
+      entries +=
+        R"("z)" + std::to_string(i) +
+        R"(":{"targets":[],"functions":[],"updated_at":9999999999999})";
+    }
+    entries += '}';
+    const std::string prefix = R"({"pad":")";
+    const std::string suffix = R"(","entries":)" + entries + "}";
+    const std::size_t base_size = prefix.size() + suffix.size();
+    const std::size_t pad_size = kStoreLimit - 20 - base_size;
+    std::string content = prefix;
+    content.append(pad_size, 'a');
+    content += suffix;
+    write_config_file(store, content);
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    const std::string rewritten = read_file(store);
+    bool parsed_ok = false;
+    bool small_ok = false;
+    bool target_ok = false;
+    try {
+      const auto parsed = nlohmann::json::parse(rewritten);
+      const auto& map = parsed["entries"];
+      parsed_ok = true;
+      small_ok = map.size() < 64;
+      target_ok = rewritten.find("\"complexity\":2") != std::string::npos;
+    } catch (...) {
+      parsed_ok = false;
+    }
+    check(parsed_ok && small_ok && target_ok && rewritten.size() <= kStoreLimit,
+          "byte budget prune should drop entries to fit the store limit");
   }
 
   return ok;
