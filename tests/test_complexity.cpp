@@ -4112,8 +4112,8 @@ static bool run_cache_tests() {
         R"("z)" + std::to_string(i) +
         R"(":{"targets":[],"functions":[],"updated_at":9999999999999})";
     }
-    content += "," + nlohmann::json(key).dump() +
-               R"(:{"targets":[],"functions":[],"updated_at":1}}})";
+    content +=
+      R"(,")" + key + R"(":{"targets":[],"functions":[],"updated_at":1}}})";
     write_config_file(store, content);
     auto updated_files = make_files();
     updated_files[0].functions[0].complexity = 5;

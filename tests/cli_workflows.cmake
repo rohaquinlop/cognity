@@ -1010,26 +1010,26 @@ if(GIT_EXECUTABLE)
   file(MAKE_DIRECTORY "${cov_dir}/sub/deep")
   file(WRITE "${cov_dir}/sub/.gitignore" "from_sub.py\n")
   file(WRITE "${cov_dir}/sub/deep/.gitignore" "from_deep.py\n")
+  wf_commit("${cov_dir}" initial)
   foreach(rel sub/from_deep.py sub/deep/from_deep.py sub/deep/from_sub.py)
     string(REPLACE "/" "_" stem "${rel}")
     string(REPLACE ".py" "" stem "${stem}")
     file(WRITE "${cov_dir}/${rel}"
-      "def fn_${stem}(x):\n    if x:\n        return 1\n    return 0\n"
+      "def fn_${stem}(x):\n    if x:\n        return 1\n    if x > 1:\n        return 2\n    return 0\n"
     )
   endforeach()
-  wf_commit("${cov_dir}" initial)
-  foreach(rel sub/from_deep.py sub/deep/from_deep.py sub/deep/from_sub.py)
-    file(APPEND "${cov_dir}/${rel}"
-      "    if x > 1:\n        return 2\n"
-    )
-  endforeach()
-  wf_run_cog("${cov_dir}" . --diff HEAD --max-complexity-allowed 0 --color no)
+  wf_git("${cov_dir}" add -f sub/from_deep.py sub/deep/from_deep.py
+    sub/deep/from_sub.py)
+  wf_run_cog("${cov_dir}" . --staged --max-complexity-allowed 0 --color no)
   if(WF_RC EQUAL 0)
-    message(FATAL_ERROR "diff ignore stack should keep sub/from_deep.py: ${WF_OUT}")
+    message(FATAL_ERROR "staged ignore stack should keep sub/from_deep.py: ${WF_OUT}")
   endif()
-  wf_require_contains("${WF_OUT}" "sub/from_deep.py" "ignore cache keeps")
+  wf_require_contains("${WF_OUT}" "sub/from_deep.py::fn_sub_from_deep"
+    "ignore cache diff keeps")
   wf_require_absent("${WF_OUT}" "sub/deep/from_deep.py" "ignore cache skips")
   wf_require_absent("${WF_OUT}" "sub/deep/from_sub.py" "ignore cache skips")
+else()
+  message(STATUS "Skipping diff ignore cache test: git not found")
 endif()
 
 file(REMOVE_RECURSE "${outside_dir}")
