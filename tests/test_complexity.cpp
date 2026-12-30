@@ -164,6 +164,22 @@ static bool test_output() {
       ok = false;
     }
   }
+  int code_page_calls = 0;
+  const auto code_page = [&]() -> unsigned int {
+    ++code_page_calls;
+    return 437U;
+  };
+  if (!report::console_uses_unicode_via(false, code_page) ||
+      code_page_calls != 0) {
+    std::cerr << "Console non-tty should not read the code page\n";
+    ok = false;
+  }
+  code_page_calls = 0;
+  if (report::console_uses_unicode_via(true, code_page) ||
+      code_page_calls != 1) {
+    std::cerr << "Console tty should read the code page once\n";
+    ok = false;
+  }
   if (report::console_glyph(true, "\xE2\x86\x92", "->") != "\xE2\x86\x92" ||
       report::console_glyph(false, "\xE2\x86\x92", "->") != "->") {
     std::cerr << "Console glyph fallback mismatch\n";
