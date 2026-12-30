@@ -57,6 +57,8 @@ nesting without knowing the source language.
   needs tokens, extensions, comment types, a grammar, and a builder. Comment
   types come from `LanguageInfo::comment_types`, default
   `kDefaultCommentTypes`, overridable through `IBuilder::comment_types()`.
+- `IBuilder::comment_types()` must return a view over static-duration storage;
+  see the contract in `include/gsg.h`.
 - New language checklist:
   - Add `Language` value in `include/gsg.h` and a full entry in
     `src/languages.cpp`.
