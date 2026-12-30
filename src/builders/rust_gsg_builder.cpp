@@ -127,18 +127,7 @@ std::string RustGSGBuilder::type_path_text(TSNode type_node,
 
 std::vector<GSGNode> RustGSGBuilder::build_functions(TSNode root,
                                                      const string& src) {
-  return build_functions_with_ignored(root, src, /*include_ignored=*/false);
-}
-
-std::vector<GSGNode> RustGSGBuilder::build_functions_with_ignored(
-  TSNode root, const string& src, bool include_ignored) {
   std::vector<GSGNode> funcs;
-  if (include_ignored) {
-    scanner_ = nullptr;
-    ignore_hits_.clear();
-    collect_functions_in_scope(root, src, /*qual*/ "", funcs);
-    return funcs;
-  }
   IgnoreScanner scanner(root, src, comment_types());
   scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);

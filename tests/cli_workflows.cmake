@@ -679,6 +679,30 @@ if(GIT_EXECUTABLE)
   wf_require_absent("${WF_OUT}" "a.js:1 f" "non-Python marker stripped")
   wf_require_absent("${WF_OUT}" "REMOVED" "non-Python marker not removed")
 
+  # Rust ignore markers use // and /* */ comments and strip before matching.
+  set(rust_marker_dir "${work_dir}/rust_marker_diff")
+  file(MAKE_DIRECTORY "${rust_marker_dir}")
+  wf_init_repo("${rust_marker_dir}")
+  file(WRITE "${rust_marker_dir}/a.rs"
+    "fn f(x: i32) -> i32 { x } // cognity: ignore\n"
+    "fn g(x: i32) -> i32 { x }\n"
+  )
+  wf_commit("${rust_marker_dir}" base)
+  file(WRITE "${rust_marker_dir}/a.rs"
+    "fn f(x: i32) -> i32 { x } /* complexipy: ignore */\n"
+    "fn g(x: i32) -> i32 { x } // noqa: complexipy\n"
+  )
+  wf_run_cog("${rust_marker_dir}" a.rs --diff-only HEAD
+    --max-complexity-allowed 0 --color no)
+  if(NOT WF_RC EQUAL 0)
+    message(FATAL_ERROR "rust marker diff failed: ${WF_RC}: ${WF_OUT}${WF_ERR}")
+  endif()
+  wf_require_contains("${WF_OUT}" "Hidden by an ignore comment now"
+    "rust marker report")
+  wf_require_contains("${WF_OUT}" "a.rs:2 g" "rust marker line")
+  wf_require_absent("${WF_OUT}" "a.rs:1 f" "rust marker stripped")
+  wf_require_absent("${WF_OUT}" "REMOVED" "rust marker not removed")
+
   # Force-excluded explicit paths do not appear as REMOVED in diff or affect
   # cache keys, and empty non-staged diff reports are skipped.
   set(excluded_diff_dir "${work_dir}/excluded_diff")

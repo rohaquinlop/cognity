@@ -287,3 +287,37 @@ impl<T> G<T> {
         }
     }
 }
+
+fn r_gen_block_nesting(a: bool) {
+    let f = gen {
+        if a {
+            return;
+        }
+    };
+}
+
+fn r_const_block_plain(a: bool) -> i32 {
+    let x = const {
+        if a {
+            1
+        } else {
+            2
+        }
+    };
+    x
+}
+
+fn r_try_block_plain(a: bool) -> i32 {
+    let x = try {
+        if a {
+            1
+        } else {
+            2
+        }
+    };
+    x
+}
+
+fn r_macro_zero(a: bool) {
+    println!("{}", if a { 1 } else { 2 });
+}

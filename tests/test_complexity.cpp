@@ -1862,12 +1862,6 @@ impl B { fn b(&self) { self.b(); } }
     {R"rs(mod m { fn x() { x(); } }
 )rs",
      1},
-    {R"rs(fn f(v: Option<i32>) { if let Some(f) = v { f(); } }
-)rs",
-     1},
-    {R"rs(fn f(v: i32) { match v { f => { f(); } } }
-)rs",
-     1},
     {R"rs(struct S; trait A { fn m(&self); } trait B { fn m(&self); }
 impl A for S { fn m(&self) {} }
 impl B for S { fn m(&self) { self.m(); } }
@@ -1979,6 +1973,10 @@ static std::vector<RuleCase> rule_cases() {
     {"S2::u", 1},
     {"mm::h", 1},
     {"G::g", 1},
+    {"r_gen_block_nesting", 2},
+    {"r_const_block_plain", 2},
+    {"r_try_block_plain", 2},
+    {"r_macro_zero", 0},
   });
   rust.erase("r_ternary");
   rust.erase("r_ternary_nested");
@@ -2529,6 +2527,26 @@ static std::vector<ConstructCase> construct_cases() {
      .lang = Language::Rust,
      .function = "G::g",
      .complexity = 1},
+    {.label = "rust gen block nesting",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_gen_block_nesting",
+     .complexity = 2},
+    {.label = "rust const block plain",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_const_block_plain",
+     .complexity = 2},
+    {.label = "rust try block plain",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_try_block_plain",
+     .complexity = 2},
+    {.label = "rust macro zero",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_macro_zero",
+     .complexity = 0},
   };
 }
 
@@ -4723,7 +4741,7 @@ int main() {
       {"tests/src/typescript/test_ignore.ts", Language::TypeScript, 1},
       {"tests/src/c/test_ignore.c", Language::C, 1},
       {"tests/src/cpp/test_ignore.cpp", Language::Cpp, 1},
-      {"tests/src/rust/test_rules.rs", Language::Rust, 73},
+      {"tests/src/rust/test_rules.rs", Language::Rust, 79},
       {"tests/src/rust/test_recursion.rs", Language::Rust, 14},
       {"tests/src/rust/test_ignore.rs", Language::Rust, 1},
       {"tests/src/rust/test_module.rs", Language::Rust, 4},
@@ -4862,6 +4880,20 @@ int main() {
     check_recursion(code, lang, exp);
   for (const auto& [code, exp] : rust_recursion_cases())
     check_recursion(code, Language::Rust, exp);
+  const std::vector<std::pair<std::string, unsigned int>> rust_shadow_calls = {
+    {"fn f(v: Option<i32>) {\n  if let Some(f) = v {\n    f();\n  }\n}\n", 2},
+    {"fn f(v: i32) {\n  match v {\n    f => {\n      f();\n    }\n  }\n}\n", 3},
+  };
+  for (const auto& [code, row] : rust_shadow_calls) {
+    const unsigned int got =
+      row_cost(analyze_source(code, Language::Rust), row);
+    if (got != 0) {
+      std::cerr << "Rust shadowed call line cost expected 0, got " << got
+                << "\n"
+                << code << "\n";
+      ok = false;
+    }
+  }
   const std::vector<std::pair<std::string, unsigned int>> range_for_calls = {
     {"int f(int n) {\n  for (auto f : xs) {\n    f(1);\n  }\n}\n", 0},
     {"int f(int n) {\n  for (auto [f, g] : m) {\n    f(1);\n  }\n}\n", 0},

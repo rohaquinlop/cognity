@@ -16,11 +16,6 @@
 
 namespace {
 
-bool is_comment_type(std::span<const std::string_view> comment_types,
-                     std::string_view ty) {
-  return std::ranges::find(comment_types, ty) != comment_types.end();
-}
-
 bool marker_ident(char c) {
   const auto u = static_cast<unsigned char>(c);
   return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||

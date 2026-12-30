@@ -116,15 +116,5 @@ Read the issue for the full text. These decisions are constraints:
 
 ## Rust mapping decisions
 
-- `loop` maps to `While`.
-- `let ... else` emits `Else` (+1, body nesting +1).
-- `async` and `gen` blocks act like closures for nesting. `unsafe`, `const`,
-  and `try` blocks are plain blocks.
-- Match guards count as case headers (expression cost only).
-- Labeled `break` and `continue` emit `Jump`. Plain jumps and `return` score 0.
-- Top-level and `mod` `const`/`static` values score always. Impl and trait
-  associated constants and enum discriminants need `--check-script`.
-- Function names qualify as `Type::method`, `Trait::method` for trait default
-  methods, and `mod::fn`.
-- `let_chain` `&&` operands join the same boolean sequence as other `&&`.
-- `?`, macros, attributes, generics, patterns, and type syntax add nothing.
+Rust construct mappings live in `docs/reference/scoring.md` under "Rust
+mapping". Keep that page as the single owner.

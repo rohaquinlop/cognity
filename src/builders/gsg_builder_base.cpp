@@ -227,11 +227,6 @@ bool only_trailing_space(const std::string& src, size_t from) {
   return true;
 }
 
-bool is_comment_type(std::span<const std::string_view> comment_types,
-                     std::string_view ty) {
-  return std::ranges::find(comment_types, ty) != comment_types.end();
-}
-
 unsigned signature_end_row(TSNode def, TSNode body, unsigned def_start,
                            std::span<const std::string_view> comment_types) {
   unsigned sig_end = def_start;

@@ -42,9 +42,6 @@ class RustGSGBuilder : public StmtBuilderBase {
   static constexpr std::array<std::string_view, 2> kRustCommentTypes = {
     "line_comment", "block_comment"};
 
-  std::vector<GSGNode> build_functions_with_ignored(TSNode root,
-                                                    const std::string& src,
-                                                    bool include_ignored);
   void collect_functions_in_scope(TSNode n, const std::string& src,
                                   const std::string& qual,
                                   std::vector<GSGNode>& out);
