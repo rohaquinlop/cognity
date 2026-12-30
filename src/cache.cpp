@@ -280,26 +280,27 @@ struct CacheStore {
       if (left.first != right.first) return left.first > right.first;
       return left.second < right.second;
     });
+    if (order.size() > kMaxCacheEntries) order.resize(kMaxCacheEntries);
     return order;
   }
 
   void include_keep_key(std::vector<std::pair<double, std::string>>& order,
                         const std::string& keep_key) const {
-    if (order.size() > kMaxCacheEntries) order.resize(kMaxCacheEntries);
     const auto keep_it = entries.find(keep_key);
     if (keep_it == entries.end()) return;
     const bool present = std::ranges::any_of(
       order, [&](const auto& item) { return item.second == keep_key; });
     if (present) return;
     if (order.size() >= kMaxCacheEntries) order.pop_back();
-    order.emplace_back(entry_updated_at(keep_it->second), keep_key);
+    order.insert(order.begin(), {entry_updated_at(keep_it->second), keep_key});
   }
 
   void prune(const std::string& keep_key, std::size_t max_bytes) {
-    if (entries.size() <= kMaxCacheEntries && serialize().size() <= max_bytes)
+    const std::string serialized = serialize();
+    if (entries.size() <= kMaxCacheEntries && serialized.size() <= max_bytes)
       return;
     const std::size_t fixed_size =
-      serialize().size() - entries_json_size(entries);
+      serialized.size() - entries_json_size(entries);
     auto order = ordered_for_prune();
     include_keep_key(order, keep_key);
     auto original = std::move(entries);

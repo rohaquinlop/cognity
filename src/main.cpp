@@ -1316,8 +1316,6 @@ std::optional<int> resolve_cli_session(std::vector<std::string>& args,
   return resolve_config_session(parsed, cli_args);
 }
 
-}  // namespace
-
 bool emit_reports(const std::vector<report::Row>& all_rows,
                   const CLI_ARGUMENTS& cli_args, const OutputMode& output_mode,
                   const report::DiffBaseline* baseline_ptr, bool show_plans,
@@ -1340,6 +1338,8 @@ bool emit_reports(const std::vector<report::Row>& all_rows,
   emit_diff_report(diff_phase.result, output_mode.suppress_console);
   return true;
 }
+
+}  // namespace
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
