@@ -73,9 +73,10 @@ FileAnalyzeResult analyze_one_file(
   const CLI_ARGUMENTS& cli_args, bool collect_ignores, bool attach_plans,
   const RuleSet& rule_set, unsigned int max_allowed);
 
-template <typename Parser, typename Run>
-void run_indexed_workers(std::size_t count, Parser* parser,
-                         const std::vector<Parser*>& extra_parsers, Run&& run) {
+template <typename Parser, typename Run, typename Spawn>
+void run_indexed_workers_with(std::size_t count, Parser* parser,
+                              const std::vector<Parser*>& extra_parsers,
+                              Run&& run, Spawn&& spawn) {
   if (extra_parsers.empty()) {
     for (std::size_t i = 0; i < count; ++i) run(i, parser);
     return;
@@ -97,7 +98,7 @@ void run_indexed_workers(std::size_t count, Parser* parser,
   threads.reserve(extra_parsers.size());
   for (Parser* extra : extra_parsers) {
     try {
-      threads.emplace_back(worker, extra);
+      threads.push_back(spawn(worker, extra));
     } catch (const std::system_error&) {
       break;
     }
@@ -107,16 +108,22 @@ void run_indexed_workers(std::size_t count, Parser* parser,
   if (failure) std::rethrow_exception(failure);
 }
 
-bool analyze_source_files(std::vector<std::string>& files,
-                          const std::vector<std::string>& original_files,
-                          TSParser* parser, const CLI_ARGUMENTS& cli_args,
-                          bool collect_ignores, bool attach_plans,
-                          const RuleSet& rule_set, unsigned int max_allowed,
-                          bool& had_failure,
-                          std::vector<FileState>& file_states,
-                          std::vector<IgnoredRow>& ignored_rows,
-                          std::vector<RemovableRow>& removable_rows,
-                          ErrorReporter report_error = nullptr,
-                          AnalyzeFileFn analyze_file = analyze_one_file);
+template <typename Parser, typename Run>
+void run_indexed_workers(std::size_t count, Parser* parser,
+                         const std::vector<Parser*>& extra_parsers, Run&& run) {
+  run_indexed_workers_with(count, parser, extra_parsers, run,
+                           [](const auto& worker, Parser* extra) {
+                             return std::thread(worker, extra);
+                           });
+}
+
+bool analyze_source_files(
+  std::vector<std::string>& files,
+  const std::vector<std::string>& original_files, TSParser* parser,
+  const CLI_ARGUMENTS& cli_args, bool collect_ignores, bool attach_plans,
+  const RuleSet& rule_set, unsigned int max_allowed, bool& had_failure,
+  std::vector<FileState>& file_states, std::vector<IgnoredRow>& ignored_rows,
+  std::vector<RemovableRow>& removable_rows, ErrorReporter report_error,
+  AnalyzeFileFn analyze_file = analyze_one_file);
 
 #endif

@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <ranges>
@@ -20,6 +21,7 @@
 #include "../include/builders/javascript_gsg_builder.h"
 #include "../include/builders/python_gsg_builder.h"
 #include "../include/cache.h"
+#include "../include/cache_store.h"
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
 #include "../include/diff.h"
@@ -122,6 +124,15 @@ static FileAnalyzeResult throw_worker_error(const std::string&,
                                             const CLI_ARGUMENTS&, bool, bool,
                                             const RuleSet&, unsigned int) {
   throw std::runtime_error("worker boom");
+}
+
+struct WorkerFailure {};
+
+static FileAnalyzeResult throw_worker_nonstd(const std::string&,
+                                             const std::string&, TSParser*,
+                                             const CLI_ARGUMENTS&, bool, bool,
+                                             const RuleSet&, unsigned int) {
+  std::rethrow_exception(std::make_exception_ptr(WorkerFailure{}));
 }
 
 static std::string last_worker_error;
@@ -708,27 +719,55 @@ static bool test_sourcing() {
             removable.empty() &&
             last_worker_error == "Analysis failed: worker boom",
           "worker exception should fail analysis without merging rows");
+    had_failure = false;
+    last_worker_error.clear();
+    const bool unknown_run = analyze_source_files(
+      files, originals, parser, args, false, false, rules, 15, had_failure,
+      states, ignored, removable, capture_worker_error, throw_worker_nonstd);
+    check(!unknown_run && had_failure && states.empty() &&
+            last_worker_error == "Analysis failed with an unknown error",
+          "unknown worker exception should fail analysis");
     ts_parser_delete(parser);
   }
 
   {
     int dummy = 0;
     std::vector<int*> extras{&dummy};
-    std::atomic<int> calls{0};
+    std::mutex visited_mutex;
+    std::vector<int> visited;
     bool threw = false;
     try {
       run_indexed_workers(4, static_cast<int*>(nullptr), extras,
                           [&](std::size_t index, int*) {
-                            calls.fetch_add(1, std::memory_order_relaxed);
+                            {
+                              const std::scoped_lock lock(visited_mutex);
+                              visited.push_back(static_cast<int>(index));
+                            }
                             if (index == 1)
                               throw std::runtime_error("worker boom");
                           });
     } catch (const std::runtime_error&) {
       threw = true;
     }
-    const int seen = calls.load(std::memory_order_relaxed);
-    check(threw && seen >= 1 && seen <= 4,
-          "worker exception should rethrow after joining threads");
+    std::ranges::sort(visited);
+    check(threw && visited == std::vector<int>({0, 1, 2, 3}),
+          "worker exception should rethrow after all indices run once");
+  }
+
+  {
+    int dummy = 0;
+    std::vector<int*> extras{&dummy};
+    std::atomic<int> calls{0};
+    const auto failing_spawn = [](const auto&, int*) -> std::thread {
+      throw std::system_error(
+        std::make_error_code(std::errc::resource_unavailable_try_again));
+    };
+    run_indexed_workers_with(
+      4, static_cast<int*>(nullptr), extras,
+      [&](std::size_t, int*) { calls.fetch_add(1, std::memory_order_relaxed); },
+      failing_spawn);
+    check(calls.load(std::memory_order_relaxed) == 4,
+          "thread creation failure should fall back to the main worker");
   }
 
   return ok;
@@ -4214,45 +4253,28 @@ static bool run_cache_tests() {
           "prune should keep the requested entry despite stale timestamps");
   }
 
-  {
-    ConfigTempDir dir("cache_prune_bytes");
-    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
-    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
-    constexpr std::size_t kStoreLimit =
-      static_cast<std::size_t>(32) * 1024u * 1024u;
-    std::string entries = "{";
+  try {
+    const auto entry = []() {
+      nlohmann::json value = nlohmann::json::object();
+      value["targets"] = nlohmann::json::array();
+      value["functions"] = nlohmann::json::array();
+      value["updated_at"] = 1;
+      return value;
+    };
+    CacheStore store;
+    store.fields["pad"] = std::string(100, 'a');
     for (int i = 0; i < 65; ++i) {
-      if (i > 0) entries += ',';
-      entries +=
-        R"("z)" + std::to_string(i) +
-        R"(":{"targets":[],"functions":[],"updated_at":9999999999999})";
+      auto value = entry();
+      value["updated_at"] = 9999999999999;
+      store.entries["z" + std::to_string(i)] = std::move(value);
     }
-    entries += '}';
-    const std::string prefix = R"({"pad":")";
-    const std::string suffix = R"(","entries":)" + entries + "}";
-    const std::size_t base_size = prefix.size() + suffix.size();
-    const std::size_t pad_size = kStoreLimit - 20 - base_size;
-    std::string content = prefix;
-    content.append(pad_size, 'a');
-    content += suffix;
-    write_config_file(store, content);
-    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
-                                      make_files(), std::nullopt);
-    const std::string rewritten = read_file(store);
-    bool parsed_ok = false;
-    bool small_ok = false;
-    bool target_ok = false;
-    try {
-      const auto parsed = nlohmann::json::parse(rewritten);
-      const auto& map = parsed["entries"];
-      parsed_ok = true;
-      small_ok = map.size() < 64;
-      target_ok = rewritten.find("\"complexity\":2") != std::string::npos;
-    } catch (...) {
-      parsed_ok = false;
-    }
-    check(parsed_ok && small_ok && target_ok && rewritten.size() <= kStoreLimit,
+    store.entries["keep"] = entry();
+    store.prune("keep", 300);
+    check(store.entries.contains("keep") && store.entries.size() < 64 &&
+            store.serialize().size() <= 300,
           "byte budget prune should drop entries to fit the store limit");
+  } catch (...) {
+    check(false, "byte budget prune should not throw");
   }
 
   return ok;

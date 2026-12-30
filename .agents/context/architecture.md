@@ -16,6 +16,9 @@ file path
   → output.cpp: text, JSON, or CSV
 ```
 
+`analysis_runner.cpp` runs per-file loading, decoding, scoring, rule plans,
+and option collection across a worker thread pool. Errors merge in file order.
+
 The GSG is the contract between builders and scoring. A builder maps syntax
 to `GSGNode` values. `compute_cognitive_complexity_gsg` applies increments and
 nesting without knowing the source language.
@@ -35,8 +38,10 @@ nesting without knowing the source language.
 | Recursion graph | `src/recursion.cpp`, `include/recursion.h` | Tarjan SCC, one increment per recursive definition |
 | Language recursion | `src/builders/python_recursion.cpp`, `javascript_recursion.cpp`, `c_recursion.cpp`, `rust_recursion.cpp` | Per-language name and scope resolution |
 | Language registry | `src/languages.cpp`, `include/languages.h` | One entry per `Language`; `static_assert` requires completeness |
-| Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h` | Paths, `.gitignore`, excludes |
+| Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h`, `include/ignore_stack_cache.h` | Paths, `.gitignore`, excludes, diff ignore stacks |
 | CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/main.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h` | Flags, `cognity.toml`, exit codes |
+| Analysis runner | `src/analysis_runner.cpp`, `include/analysis_runner.h` | Worker pool, per-file analysis, error reporting |
+| Cache | `src/cache.cpp`, `include/cache.h`, `include/cache_store.h` | Function cache store and prune limits |
 | Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
 | Tests | `tests/test_complexity.cpp`, `tests/src/<lang>/` | Fixture totals, rule maps, coverage gate |
 | Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
