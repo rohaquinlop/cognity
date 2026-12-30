@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -8,6 +9,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -365,33 +367,43 @@ void append_ignored_rows(const std::string& path, const FileAnalysis& analysis,
 
 enum class FileAnalyzeOutcome : std::uint8_t { Skip, Failed, Added };
 
-FileAnalyzeOutcome analyze_one_file(
-  std::string& path, const std::string& original_path, TSParser* parser,
+struct FileAnalyzeResult {
+  FileAnalyzeOutcome outcome{FileAnalyzeOutcome::Skip};
+  std::vector<std::string> errors;
+  std::optional<FileState> state;
+  std::vector<IgnoredRow> ignored_rows;
+  std::vector<RemovableRow> removable_rows;
+};
+
+FileAnalyzeResult analyze_one_file(
+  std::string path, const std::string& original_path, TSParser* parser,
   const CLI_ARGUMENTS& cli_args, bool collect_ignores, bool attach_plans,
-  const RuleSet& rule_set, unsigned int max_allowed,
-  std::vector<FileState>& file_states, std::vector<IgnoredRow>& ignored_rows,
-  std::vector<RemovableRow>& removable_rows) {
+  const RuleSet& rule_set, unsigned int max_allowed) {
+  FileAnalyzeResult result;
   Language lang = language_from_path(path);
   const LanguageInfo* info = language_info(lang);
-  if (info == nullptr) return FileAnalyzeOutcome::Skip;
+  if (info == nullptr) return result;
   if (!ts_parser_set_language(parser, info->grammar(path))) {
-    cli_helpers::print_error("Failed to process " + path +
-                             ": cannot load the language grammar");
-    return FileAnalyzeOutcome::Failed;
+    result.errors.push_back("Failed to process " + path +
+                            ": cannot load the language grammar");
+    result.outcome = FileAnalyzeOutcome::Failed;
+    return result;
   }
   std::string source_code;
   try {
     source_code = load_file_content(path);
   } catch (const std::runtime_error& e) {
-    cli_helpers::print_error(e.what());
-    return FileAnalyzeOutcome::Failed;
+    result.errors.emplace_back(e.what());
+    result.outcome = FileAnalyzeOutcome::Failed;
+    return result;
   }
   SourceDecoding decoding;
   try {
     decoding = decode_source_pair(source_code, lang);
   } catch (const std::runtime_error& e) {
-    cli_helpers::print_error("Failed to process " + path + ": " + e.what());
-    return FileAnalyzeOutcome::Failed;
+    result.errors.push_back("Failed to process " + path + ": " + e.what());
+    result.outcome = FileAnalyzeOutcome::Failed;
+    return result;
   }
   const std::string& decoded = decoding.normalized;
   FileAnalysis analysis;
@@ -400,22 +412,74 @@ FileAnalyzeOutcome analyze_one_file(
       analysis_source_for(decoded, lang), parser, lang, cli_args.check_script,
       cli_args.no_ignore, collect_ignores, max_allowed);
   } catch (const std::runtime_error& e) {
-    cli_helpers::print_error("Failed to process " + path + ": " + e.what());
-    return FileAnalyzeOutcome::Failed;
+    result.errors.push_back("Failed to process " + path + ": " + e.what());
+    result.outcome = FileAnalyzeOutcome::Failed;
+    return result;
   }
   if (collect_ignores)
-    append_ignored_rows(path, analysis, ignored_rows, removable_rows);
+    append_ignored_rows(path, analysis, result.ignored_rows,
+                        result.removable_rows);
   if (attach_plans)
     attach_plans_to_functions(lang, path, decoded, analysis.functions,
                               rule_set);
-  file_states.push_back(FileState{.path = path,
-                                  .original_path = original_path,
-                                  .lang = lang,
-                                  .raw = source_code,
-                                  .unnormalized = std::move(decoding.decoded),
-                                  .decoded = std::move(decoding.normalized),
-                                  .analysis = std::move(analysis)});
-  return FileAnalyzeOutcome::Added;
+  result.state = FileState{.path = std::move(path),
+                           .original_path = original_path,
+                           .lang = lang,
+                           .raw = std::move(source_code),
+                           .unnormalized = std::move(decoding.decoded),
+                           .decoded = std::move(decoding.normalized),
+                           .analysis = std::move(analysis)};
+  result.outcome = FileAnalyzeOutcome::Added;
+  return result;
+}
+
+struct AnalyzeBatch {
+  std::vector<std::string>& files;
+  const std::vector<std::string>& original_files;
+  const CLI_ARGUMENTS& cli_args;
+  bool collect_ignores;
+  bool attach_plans;
+  const RuleSet& rule_set;
+  unsigned int max_allowed;
+  std::vector<FileAnalyzeResult>& results;
+
+  void run(size_t index, TSParser* parser) const {
+    results[index] =
+      analyze_one_file(files[index], original_files[index], parser, cli_args,
+                       collect_ignores, attach_plans, rule_set, max_allowed);
+  }
+};
+
+void run_analysis_workers(const AnalyzeBatch& batch, TSParser* parser,
+                          const std::vector<TSParser*>& extra_parsers) {
+  const size_t count = batch.results.size();
+  if (extra_parsers.empty()) {
+    for (size_t i = 0; i < count; ++i) batch.run(i, parser);
+    return;
+  }
+  std::atomic<size_t> next{0};
+  const auto worker = [&](TSParser* thread_parser) {
+    for (size_t index = next.fetch_add(1, std::memory_order_relaxed);
+         index < count; index = next.fetch_add(1, std::memory_order_relaxed))
+      batch.run(index, thread_parser);
+  };
+  std::vector<std::thread> threads;
+  threads.reserve(extra_parsers.size());
+  for (TSParser* extra : extra_parsers) threads.emplace_back(worker, extra);
+  worker(parser);
+  for (auto& thread : threads) thread.join();
+}
+
+void merge_file_result(FileAnalyzeResult& result, bool& had_failure,
+                       std::vector<FileState>& file_states,
+                       std::vector<IgnoredRow>& ignored_rows,
+                       std::vector<RemovableRow>& removable_rows) {
+  for (const auto& error : result.errors) cli_helpers::print_error(error);
+  if (result.outcome == FileAnalyzeOutcome::Failed) had_failure = true;
+  if (result.state.has_value()) file_states.push_back(std::move(*result.state));
+  for (auto& row : result.ignored_rows) ignored_rows.push_back(std::move(row));
+  for (auto& row : result.removable_rows)
+    removable_rows.push_back(std::move(row));
 }
 
 void analyze_source_files(std::vector<std::string>& files,
@@ -427,13 +491,30 @@ void analyze_source_files(std::vector<std::string>& files,
                           std::vector<FileState>& file_states,
                           std::vector<IgnoredRow>& ignored_rows,
                           std::vector<RemovableRow>& removable_rows) {
-  for (size_t i = 0; i < files.size(); ++i) {
-    const FileAnalyzeOutcome outcome =
-      analyze_one_file(files[i], original_files[i], parser, cli_args,
-                       collect_ignores, attach_plans, rule_set, max_allowed,
-                       file_states, ignored_rows, removable_rows);
-    if (outcome == FileAnalyzeOutcome::Failed) had_failure = true;
+  const size_t count = files.size();
+  if (count == 0) return;
+  std::vector<FileAnalyzeResult> results(count);
+  const AnalyzeBatch batch{.files = files,
+                           .original_files = original_files,
+                           .cli_args = cli_args,
+                           .collect_ignores = collect_ignores,
+                           .attach_plans = attach_plans,
+                           .rule_set = rule_set,
+                           .max_allowed = max_allowed,
+                           .results = results};
+  const unsigned int hardware = std::thread::hardware_concurrency();
+  const size_t wanted = hardware == 0 ? 1 : std::min<size_t>(hardware, count);
+  std::vector<TSParser*> extra_parsers;
+  for (size_t i = 1; i < wanted; ++i) {
+    TSParser* extra = ts_parser_new();
+    if (extra == nullptr) break;
+    extra_parsers.push_back(extra);
   }
+  run_analysis_workers(batch, parser, extra_parsers);
+  for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
+  for (auto& result : results)
+    merge_file_result(result, had_failure, file_states, ignored_rows,
+                      removable_rows);
 }
 
 struct OutputMode {
