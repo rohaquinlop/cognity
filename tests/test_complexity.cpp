@@ -189,8 +189,17 @@ static bool test_output() {
   DiffEntry regressed;
   regressed.old_complexity = 1;
   regressed.new_complexity = 2;
+  DiffEntry unchanged;
+  unchanged.old_complexity = 2;
+  unchanged.new_complexity = 2;
+  DiffEntry added;
+  added.new_complexity = 3;
   if (format_change(regressed, true) != "1 \xE2\x86\x92 2  (+1)" ||
-      format_change(regressed, false) != "1 -> 2  (+1)") {
+      format_change(regressed, false) != "1 -> 2  (+1)" ||
+      format_change(unchanged, true) != "2 \xE2\x86\x92 2  (0)" ||
+      format_change(unchanged, false) != "2 -> 2  (0)" ||
+      format_change(added, true) != "3  (new)" ||
+      format_change(added, false) != "3  (new)") {
     std::cerr << "Diff change formatting mismatch\n";
     ok = false;
   }
