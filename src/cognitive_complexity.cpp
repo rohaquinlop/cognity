@@ -225,12 +225,13 @@ void attach_suppressed_rules(FunctionSpan& span,
 }
 
 unsigned int score_function_children(const GSGNode& fn,
-                                     std::vector<LineComplexity>& lines) {
+                                     std::vector<LineComplexity>& lines,
+                                     bool collect_lines) {
   unsigned int c = 0;
   for (const auto& ch : fn.children) {
     auto [cc, l] = compute_cognitive_complexity_gsg(ch, 0);
     c += cc;
-    lines.insert(lines.end(), l.begin(), l.end());
+    if (collect_lines) lines.insert(lines.end(), l.begin(), l.end());
   }
   return c;
 }
@@ -238,14 +239,16 @@ unsigned int score_function_children(const GSGNode& fn,
 void add_recursive_call_costs(unsigned int& c,
                               std::vector<LineComplexity>& lines,
                               const GSGNode& fn,
-                              const std::vector<RecursiveDef>& recursive) {
+                              const std::vector<RecursiveDef>& recursive,
+                              bool collect_lines) {
   auto first = std::ranges::lower_bound(recursive, fn.loc.start_byte, {},
                                         &RecursiveDef::def_start_byte);
   auto last = std::ranges::lower_bound(recursive, fn.loc.end_byte, {},
                                        &RecursiveDef::def_start_byte);
   for (const auto& r : std::ranges::subrange(first, last)) {
     c += 1;
-    lines.push_back(build_line_complexity_from_loc(r.call, 1));
+    if (collect_lines)
+      lines.push_back(build_line_complexity_from_loc(r.call, 1));
   }
 }
 
@@ -255,8 +258,8 @@ unsigned int record_function(const GSGNode& fn,
                              const std::vector<IgnoreHit>& ignore_hits,
                              ScoredFile& scored, bool report) {
   std::vector<LineComplexity> lines;
-  unsigned int c = score_function_children(fn, lines);
-  add_recursive_call_costs(c, lines, fn, recursive);
+  unsigned int c = score_function_children(fn, lines, report);
+  add_recursive_call_costs(c, lines, fn, recursive, report);
   const unsigned int end_row = row_for_byte(starts, fn.loc.end_byte);
   FunctionSpan span{.name = fn.name,
                     .start_row = fn.loc.row,
@@ -266,6 +269,8 @@ unsigned int record_function(const GSGNode& fn,
                     .end_byte = fn.loc.end_byte};
   attach_suppressed_rules(span, ignore_hits);
   scored.spans.push_back(span);
+  // Callers sum the return value into the file score; ignored functions keep
+  // their span but contribute no cost.
   if (!report) return 0;
   FunctionComplexity fc{.name = fn.name,
                         .complexity = c,
