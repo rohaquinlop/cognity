@@ -567,6 +567,84 @@ static bool test_sourcing() {
     std::filesystem::remove_all(root);
   }
 
+  {
+    auto root = make_temp_dir("ignore_patterns");
+    write_temp_file(root / ".gitignore",
+                    "sub/*.py\n/anchored.py\ndeep/**/x.py\n!sub/keep.py\n");
+    auto anchored = root / "anchored.py";
+    auto sub_a = root / "sub" / "a.py";
+    auto sub_keep = root / "sub" / "keep.py";
+    auto deep_x = root / "deep" / "x.py";
+    auto deep_nested = root / "deep" / "a" / "b" / "x.py";
+    auto deep_y = root / "deep" / "a" / "y.py";
+    auto nested_anchored = root / "nested" / "anchored.py";
+    auto other = root / "other.py";
+    for (const auto& p : {anchored, sub_a, sub_keep, deep_x, deep_nested,
+                          deep_y, nested_anchored, other})
+      write_temp_file(p, "def f():\n    return 1\n");
+
+    std::vector<std::string> files;
+    sourcing::collect_source_files_impl({root.string()}, {}, {}, files);
+    expect_paths(files,
+                 {sub_keep.string(), deep_y.string(), nested_anchored.string(),
+                  other.string()},
+                 "slash and anchored ignore patterns");
+    std::filesystem::remove_all(root);
+  }
+
+  {
+    auto base = make_temp_dir("ignore_base");
+    auto outside = make_temp_dir("ignore_outside");
+    write_temp_file(base / ".gitignore", "*.py\n");
+    std::vector<ignore::RulesFile> stack;
+    stack.push_back(ignore::load_rules_file(base, base / ".gitignore",
+                                            ignore::RuleKind::GitIgnore));
+    if (ignore::match_path(stack, base / "in.py", false) !=
+          ignore::MatchResult::Ignored ||
+        ignore::match_path(stack, outside / "out.py", false) !=
+          ignore::MatchResult::None) {
+      std::cerr << "Ignore match outside rule base mismatch\n";
+      ok = false;
+    }
+    std::filesystem::remove_all(base);
+    std::filesystem::remove_all(outside);
+  }
+
+  {
+    auto root = make_temp_dir("ignore_symlink");
+    write_temp_file(root / "real" / ".gitignore", "sub/*.py\n");
+    write_temp_file(root / "real" / "sub" / "a.py", "def f():\n    return 1\n");
+    write_temp_file(root / "real" / "sub" / "b.py", "def f():\n    return 1\n");
+    write_temp_file(root / "real" / "top.py", "def f():\n    return 1\n");
+    std::error_code symlink_ec;
+    std::filesystem::create_directory_symlink(root / "real", root / "link",
+                                              symlink_ec);
+    if (!symlink_ec) {
+      std::vector<ignore::RulesFile> stack;
+      stack.push_back(ignore::load_rules_file(root / "link",
+                                              root / "link" / ".gitignore",
+                                              ignore::RuleKind::GitIgnore));
+      if (ignore::match_path(stack, root / "link" / "sub" / "a.py", false) !=
+            ignore::MatchResult::Ignored ||
+          ignore::match_path(stack, root / "real" / "sub" / "b.py", false) !=
+            ignore::MatchResult::Ignored ||
+          ignore::match_path(stack, root / "real" / "top.py", false) !=
+            ignore::MatchResult::None) {
+        std::cerr << "Symlinked ignore base mismatch\n";
+        ok = false;
+      }
+      std::error_code file_ec;
+      std::filesystem::create_symlink(root / "real" / "sub" / "a.py",
+                                      root / "linked_a.py", file_ec);
+      if (!file_ec && ignore::match_path(stack, root / "linked_a.py", false) !=
+                        ignore::MatchResult::Ignored) {
+        std::cerr << "Symlinked ignore entry mismatch\n";
+        ok = false;
+      }
+    }
+    std::filesystem::remove_all(root);
+  }
+
   return ok;
 }
 

@@ -23,9 +23,9 @@ struct Rule {
 };
 
 struct RulesFile {
-  std::filesystem::path base;  // directory containing this ignore file
-  std::filesystem::path canonical_base;  // resolved base for path matching
-  std::vector<Rule> rules;               // in order
+  // Resolved base for matching; an empty value disables this file's rules.
+  std::filesystem::path canonical_base;
+  std::vector<Rule> rules;  // in order
   RuleKind kind = RuleKind::GitIgnore;
 };
 

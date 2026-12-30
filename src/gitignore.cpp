@@ -252,7 +252,6 @@ bool glob_match(const std::string& pattern, const std::string& text) {
 RulesFile load_rules_file(const std::filesystem::path& base,
                           const std::filesystem::path& file, RuleKind kind) {
   RulesFile rf;
-  rf.base = base;
   rf.kind = kind;
   std::error_code ec;
   std::filesystem::path canonical = std::filesystem::weakly_canonical(base, ec);
@@ -282,6 +281,8 @@ RulesFile load_rules_for_dir(const std::filesystem::path& dir) {
   return load_rules_file(dir, dir / ".gitignore", RuleKind::GitIgnore);
 }
 
+// Resolves abs_path once; an invalid resolution or an empty rule base matches
+// nothing.
 MatchResult match_path(const std::vector<RulesFile>& stack,
                        const std::filesystem::path& abs_path, bool is_dir) {
   if (stack.empty()) return MatchResult::None;
