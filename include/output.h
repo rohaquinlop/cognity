@@ -70,9 +70,14 @@ template <typename CodePageFn>
 }
 inline constexpr std::string_view kDiffArrowUnicode = "\xE2\x86\x92";
 inline constexpr std::string_view kDiffArrowAscii = "->";
+inline constexpr std::string_view kDeltaUnicode = "\xCE\x94";
+inline constexpr std::string_view kDeltaAscii = "delta";
 
 [[nodiscard]] inline std::string diff_arrow(bool use_unicode) {
   return console_glyph(use_unicode, kDiffArrowUnicode, kDiffArrowAscii);
+}
+[[nodiscard]] inline std::string delta_glyph(bool use_unicode) {
+  return console_glyph(use_unicode, kDeltaUnicode, kDeltaAscii);
 }
 
 [[nodiscard]] inline std::string escape_controls(const std::string& text) {
