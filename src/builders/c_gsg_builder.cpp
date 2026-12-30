@@ -408,7 +408,7 @@ std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
     module_guard_ = TSNode{};
     return funcs;
   }
-  IgnoreScanner scanner(root, src);
+  IgnoreScanner scanner(root, src, comment_types());
   scanner_ = &scanner;
   collect_functions_in_scope(root, src, /*qual*/ "", funcs);
   scanner_ = nullptr;
@@ -443,7 +443,7 @@ GSGNode CLikeGSGBuilder::build_module(TSNode root, const string& src,
   module.kind = GSGNodeKind::Module;
   module.loc = loc(root);
   module_guard_ = find_module_guard(root, src);
-  IgnoreScanner scanner(root, src);
+  IgnoreScanner scanner(root, src, comment_types());
   scanner_ = &scanner;
   build_module_nodes(root, src, module.children, check_script);
   scanner_ = nullptr;

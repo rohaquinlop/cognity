@@ -11,6 +11,7 @@
 #include "../include/builders/c_gsg_builder.h"
 #include "../include/builders/javascript_gsg_builder.h"
 #include "../include/builders/python_gsg_builder.h"
+#include "../include/builders/rust_gsg_builder.h"
 
 extern "C" {
 const TSLanguage* tree_sitter_python();
@@ -19,6 +20,7 @@ const TSLanguage* tree_sitter_typescript();
 const TSLanguage* tree_sitter_tsx();
 const TSLanguage* tree_sitter_c();
 const TSLanguage* tree_sitter_cpp();
+const TSLanguage* tree_sitter_rust();
 }
 
 namespace {
@@ -35,6 +37,8 @@ constexpr std::array<std::string_view, 3> kJsExts = {".js", ".mjs", ".cjs"};
 constexpr std::array<std::string_view, 3> kTsTokens = {"ts", "typescript",
                                                        "tsx"};
 constexpr std::array<std::string_view, 2> kTsExts = {".ts", ".tsx"};
+constexpr std::array<std::string_view, 2> kRustTokens = {"rs", "rust"};
+constexpr std::array<std::string_view, 1> kRustExts = {".rs"};
 
 constexpr std::size_t kLanguageCount =
   static_cast<std::size_t>(Language::Count) - 1;
@@ -78,6 +82,13 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
      },
    .make_builder = []() -> std::unique_ptr<IBuilder> {
      return std::make_unique<JavaScriptGSGBuilder>();
+   }},
+  {.id = Language::Rust,
+   .tokens = kRustTokens,
+   .extensions = kRustExts,
+   .grammar = [](std::string_view) { return tree_sitter_rust(); },
+   .make_builder = []() -> std::unique_ptr<IBuilder> {
+     return std::make_unique<RustGSGBuilder>();
    }},
 }};
 

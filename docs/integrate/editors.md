@@ -1,8 +1,8 @@
 # Editors
 
 Cognity ships a Language Server Protocol server for Python, JavaScript,
-TypeScript/TSX, C, and C++. It uses the same analyzer and threshold logic as
-the CLI.
+TypeScript/TSX, C, C++, and Rust. It uses the same analyzer and threshold logic
+as the CLI.
 
 Start the server in one of two ways:
 
@@ -95,7 +95,7 @@ vim.lsp.config("cognity", {
   cmd = { "cognity", "lsp" },
   filetypes = {
     "python", "javascript", "typescript", "typescriptreact",
-    "c", "cpp",
+    "c", "cpp", "rust",
   },
   root_markers = {
     "cognity.toml", "complexipy.toml", ".complexipy.toml", "pyproject.toml",

@@ -1,7 +1,7 @@
 # Cognity — agent guide
 
 Cognity computes cognitive complexity per function for Python, JavaScript,
-TypeScript/TSX, C, and C++. Complexipy 9.0.0 is the reference for Python
+TypeScript/TSX, C, C++, and Rust. Complexipy 9.0.0 is the reference for Python
 scores. The SonarSource Cognitive Complexity paper is the reference for all
 languages.
 
@@ -126,9 +126,9 @@ file → sourcing.cpp (language by extension, ignore files, excludes)
   driven by per-language specs. `ExprBuilderBase` owns boolean sequences and
   parentheses. `StmtBuilderBase` owns if/else-if, loops, switch, try/ternary,
   jumps, and default walking. Python uses only `ExprBuilderBase`; JavaScript,
-  TypeScript, C, and C++ use `StmtBuilderBase`.
-- `src/builders/python_gsg_builder.cpp`, `javascript_gsg_builder.cpp`, and
-  `c_gsg_builder.cpp` hold language special cases.
+  TypeScript, C, C++, and Rust use `StmtBuilderBase`.
+- `src/builders/python_gsg_builder.cpp`, `javascript_gsg_builder.cpp`,
+  `c_gsg_builder.cpp`, and `rust_gsg_builder.cpp` hold language special cases.
 - `src/cognitive_complexity.cpp` holds the language-independent scoring rules
   (increments and nesting).
 - `src/languages.cpp` is the single language registry. Each `Language` value
@@ -181,6 +181,7 @@ final diff, integration, and final report.
 | `python-parity` | Python scoring, Python recursion, Complexipy 9.0.0 checks | Yes |
 | `javascript-builder` | JavaScript, TypeScript, and TSX builders and recursion | Yes |
 | `c-builder` | C and C++ builders, preprocessor rules, and recursion | Yes |
+| `rust-builder` | Rust builders, expression rules, and recursion | Yes |
 | `test-author` | Fixtures, rule tables, coverage gate, and test gaps | Yes |
 | `maintainer` | Docs, scripts, build/tooling cleanup, and resource hygiene | Yes |
 | `reviewer` | Fresh read-only review after commit, before push or PR | No |

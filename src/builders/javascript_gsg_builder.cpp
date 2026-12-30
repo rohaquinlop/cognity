@@ -158,7 +158,7 @@ void JavaScriptGSGBuilder::emit_function_header(std::vector<GSGNode>& out,
 std::vector<GSGNode> JavaScriptGSGBuilder::build_functions(TSNode root,
                                                            const string& src) {
   std::vector<GSGNode> funcs;
-  IgnoreScanner scanner(root, src);
+  IgnoreScanner scanner(root, src, comment_types());
   scanner_ = &scanner;
   collect_children(root, src, "", funcs);
   scanner_ = nullptr;

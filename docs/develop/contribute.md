@@ -53,8 +53,8 @@ file -> sourcing (language, ignore files, excludes)
   and `IBuilder`.
 - `src/builders/gsg_builder_base.cpp` holds shared expression and statement
   rules driven by per-language specs.
-- `src/builders/python_gsg_builder.cpp`, `javascript_gsg_builder.cpp`, and
-  `c_gsg_builder.cpp` hold language special cases.
+- `src/builders/python_gsg_builder.cpp`, `javascript_gsg_builder.cpp`,
+  `c_gsg_builder.cpp`, and `rust_gsg_builder.cpp` hold language special cases.
 - `src/cognitive_complexity.cpp` holds the shared scoring rules.
 - `src/languages.cpp` is the single language registry.
 - `src/sourcing.cpp`, `src/gitignore.cpp`, `src/config.cpp`,

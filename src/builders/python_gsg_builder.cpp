@@ -128,7 +128,7 @@ TSNode PythonGSGBuilder::clause_body(TSNode clause) {
 std::vector<GSGNode> PythonGSGBuilder::build_functions(TSNode root,
                                                        const string& source) {
   std::vector<GSGNode> funcs;
-  IgnoreScanner scanner(root, source);
+  IgnoreScanner scanner(root, source, comment_types());
   collect_functions(root, source, "", funcs, scanner);
   ignore_hits_ = scanner.hits();
   return funcs;

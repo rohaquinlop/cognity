@@ -1809,6 +1809,73 @@ struct RuleCase {
   std::map<std::string, unsigned int> functions;
 };
 
+static std::vector<std::pair<std::string, unsigned int>>
+rust_recursion_cases() {
+  return {
+    {R"rs(fn f(n: i32) -> i32 {
+  f(n - 1)
+}
+)rs",
+     1},
+    {R"rs(fn a() { b(); }
+fn b() { a(); }
+)rs",
+     2},
+    {R"rs(struct S;
+impl S { fn m(&self) { self.m(); } }
+)rs",
+     1},
+    {R"rs(struct T;
+impl T { fn m() { Self::m(); } }
+)rs",
+     1},
+    {R"rs(struct U;
+impl U { fn m() { U::m(); } }
+)rs",
+     1},
+    {R"rs(fn f(f: i32) { f(); }
+)rs",
+     0},
+    {R"rs(fn f() { let f = 1; f(); }
+)rs",
+     0},
+    {R"rs(fn f() { let f = f(1); }
+)rs",
+     1},
+    {R"rs(fn f() { { let f = 1; } f(); }
+)rs",
+     1},
+    {R"rs(struct A; struct B;
+impl A { fn a(&self) { self.b(); } }
+impl B { fn b(&self) { self.b(); } }
+)rs",
+     1},
+    {R"rs(trait T { fn d() { Self::d(); } }
+)rs",
+     1},
+    {R"rs(fn f() { let g = || f(); g(); }
+)rs",
+     1},
+    {R"rs(fn f() { fn inner() { inner(); } inner(); }
+)rs",
+     1},
+    {R"rs(mod m { fn x() { x(); } }
+)rs",
+     1},
+    {R"rs(fn f(v: Option<i32>) { if let Some(f) = v { f(); } }
+)rs",
+     1},
+    {R"rs(fn f(v: i32) { match v { f => { f(); } } }
+)rs",
+     1},
+    {R"rs(struct S; trait A { fn m(&self); } trait B { fn m(&self); }
+impl A for S { fn m(&self) {} }
+impl B for S { fn m(&self) { self.m(); } }
+)rs",
+     0},
+  };
+}
+
 static std::vector<RuleCase> rule_cases() {
   const std::map<std::string, unsigned int> shared = {
     {"r_if", 1},
@@ -1885,6 +1952,36 @@ static std::vector<RuleCase> rule_cases() {
     {"RBlockNs::f", 1},
     {"r_declarative_ts_decls", 1},
   });
+  auto rust = with({
+    {"r_loop", 1},
+    {"r_if_expr", 2},
+    {"r_if_expr_nested", 5},
+    {"r_labeled_break", 4},
+    {"r_labeled_continue", 4},
+    {"r_labeled_block", 2},
+    {"r_if_let_bool", 2},
+    {"r_if_let_chain_change", 3},
+    {"r_while_let", 3},
+    {"r_match_guard_bool", 2},
+    {"r_match_guard_chain", 3},
+    {"r_match_value", 1},
+    {"r_let_else", 1},
+    {"r_let_else_nested", 3},
+    {"r_closure_nesting", 2},
+    {"r_async_block_nesting", 2},
+    {"r_unsafe_block_plain", 1},
+    {"r_nested_function", 2},
+    {"r_try_question", 0},
+    {"r_bool_in_declaration", 1},
+    {"r_async_fn", 1},
+    {"K::m", 1},
+    {"T::d", 1},
+    {"S2::u", 1},
+    {"mm::h", 1},
+    {"G::g", 1},
+  });
+  rust.erase("r_ternary");
+  rust.erase("r_ternary_nested");
   return {
     {.path = "tests/src/python/test_rules.py",
      .lang = Language::Python,
@@ -1980,6 +2077,9 @@ static std::vector<RuleCase> rule_cases() {
          {"r_guarded_function", 1},
          {"r_guarded_inner_function", 3},
        }},
+    {.path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .functions = rust},
   };
 }
 
@@ -2044,6 +2144,13 @@ static std::vector<ModuleCase> module_cases() {
      .plain_total = 1,
      .script_total = 1,
      .script_lines = {{2, 1}}},
+    {.path = "tests/src/rust/test_module.rs",
+     .lang = Language::Rust,
+     .plain_module = 3,
+     .script_module = 7,
+     .plain_total = 4,
+     .script_total = 8,
+     .script_lines = {{0, 1}, {1, 1}, {4, 1}, {10, 2}, {14, 2}}},
   };
 }
 
@@ -2188,6 +2295,82 @@ static std::vector<CoverageCase> coverage_cases() {
                   "co_yield_statement", "preproc_arg", "preproc_call",
                   "preproc_def", "preproc_defined", "preproc_directive",
                   "preproc_function_def", "preproc_include", "preproc_params"}},
+    {.lang = "rust",
+     .node_types = {COGNITY_NODE_TYPES_RUST},
+     .roots = {"_declaration_statement", "_expression"},
+     .extra_types = {"else_clause", "match_arm", "match_pattern",
+                     "let_condition", "let_chain", "expression_statement"},
+     .mapped = {"const_item",
+                "enum_item",
+                "function_item",
+                "impl_item",
+                "let_declaration",
+                "mod_item",
+                "static_item",
+                "trait_item",
+                "async_block",
+                "binary_expression",
+                "block",
+                "break_expression",
+                "closure_expression",
+                "const_block",
+                "continue_expression",
+                "for_expression",
+                "gen_block",
+                "if_expression",
+                "loop_expression",
+                "match_expression",
+                "parenthesized_expression",
+                "try_block",
+                "unsafe_block",
+                "while_expression",
+                "else_clause",
+                "match_arm",
+                "expression_statement",
+                "let_chain"},
+     .no_score = {"associated_type",
+                  "attribute_item",
+                  "empty_statement",
+                  "extern_crate_declaration",
+                  "foreign_mod_item",
+                  "function_signature_item",
+                  "inner_attribute_item",
+                  "macro_definition",
+                  "macro_invocation",
+                  "struct_item",
+                  "type_item",
+                  "union_item",
+                  "use_declaration",
+                  "array_expression",
+                  "assignment_expression",
+                  "await_expression",
+                  "boolean_literal",
+                  "call_expression",
+                  "char_literal",
+                  "compound_assignment_expr",
+                  "field_expression",
+                  "float_literal",
+                  "generic_function",
+                  "identifier",
+                  "index_expression",
+                  "integer_literal",
+                  "metavariable",
+                  "range_expression",
+                  "raw_string_literal",
+                  "reference_expression",
+                  "return_expression",
+                  "scoped_identifier",
+                  "self",
+                  "string_literal",
+                  "struct_expression",
+                  "try_expression",
+                  "tuple_expression",
+                  "type_cast_expression",
+                  "unary_expression",
+                  "unit_expression",
+                  "yield_expression",
+                  "match_pattern",
+                  "let_condition"}},
   };
 }
 
@@ -2261,6 +2444,91 @@ static std::vector<ConstructCase> construct_cases() {
      .lang = Language::Cpp,
      .function = "r_function_try_block",
      .complexity = 4},
+    {.label = "rust if-let boolean chain",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_if_let_bool",
+     .complexity = 2},
+    {.label = "rust if-let chain operator change",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_if_let_chain_change",
+     .complexity = 3},
+    {.label = "rust match guard boolean",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_match_guard_bool",
+     .complexity = 2},
+    {.label = "rust match guard operator change",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_match_guard_chain",
+     .complexity = 3},
+    {.label = "rust let-else block",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_let_else",
+     .complexity = 1},
+    {.label = "rust nested let-else block",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_let_else_nested",
+     .complexity = 3},
+    {.label = "rust closure nesting",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_closure_nesting",
+     .complexity = 2},
+    {.label = "rust async block nesting",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_async_block_nesting",
+     .complexity = 2},
+    {.label = "rust nested function",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_nested_function",
+     .complexity = 2},
+    {.label = "rust labeled break",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_labeled_break",
+     .complexity = 4},
+    {.label = "rust labeled block",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_labeled_block",
+     .complexity = 2},
+    {.label = "rust question operator",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "r_try_question",
+     .complexity = 0},
+    {.label = "rust impl method name",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "K::m",
+     .complexity = 1},
+    {.label = "rust trait default name",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "T::d",
+     .complexity = 1},
+    {.label = "rust trait impl name",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "S2::u",
+     .complexity = 1},
+    {.label = "rust module function name",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "mm::h",
+     .complexity = 1},
+    {.label = "rust generic impl name",
+     .path = "tests/src/rust/test_rules.rs",
+     .lang = Language::Rust,
+     .function = "G::g",
+     .complexity = 1},
   };
 }
 
@@ -2810,7 +3078,7 @@ static bool run_config_tests() {
       {"quiet = 1\n", "quiet"},
       {"sort = \"sideways\"\n", "sort"},
       {"detail = \"verbose\"\n", "detail"},
-      {"languages = [\"py\", \"rust\"]\n", "languages"},
+      {"languages = [\"py\", \"java\"]\n", "languages"},
       {"output-format = \"xml\"\n", "output-format"},
       {"max-fn-width = -2\n", "max-fn-width"},
     };
@@ -3121,13 +3389,15 @@ static bool run_config_tests() {
     ConfigTempDir dir("languages");
     write_config_file(
       dir.path / "complexipy.toml",
-      "languages = [\"py\", \"javascript\", \"typescript\", \"c\", \"cpp\"]\n");
+      "languages = [\"py\", \"javascript\", \"typescript\", \"c\", \"cpp\", "
+      "\"rust\"]\n");
     auto result = load_config(dir.path.string());
     check(result.config.loaded, "languages config should load");
-    check(result.config.args.languages.size() == 5,
+    check(result.config.args.languages.size() == 6,
           "all supported language tokens should load");
-    for (Language lang : {Language::Python, Language::JavaScript,
-                          Language::TypeScript, Language::C, Language::Cpp}) {
+    for (Language lang :
+         {Language::Python, Language::JavaScript, Language::TypeScript,
+          Language::C, Language::Cpp, Language::Rust}) {
       check(std::ranges::find(result.config.args.languages, lang) !=
               result.config.args.languages.end(),
             "language config should include every supported language");
@@ -3140,7 +3410,7 @@ static bool run_config_tests() {
           "comma-separated language string should load");
 
     write_config_file(dir.path / "complexipy.toml",
-                      "languages = [\"py\", \"rust\"]\n");
+                      "languages = [\"py\", \"java\"]\n");
     result = load_config(dir.path.string());
     check(!result.config.loaded, "unknown language should make config invalid");
     check(result.warnings.size() == 1 &&
@@ -4453,6 +4723,10 @@ int main() {
       {"tests/src/typescript/test_ignore.ts", Language::TypeScript, 1},
       {"tests/src/c/test_ignore.c", Language::C, 1},
       {"tests/src/cpp/test_ignore.cpp", Language::Cpp, 1},
+      {"tests/src/rust/test_rules.rs", Language::Rust, 73},
+      {"tests/src/rust/test_recursion.rs", Language::Rust, 14},
+      {"tests/src/rust/test_ignore.rs", Language::Rust, 1},
+      {"tests/src/rust/test_module.rs", Language::Rust, 4},
   };
 
   bool ok = true;
@@ -4586,6 +4860,8 @@ int main() {
     check_recursion(code, Language::Python, exp);
   for (const auto& [code, lang, exp] : c_recursion_cases())
     check_recursion(code, lang, exp);
+  for (const auto& [code, exp] : rust_recursion_cases())
+    check_recursion(code, Language::Rust, exp);
   const std::vector<std::pair<std::string, unsigned int>> range_for_calls = {
     {"int f(int n) {\n  for (auto f : xs) {\n    f(1);\n  }\n}\n", 0},
     {"int f(int n) {\n  for (auto [f, g] : m) {\n    f(1);\n  }\n}\n", 0},
@@ -5078,6 +5354,13 @@ int main() {
       "/* complexipy: ignore */\nint b(\n  int x\n) {\n"
       "  if (x) return 1;\n  return 0;\n}\n"
       "int c(int x) { if (x) return 1; return 0; }\n";
+    const std::string rust_src =
+      "// cognity: ignore\nfn a(x: bool) { if x { } }\n"
+      "/* complexipy: ignore */\nfn b(x: bool) { if x { } }\n"
+      "fn c(x: bool) { // noqa: complexipy\n  if x { }\n}\n"
+      "fn d(x: bool) {\n  // cognity: ignore\n  if x { }\n}\n"
+      "/// cognity: ignore\nfn e(x: bool) { if x { } }\n";
+    expect_names(rust_src, Language::Rust, {"d"}, "rust markers");
     expect_names(c_src, Language::C, {"c"}, "c markers");
     const std::string cpp_src =
       "// cognity: ignore\nint a(int x) { if (x) return 1; return 0; }\n"
@@ -5182,6 +5465,10 @@ int main() {
       "int b(int n) { return a(n); }\n";
     expect_ignored_recursion(c_ignored_recursion, Language::C, "c");
     expect_ignored_recursion(c_ignored_recursion, Language::Cpp, "cpp");
+    expect_ignored_recursion(
+      "// cognity: ignore\nfn a(x: i32) { b(x); }\n"
+      "fn b(x: i32) { a(x); }\n",
+      Language::Rust, "rust");
   }
 
   {
@@ -5200,6 +5487,7 @@ int main() {
     rejects("const x = ;\n", Language::TypeScript, "typescript syntax error");
     rejects("int f( {\n", Language::C, "c syntax error");
     rejects("int f( {\n", Language::Cpp, "cpp syntax error");
+    rejects("fn f( {\n", Language::Rust, "rust syntax error");
     rejects("int f() { return 1 }\n", Language::C, "c missing node");
     std::string latin = "# -*- coding: latin-1 -*-\ndef caf";
     latin.push_back(static_cast<char>(0xE9));
@@ -5798,8 +6086,9 @@ int main() {
     {"ts", Language::TypeScript},
     {"typescript", Language::TypeScript},
     {"tsx", Language::TypeScript},
+    {"rs", Language::Rust},
+    {"rust", Language::Rust},
     {"java", Language::Unknown},
-    {"rs", Language::Unknown},
   };
   for (const auto& [tok, exp] : tokens) {
     if (language_from_token(tok) != exp) {
@@ -5813,7 +6102,7 @@ int main() {
     {"a.cxx", Language::Cpp},        {"a.js", Language::JavaScript},
     {"a.mjs", Language::JavaScript}, {"a.cjs", Language::JavaScript},
     {"a.ts", Language::TypeScript},  {"a.tsx", Language::TypeScript},
-    {"a.java", Language::Unknown},   {"a.rs", Language::Unknown},
+    {"a.rs", Language::Rust},        {"a.java", Language::Unknown},
   };
   for (const auto& [path, exp] : paths) {
     if (language_from_path(path) != exp) {
@@ -5826,8 +6115,9 @@ int main() {
     std::cerr << "Registry: Unknown or Count has an entry\n";
     ok = false;
   }
-  for (Language lang : {Language::Python, Language::C, Language::Cpp,
-                        Language::JavaScript, Language::TypeScript}) {
+  for (Language lang :
+       {Language::Python, Language::C, Language::Cpp, Language::JavaScript,
+        Language::TypeScript, Language::Rust}) {
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr || info->id != lang) {
       std::cerr << "Registry: language_info returns the wrong entry\n";
