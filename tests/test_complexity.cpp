@@ -157,7 +157,10 @@ static bool test_output() {
   };
   for (const auto& [is_tty, code_page, expected] : console_cases) {
     if (report::console_uses_unicode(is_tty, code_page) != expected) {
-      std::cerr << "Console code-page decision mismatch\n";
+      std::cerr << "Console code-page decision mismatch: is_tty=" << is_tty
+                << " code_page=" << code_page << " expected=" << expected
+                << " got=" << report::console_uses_unicode(is_tty, code_page)
+                << "\n";
       ok = false;
     }
   }
