@@ -150,10 +150,10 @@ static bool test_output() {
   }
 
   const std::vector<std::tuple<bool, unsigned int, bool>> console_cases = {
-    {false, 437, true},
+    {false, report::kLegacyConsoleCodePage, true},
     {false, report::kUtf8ConsoleCodePage, true},
     {true, report::kUtf8ConsoleCodePage, true},
-    {true, 437, false},
+    {true, report::kLegacyConsoleCodePage, false},
   };
   for (const auto& [is_tty, code_page, expected] : console_cases) {
     if (report::console_uses_unicode(is_tty, code_page) != expected) {
@@ -167,7 +167,7 @@ static bool test_output() {
   int code_page_calls = 0;
   const auto code_page = [&]() -> unsigned int {
     ++code_page_calls;
-    return 437U;
+    return report::kLegacyConsoleCodePage;
   };
   if (!report::console_uses_unicode_via(false, code_page) ||
       code_page_calls != 0) {
