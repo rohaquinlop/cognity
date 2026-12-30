@@ -11,6 +11,9 @@
 
 class RustGSGBuilder : public StmtBuilderBase {
  public:
+  static constexpr std::array<std::string_view, 2> kRustCommentTypes = {
+    "line_comment", "block_comment"};
+
   RustGSGBuilder();
 
   std::vector<GSGNode> build_functions(TSNode root,
@@ -39,9 +42,6 @@ class RustGSGBuilder : public StmtBuilderBase {
                              std::vector<GSGNode>& out) override;
 
  private:
-  static constexpr std::array<std::string_view, 2> kRustCommentTypes = {
-    "line_comment", "block_comment"};
-
   void collect_functions_in_scope(TSNode n, const std::string& src,
                                   const std::string& qual,
                                   std::vector<GSGNode>& out);

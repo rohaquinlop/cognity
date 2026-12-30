@@ -1408,8 +1408,8 @@ BodyMap extract_body_tokens(const std::string& content, Language lang,
     return result;
   }
   std::vector<BodyCandidate> candidates;
-  const auto comment_types = info->make_builder()->comment_types();
-  collect_body_candidates(root, source, candidates, comment_types);
+  collect_body_candidates(root, source, candidates,
+                          language_comment_types(lang));
   for (const auto& fn : functions) {
     const BodyCandidate* best =
       best_body_candidate(candidates, fn.row, fn.end_row);
@@ -1799,7 +1799,7 @@ std::vector<CommentRange> collect_comment_ranges(const std::string& content,
     return {};
   }
   std::vector<CommentRange> ranges;
-  const auto comment_types = info->make_builder()->comment_types();
+  const auto comment_types = language_comment_types(lang);
   std::vector<TSNode> stack{ts_tree_root_node(tree)};
   while (!stack.empty()) {
     const TSNode node = stack.back();

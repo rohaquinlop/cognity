@@ -417,7 +417,7 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
 
   const std::vector<CommentNode> comments =
     inspect_source_comments(root_node, source, no_ignore, collect_ignores,
-                            info->make_builder()->comment_types());
+                            language_comment_types(lang));
 
   const std::string sanitized_source =
     comments.empty() ? source : sanitize_marker_comments(source, comments);
