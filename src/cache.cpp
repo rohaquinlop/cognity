@@ -462,8 +462,7 @@ void read_bounded_file(const fs::path& cache_file, std::string& content) {
   content.resize(static_cast<std::size_t>(size));
   if (size == 0) return;
   in.read(content.data(), static_cast<std::streamsize>(size));
-  const auto read_bytes = in.gcount();
-  if (read_bytes >= 0) content.resize(static_cast<std::size_t>(read_bytes));
+  content.resize(static_cast<std::size_t>(in.gcount()));
 }
 
 bool read_cache_content(const fs::path& cache_file, std::string& content) {
@@ -530,17 +529,6 @@ bool is_json_space_char(char c) {
   }
 }
 
-bool is_json_delimiter(char c) {
-  switch (c) {
-    case ',':
-    case '}':
-    case ']':
-      return true;
-    default:
-      return is_json_space_char(c);
-  }
-}
-
 void skip_json_space(const std::string& text, std::size_t& pos) {
   while (pos < text.size() && is_json_space_char(text[pos])) ++pos;
 }
@@ -553,25 +541,59 @@ bool expect_json_char(const std::string& text, std::size_t& pos,
   return true;
 }
 
+bool is_hex_digit(char c) {
+  if (c >= '0' && c <= '9') return true;
+  if (c >= 'a' && c <= 'f') return true;
+  return c >= 'A' && c <= 'F';
+}
+
+bool scan_json_escape(const std::string& text, std::size_t& pos) {
+  const char esc = text[pos];
+  ++pos;
+  if (esc == 'u') {
+    if (pos + 4 > text.size()) return false;
+    for (std::size_t i = 0; i < 4; ++i)
+      if (!is_hex_digit(text[pos + i])) return false;
+    pos += 4;
+    return true;
+  }
+  switch (esc) {
+    case '"':
+    case '\\':
+    case '/':
+    case 'b':
+    case 'f':
+    case 'n':
+    case 'r':
+    case 't':
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool scan_json_string(const std::string& text, std::size_t& pos) {
   if (!json_char_at(text, pos, '"')) return false;
   ++pos;
   while (pos < text.size()) {
-    const char c = text[pos];
-    ++pos;
-    if (c == '\\') {
-      if (pos >= text.size()) return false;
+    const auto ch = static_cast<unsigned char>(text[pos]);
+    if (ch == '"') {
+      ++pos;
+      return true;
+    }
+    if (ch < 0x20) return false;
+    if (ch != '\\') {
       ++pos;
       continue;
     }
-    if (c == '"') return true;
+    ++pos;
+    if (pos >= text.size()) return false;
+    if (!scan_json_escape(text, pos)) return false;
   }
   return false;
 }
 
 enum class JsonItemEnd : std::uint8_t { More, Done, Invalid };
-
-enum class ScanStep : std::uint8_t { Continue, Done, Invalid };
 
 JsonItemEnd consume_json_item_end(const std::string& text, std::size_t& pos,
                                   char close) {
@@ -585,87 +607,95 @@ JsonItemEnd consume_json_item_end(const std::string& text, std::size_t& pos,
   return JsonItemEnd::More;
 }
 
-bool scan_json_primitive(const std::string& text, std::size_t& pos) {
+bool scan_json_word(const std::string& text, std::size_t& pos,
+                    std::string_view word) {
+  if (pos + word.size() > text.size()) return false;
+  if (text.compare(pos, word.size(), word) != 0) return false;
+  pos += word.size();
+  return true;
+}
+
+bool scan_json_digits(const std::string& text, std::size_t& pos) {
   const std::size_t start = pos;
-  while (pos < text.size()) {
-    if (is_json_delimiter(text[pos])) break;
-    ++pos;
-  }
+  while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
   return pos > start;
 }
 
-bool skip_json_string_fast(const std::string& text, std::size_t& i) {
-  ++i;
-  while (i < text.size() && text[i] != '"') {
-    if (text[i] == '\\') ++i;
-    ++i;
+bool scan_json_number(const std::string& text, std::size_t& pos) {
+  if (json_char_at(text, pos, '-')) ++pos;
+  if (json_char_at(text, pos, '0')) {
+    ++pos;
+  } else if (!scan_json_digits(text, pos)) {
+    return false;
   }
-  if (i >= text.size()) return false;
-  ++i;
+  if (json_char_at(text, pos, '.')) {
+    ++pos;
+    if (!scan_json_digits(text, pos)) return false;
+  }
+  if (json_char_at(text, pos, 'e') || json_char_at(text, pos, 'E')) {
+    ++pos;
+    if (json_char_at(text, pos, '+') || json_char_at(text, pos, '-')) ++pos;
+    if (!scan_json_digits(text, pos)) return false;
+  }
   return true;
 }
 
-bool push_json_close(std::vector<char>& closes, char open) {
-  if (open == '{') {
-    closes.push_back('}');
+bool scan_json_primitive(const std::string& text, std::size_t& pos) {
+  if (scan_json_word(text, pos, "true")) return true;
+  if (scan_json_word(text, pos, "false")) return true;
+  if (scan_json_word(text, pos, "null")) return true;
+  return scan_json_number(text, pos);
+}
+
+constexpr int kMaxJsonScanDepth = 64;
+
+bool skip_json_value(const std::string& text, std::size_t& pos, int depth);
+
+bool scan_object_entry(const std::string& text, std::size_t& pos, int depth) {
+  if (!scan_json_string(text, pos)) return false;
+  if (!expect_json_char(text, pos, ':')) return false;
+  return skip_json_value(text, pos, depth + 1);
+}
+
+bool scan_json_object(const std::string& text, std::size_t& pos, int depth) {
+  if (depth > kMaxJsonScanDepth) return false;
+  ++pos;
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, '}')) {
+    ++pos;
     return true;
   }
-  if (open == '[') {
-    closes.push_back(']');
+  while (true) {
+    if (!scan_object_entry(text, pos, depth)) return false;
+    const JsonItemEnd end = consume_json_item_end(text, pos, '}');
+    if (end == JsonItemEnd::Done) return true;
+    if (end == JsonItemEnd::Invalid) return false;
+  }
+}
+
+bool scan_json_array(const std::string& text, std::size_t& pos, int depth) {
+  if (depth > kMaxJsonScanDepth) return false;
+  ++pos;
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, ']')) {
+    ++pos;
     return true;
   }
-  return false;
+  while (true) {
+    if (!skip_json_value(text, pos, depth + 1)) return false;
+    const JsonItemEnd end = consume_json_item_end(text, pos, ']');
+    if (end == JsonItemEnd::Done) return true;
+    if (end == JsonItemEnd::Invalid) return false;
+  }
 }
 
-bool close_json_value(std::vector<char>& closes, char c) {
-  if (closes.empty()) return false;
-  if (closes.back() != c) return false;
-  closes.pop_back();
-  return true;
-}
-
-ScanStep scan_container_step(const std::string& text, std::size_t& i,
-                             std::vector<char>& closes) {
-  const char c = text[i];
-  if (c == '"') {
-    if (!skip_json_string_fast(text, i)) return ScanStep::Invalid;
-    return ScanStep::Continue;
-  }
-  if (push_json_close(closes, c)) {
-    ++i;
-    return ScanStep::Continue;
-  }
-  if (c != '}' && c != ']') {
-    ++i;
-    return ScanStep::Continue;
-  }
-  if (!close_json_value(closes, c)) return ScanStep::Invalid;
-  ++i;
-  return closes.empty() ? ScanStep::Done : ScanStep::Continue;
-}
-
-bool skip_json_container(const std::string& text, std::size_t& pos) {
-  std::vector<char> closes;
-  closes.reserve(16);
-  if (!push_json_close(closes, text[pos])) return false;
-  std::size_t i = pos + 1;
-  while (i < text.size()) {
-    const ScanStep step = scan_container_step(text, i, closes);
-    if (step == ScanStep::Invalid) return false;
-    if (step == ScanStep::Done) {
-      pos = i;
-      return true;
-    }
-  }
-  return false;
-}
-
-bool skip_json_value(const std::string& text, std::size_t& pos) {
+bool skip_json_value(const std::string& text, std::size_t& pos, int depth) {
   skip_json_space(text, pos);
   if (pos >= text.size()) return false;
   const char c = text[pos];
   if (c == '"') return scan_json_string(text, pos);
-  if (c == '{' || c == '[') return skip_json_container(text, pos);
+  if (c == '{') return scan_json_object(text, pos, depth);
+  if (c == '[') return scan_json_array(text, pos, depth);
   return scan_json_primitive(text, pos);
 }
 
@@ -680,6 +710,12 @@ std::optional<std::string> scan_json_key(const std::string& text,
   }
 }
 
+bool has_store_member(const StoreScan& scan, const std::string& key) {
+  for (const auto& member : scan.members)
+    if (member.key == key) return true;
+  return false;
+}
+
 bool scan_entries_member(const std::string& text, std::size_t& pos,
                          StoreMember& member) {
   skip_json_space(text, pos);
@@ -688,7 +724,7 @@ bool scan_entries_member(const std::string& text, std::size_t& pos,
   if (!expect_json_char(text, pos, ':')) return false;
   skip_json_space(text, pos);
   const std::size_t begin = pos;
-  if (!skip_json_value(text, pos)) return false;
+  if (!skip_json_value(text, pos, 0)) return false;
   member = StoreMember{.key = std::move(*key),
                        .value = JsonSpan{.begin = begin, .end = pos}};
   return true;
@@ -708,6 +744,7 @@ bool scan_entries_object(const std::string& text, std::size_t& pos,
   while (true) {
     StoreMember member;
     if (!scan_entries_member(text, pos, member)) return false;
+    if (has_store_member(scan, member.key)) return false;
     scan.members.push_back(std::move(member));
     const JsonItemEnd end = consume_json_item_end(text, pos, '}');
     if (end == JsonItemEnd::Done) {
@@ -718,22 +755,31 @@ bool scan_entries_object(const std::string& text, std::size_t& pos,
   }
 }
 
+bool record_json_key(std::vector<std::string>& keys, const std::string& key) {
+  if (std::ranges::find(keys, key) != keys.end()) return false;
+  keys.push_back(key);
+  return true;
+}
+
 bool scan_top_level_member(const std::string& text, std::size_t& pos,
-                           StoreScan& scan, bool& has_entries) {
+                           StoreScan& scan, bool& has_entries,
+                           std::vector<std::string>& keys) {
   skip_json_space(text, pos);
   auto key = scan_json_key(text, pos);
   if (!key.has_value()) return false;
+  if (!record_json_key(keys, *key)) return false;
   if (!expect_json_char(text, pos, ':')) return false;
   skip_json_space(text, pos);
-  if (*key != "entries") return skip_json_value(text, pos);
+  if (*key != "entries") return skip_json_value(text, pos, 0);
   if (!scan_entries_object(text, pos, scan)) return false;
   has_entries = true;
   return true;
 }
 
 JsonItemEnd consume_top_level_member(const std::string& text, std::size_t& pos,
-                                     StoreScan& scan, bool& has_entries) {
-  if (!scan_top_level_member(text, pos, scan, has_entries))
+                                     StoreScan& scan, bool& has_entries,
+                                     std::vector<std::string>& keys) {
+  if (!scan_top_level_member(text, pos, scan, has_entries, keys))
     return JsonItemEnd::Invalid;
   return consume_json_item_end(text, pos, '}');
 }
@@ -747,9 +793,10 @@ StoreScan scan_store(const std::string& text) {
   skip_json_space(text, pos);
   if (json_char_at(text, pos, '}')) return StoreScan{};
   bool has_entries = false;
+  std::vector<std::string> keys;
   while (true) {
     const JsonItemEnd end =
-      consume_top_level_member(text, pos, scan, has_entries);
+      consume_top_level_member(text, pos, scan, has_entries, keys);
     if (end == JsonItemEnd::Done) break;
     if (end == JsonItemEnd::Invalid) return StoreScan{};
   }
@@ -847,19 +894,19 @@ std::optional<std::string> updated_store_text(const std::string& content,
   const std::string entry_text = entry.dump();
   const std::size_t entry_count =
     scan.members.size() + (member == nullptr ? 1u : 0u);
-  std::size_t updated_size = content.size() + entry_text.size();
-  if (member != nullptr)
-    updated_size -= member->value.end - member->value.begin;
-  if (entry_count > kMaxCacheEntries || updated_size > kMaxCacheBytes)
-    return std::nullopt;
-  std::string updated = content;
+  if (entry_count > kMaxCacheEntries) return std::nullopt;
   if (member != nullptr) {
-    updated.replace(member->value.begin,
-                    member->value.end - member->value.begin, entry_text);
+    const auto length = member->value.end - member->value.begin;
+    if (content.size() - length + entry_text.size() > kMaxCacheBytes)
+      return std::nullopt;
+    std::string updated = content;
+    updated.replace(member->value.begin, length, entry_text);
     return updated;
   }
   std::string insertion = json(cache_key).dump() + ":" + entry_text;
   if (!scan.members.empty()) insertion.insert(0, ",");
+  if (content.size() + insertion.size() > kMaxCacheBytes) return std::nullopt;
+  std::string updated = content;
   updated.insert(scan.entries.end - 1, insertion);
   return updated;
 }

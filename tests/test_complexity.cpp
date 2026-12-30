@@ -3927,6 +3927,47 @@ static bool run_cache_tests() {
           "unchanged multi entry store should stay byte-identical");
   }
 
+  {
+    ConfigTempDir dir("cache_invalid_sibling");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    std::string text = read_file(store);
+    const std::string marker = "\"entries\": {";
+    const auto pos = text.find(marker);
+    check(pos != std::string::npos, "invalid sibling setup finds entries");
+    if (pos != std::string::npos)
+      text.insert(pos + marker.size(),
+                  R"("bad": {"targets": , "functions": []},)");
+    write_config_file(store, text);
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(),
+          "invalid sibling store should fall back and drop prior history");
+    const std::string rewritten = read_file(store);
+    check(rewritten.find("\"bad\"") == std::string::npos &&
+            rewritten.find("\"complexity\":2") != std::string::npos,
+          "invalid sibling store should be rewritten clean");
+  }
+
+  {
+    ConfigTempDir dir("cache_empty_entries");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    write_config_file(store, "{\n  \"entries\": {}\n}");
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "empty entries store has no history");
+    const std::string updated = read_file(store);
+    check(updated.find("\"complexity\":2") != std::string::npos,
+          "empty entries store should gain the new entry");
+    const auto again = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(again.has_value() && again->begin()->second == 2,
+          "empty entries store should round-trip the new entry");
+  }
+
   return ok;
 }
 
