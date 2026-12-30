@@ -4177,12 +4177,19 @@ static bool run_cache_tests() {
     const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
     (void)remember_previous_functions(dir.path.string(), {"mod.py"},
                                       make_files(), std::nullopt);
+    bool boundary_ok = false;
     bool guarded = false;
     try {
       auto parsed = nlohmann::json::parse(read_file(store));
       parsed["pad"] = std::string(200, 'p');
       const std::string seeded = parsed.dump();
       write_config_file(store, seeded);
+      const auto boundary =
+        remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
+                                    std::nullopt, false, seeded.size());
+      const std::string after_boundary = read_file(store);
+      boundary_ok = boundary.has_value() &&
+                    after_boundary.find("\"pad\"") != std::string::npos;
       const auto previous =
         remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
                                     std::nullopt, false, seeded.size() - 1);
@@ -4191,10 +4198,13 @@ static bool run_cache_tests() {
                 rewritten.find("\"pad\"") == std::string::npos &&
                 rewritten.find("\"complexity\":2") != std::string::npos;
     } catch (...) {
+      boundary_ok = false;
       guarded = false;
     }
+    check(boundary_ok,
+          "store at byte limit should keep history and file unchanged");
     check(guarded,
-          "store over byte limit should discard history and rewrite bounded");
+          "store over byte limit should discard history and drop extra fields");
   }
 
   {
