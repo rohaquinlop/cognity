@@ -19,6 +19,7 @@
 #include "../include/cache.h"
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
+#include "../include/diff.h"
 #include "../include/fix_engine.h"
 #include "../include/gitignore.h"
 #include "../include/languages.h"
@@ -163,6 +164,15 @@ static bool test_output() {
   if (report::console_glyph(true, "\xE2\x86\x92", "->") != "\xE2\x86\x92" ||
       report::console_glyph(false, "\xE2\x86\x92", "->") != "->") {
     std::cerr << "Console glyph fallback mismatch\n";
+    ok = false;
+  }
+
+  DiffEntry regressed;
+  regressed.old_complexity = 1;
+  regressed.new_complexity = 2;
+  if (format_change(regressed, true) != "1 \xE2\x86\x92 2  (+1)" ||
+      format_change(regressed, false) != "1 -> 2  (+1)") {
+    std::cerr << "Diff change formatting mismatch\n";
     ok = false;
   }
 

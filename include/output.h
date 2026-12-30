@@ -61,6 +61,9 @@ namespace report {
                                                std::string_view ascii) {
   return std::string(use_unicode ? unicode : ascii);
 }
+[[nodiscard]] inline std::string diff_arrow(bool use_unicode) {
+  return console_glyph(use_unicode, "\xE2\x86\x92", "->");
+}
 
 [[nodiscard]] inline std::string escape_controls(const std::string& text) {
   std::string out;
