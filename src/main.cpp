@@ -926,18 +926,17 @@ std::string delta_note_for(const report::Row& row, const std::string& file_name,
                            const PreviousFunctions& previous,
                            bool use_unicode) {
   const auto it = previous.find({row.file, file_name, row.fn.name});
-  if (it == previous.end()) {
-    return " (new, " + report::console_glyph(use_unicode, "\xCE\x94", "delta") +
-           " = +" + std::to_string(row.fn.complexity) + ")";
+  const bool is_new = it == previous.end();
+  if (!is_new && it->second == row.fn.complexity) return "";
+  const std::string glyph =
+    report::console_glyph(use_unicode, "\xCE\x94", "delta");
+  if (is_new) {
+    return " (new, " + glyph + " = +" + std::to_string(row.fn.complexity) + ")";
   }
-  if (it->second != row.fn.complexity) {
-    const long long delta = static_cast<long long>(row.fn.complexity) -
-                            static_cast<long long>(it->second);
-    return " (last: " + std::to_string(it->second) + ", " +
-           report::console_glyph(use_unicode, "\xCE\x94", "delta") + " = " +
-           signed_delta(delta) + ")";
-  }
-  return "";
+  const long long delta = static_cast<long long>(row.fn.complexity) -
+                          static_cast<long long>(it->second);
+  return " (last: " + std::to_string(it->second) + ", " + glyph + " = " +
+         signed_delta(delta) + ")";
 }
 
 bool update_rows_for_display(
