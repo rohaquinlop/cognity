@@ -56,6 +56,11 @@ namespace report {
                                                unsigned int code_page) {
   return !is_tty || code_page == 65001U;
 }
+[[nodiscard]] inline std::string console_glyph(bool use_unicode,
+                                               std::string_view unicode,
+                                               std::string_view ascii) {
+  return std::string(use_unicode ? unicode : ascii);
+}
 
 [[nodiscard]] inline std::string escape_controls(const std::string& text) {
   std::string out;

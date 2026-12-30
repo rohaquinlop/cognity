@@ -500,7 +500,8 @@ static constexpr int kRuleWidth = 79;
 static constexpr const char* kRuleGlyph = "\xE2\x94\x80";
 
 static void print_rule(const std::string& title) {
-  const std::string glyph = console_uses_unicode() ? kRuleGlyph : "-";
+  const std::string glyph =
+    console_glyph(console_uses_unicode(), kRuleGlyph, "-");
   const int remaining =
     std::max(0, kRuleWidth - static_cast<int>(title.size()));
   const int left = remaining / 2;

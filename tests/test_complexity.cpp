@@ -160,6 +160,11 @@ static bool test_output() {
       ok = false;
     }
   }
+  if (report::console_glyph(true, "\xE2\x86\x92", "->") != "\xE2\x86\x92" ||
+      report::console_glyph(false, "\xE2\x86\x92", "->") != "->") {
+    std::cerr << "Console glyph fallback mismatch\n";
+    ok = false;
+  }
 
   const FunctionComplexity fn{
     .name = "f\"x",

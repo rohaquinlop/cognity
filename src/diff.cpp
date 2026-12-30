@@ -3303,7 +3303,7 @@ std::vector<std::vector<std::string>> build_diff_rows(
   const std::vector<std::string>& notes, bool with_gate) {
   std::vector<std::vector<std::string>> rows;
   const std::string arrow =
-    report::console_uses_unicode() ? "\xE2\x86\x92" : "->";
+    report::console_glyph(report::console_uses_unicode(), "\xE2\x86\x92", "->");
   for (std::size_t index : changed) {
     const auto& entry = entries[index];
     std::vector<std::string> row = {std::string(status_text(entry.status())),
