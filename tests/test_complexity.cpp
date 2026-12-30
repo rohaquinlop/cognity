@@ -4226,7 +4226,9 @@ static bool run_cache_tests() {
       key.clear();
     }
     check(!key.empty(), "field preservation setup reads its cache key");
-    bool preserved = false;
+    bool compact = false;
+    bool field_ok = false;
+    bool entry_ok = false;
     try {
       nlohmann::json root = nlohmann::json::object();
       root["pad"] = "keep";
@@ -4240,14 +4242,30 @@ static bool run_cache_tests() {
       (void)remember_previous_functions(dir.path.string(), {"mod.py"},
                                         make_files(), std::nullopt);
       const std::string updated = read_file(store);
-      preserved = updated.find(R"("pad":"keep")") != std::string::npos &&
-                  updated.find(R"("complexity":2)") != std::string::npos &&
-                  updated.find('\n') == std::string::npos;
+      compact = updated.find('\n') == std::string::npos;
+      field_ok = updated.find(R"("pad":"keep")") != std::string::npos;
+      const auto parsed = nlohmann::json::parse(updated);
+      const auto entries = parsed.find("entries");
+      if (entries != parsed.end() && entries->is_object() &&
+          entries->size() == 1) {
+        const auto stored = entries->find(key);
+        if (stored != entries->end() && stored->is_object()) {
+          const auto functions = stored->find("functions");
+          if (functions != stored->end() && functions->is_array() &&
+              functions->size() == 1)
+            entry_ok = (*functions)[0].value("complexity", 0) == 2;
+        }
+      }
     } catch (...) {
-      preserved = false;
+      compact = false;
+      field_ok = false;
+      entry_ok = false;
     }
-    check(preserved,
+    check(compact, "fast-path update should keep compact store output");
+    check(field_ok,
           "fast-path update should preserve unknown top-level fields");
+    check(entry_ok,
+          "fast-path update should replace the matching entry in place");
   }
 
   {
