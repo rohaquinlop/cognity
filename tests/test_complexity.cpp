@@ -151,8 +151,8 @@ static bool test_output() {
 
   const std::vector<std::tuple<bool, unsigned int, bool>> console_cases = {
     {false, 437, true},
-    {false, 65001, true},
-    {true, 65001, true},
+    {false, report::kUtf8ConsoleCodePage, true},
+    {true, report::kUtf8ConsoleCodePage, true},
     {true, 437, false},
   };
   for (const auto& [is_tty, code_page, expected] : console_cases) {
