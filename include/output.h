@@ -51,6 +51,8 @@ struct Painter {
 
 namespace report {
 
+[[nodiscard]] bool console_uses_unicode();
+
 [[nodiscard]] inline std::string escape_controls(const std::string& text) {
   std::string out;
   out.reserve(text.size() + 8);

@@ -14,9 +14,9 @@ gate allows shows `PASSED (ALLOWED)`. Passing runs print `All functions are
 within the allowed complexity.` Failing runs print how many functions exceed
 the allowed complexity. Gate runs where no function fails and at least one
 function above the threshold is allowed print `No functions fail the active
-gate.` A closing rule prints
-`Analysis completed`. The console report never uses emoji. On Windows, a
-console whose code page is not UTF-8 prints `-` instead of `─` for the rules.
+gate.` A closing rule prints `Analysis completed`. The console report never
+uses emoji. On Windows, a console whose code page is not UTF-8 prints `-`
+instead of `─` for the rules and `delta` instead of `Δ` in delta notes.
 `--ignore-complexity` suppresses the summary line; rows still show their
 status.
 

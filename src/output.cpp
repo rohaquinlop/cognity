@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <map>
 #include <ranges>
 #include <utility>
 
@@ -433,18 +434,19 @@ void print_plan_block(const Row& row,
 
 static void regroup_by_file(std::vector<Row>& rows) {
   std::vector<std::string> order;
-  for (const auto& row : rows) {
-    if (std::ranges::find(order, row.file) == order.end())
-      order.push_back(row.file);
+  std::map<std::string, std::vector<Row>> buckets;
+  for (auto& row : rows) {
+    auto [it, inserted] = buckets.try_emplace(row.file);
+    if (inserted) order.push_back(row.file);
+    it->second.push_back(std::move(row));
   }
-  std::vector<Row> grouped;
-  grouped.reserve(rows.size());
+  const std::size_t count = rows.size();
+  rows.clear();
+  rows.reserve(count);
   for (const auto& file : order) {
-    for (const auto& row : rows) {
-      if (row.file == file) grouped.push_back(row);
-    }
+    auto& bucket = buckets.at(file);
+    for (auto& row : bucket) rows.push_back(std::move(row));
   }
-  rows = std::move(grouped);
 }
 
 static void group_and_sort_rows(std::vector<Row>& rows, SortType sort,
@@ -497,16 +499,8 @@ static void print_plain_rows(const std::vector<Row>& rows,
 static constexpr int kRuleWidth = 79;
 static constexpr const char* kRuleGlyph = "\xE2\x94\x80";
 
-static bool rule_uses_unicode() {
-#ifdef _WIN32
-  return !ISATTY(FILENO(stdout)) || GetConsoleOutputCP() == CP_UTF8;
-#else
-  return true;
-#endif
-}
-
 static void print_rule(const std::string& title) {
-  const std::string glyph = rule_uses_unicode() ? kRuleGlyph : "-";
+  const std::string glyph = console_uses_unicode() ? kRuleGlyph : "-";
   const int remaining =
     std::max(0, kRuleWidth - static_cast<int>(title.size()));
   const int left = remaining / 2;
@@ -632,6 +626,14 @@ static void print_summary(const SummaryCounts& counts,
 }
 
 }  // namespace
+
+bool console_uses_unicode() {
+#ifdef _WIN32
+  return !ISATTY(FILENO(stdout)) || GetConsoleOutputCP() == CP_UTF8;
+#else
+  return true;
+#endif
+}
 
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
                  int max_complexity_allowed, bool ignore_complexity, bool quiet,

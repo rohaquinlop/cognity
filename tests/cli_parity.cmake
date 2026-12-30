@@ -155,6 +155,21 @@ if(NOT top_a_count EQUAL 1)
   message(FATAL_ERROR "console top should print one header per file: ${COG_OUT}")
 endif()
 
+# Plain console runs over two files print one header per file.
+run_cog("${top_console_dir}" . --color no --max-complexity-allowed 15)
+require_contains("${COG_OUT}" "    f:1  10  PASSED" "console two-file row")
+require_contains("${COG_OUT}" "    g:1   5  PASSED" "console two-file other row")
+string(REGEX MATCHALL "a\\.py" two_a_matches "${COG_OUT}")
+list(LENGTH two_a_matches two_a_count)
+if(NOT two_a_count EQUAL 1)
+  message(FATAL_ERROR "console should print one a.py header: ${COG_OUT}")
+endif()
+string(REGEX MATCHALL "b\\.py" two_b_matches "${COG_OUT}")
+list(LENGTH two_b_matches two_b_count)
+if(NOT two_b_count EQUAL 1)
+  message(FATAL_ERROR "console should print one b.py header: ${COG_OUT}")
+endif()
+
 # Console truncation keeps UTF-8 code points intact.
 set(unicode_console_dir "${work_dir}/console_unicode")
 file(MAKE_DIRECTORY "${unicode_console_dir}")
@@ -164,6 +179,18 @@ file(WRITE "${unicode_console_dir}/sample.py"
 run_cog("${unicode_console_dir}" sample.py --color no --max-fn-width 9)
 require_contains("${COG_OUT}" "    funci...:1  3  PASSED"
   "console unicode truncation")
+
+# Console truncation never splits a \u{...} escape.
+set(escape_console_dir "${work_dir}/console_escape")
+file(MAKE_DIRECTORY "${escape_console_dir}")
+string(ASCII 226 128 174 bidi)
+file(WRITE "${escape_console_dir}/sample.js"
+  "function f${bidi}name(x) {\n  if (x) {\n    return 1;\n  }\n  return 0;\n}\n"
+)
+run_cog("${escape_console_dir}" sample.js --color no --max-fn-width 8)
+require_contains("${COG_OUT}" "    f...:1  1  PASSED"
+  "console escape truncation")
+require_absent("${COG_OUT}" "u{" "console escape not split")
 
 # Output formats and output paths.
 set(output_dir "${work_dir}/outputs")

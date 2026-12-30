@@ -924,15 +924,17 @@ bool compute_row_passing(
 
 std::string delta_note_for(const report::Row& row, const std::string& file_name,
                            const PreviousFunctions& previous) {
+  const std::string glyph =
+    report::console_uses_unicode() ? "\xCE\x94" : "delta";
   const auto it = previous.find({row.file, file_name, row.fn.name});
   if (it == previous.end()) {
-    return " (new, \xCE\x94 = +" + std::to_string(row.fn.complexity) + ")";
+    return " (new, " + glyph + " = +" + std::to_string(row.fn.complexity) + ")";
   }
   if (it->second != row.fn.complexity) {
     const long long delta = static_cast<long long>(row.fn.complexity) -
                             static_cast<long long>(it->second);
-    return " (last: " + std::to_string(it->second) +
-           ", \xCE\x94 = " + signed_delta(delta) + ")";
+    return " (last: " + std::to_string(it->second) + ", " + glyph + " = " +
+           signed_delta(delta) + ")";
   }
   return "";
 }
