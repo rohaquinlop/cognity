@@ -29,6 +29,8 @@ struct DiffEntry {
   [[nodiscard]] long long delta() const;
 };
 
+std::string format_change(const DiffEntry& entry, bool use_unicode);
+
 enum class VerdictKind : std::uint8_t { Passes, Fails, Replaces };
 
 struct Verdict {

@@ -3166,7 +3166,8 @@ std::string format_delta(long long delta) {
   return std::to_string(delta);
 }
 
-std::string format_change(const DiffEntry& entry, const std::string& arrow) {
+std::string format_change_with_arrow(const DiffEntry& entry,
+                                     const std::string& arrow) {
   switch (entry.status()) {
     case DiffStatus::New:
       return std::to_string(entry.new_complexity.value_or(0)) + "  (new)";
@@ -3270,6 +3271,10 @@ std::string render_table(const std::vector<std::string>& headers,
 
 }  // namespace
 
+std::string format_change(const DiffEntry& entry, bool use_unicode) {
+  return format_change_with_arrow(entry, report::diff_arrow(use_unicode));
+}
+
 namespace {
 
 std::vector<std::size_t> changed_entry_indices(
@@ -3303,13 +3308,12 @@ std::vector<std::vector<std::string>> build_diff_rows(
   const std::vector<std::size_t>& changed,
   const std::vector<std::string>& notes, bool with_gate) {
   std::vector<std::vector<std::string>> rows;
-  const std::string arrow =
-    report::console_glyph(report::console_uses_unicode(), "\xE2\x86\x92", "->");
+  const bool use_unicode = report::console_uses_unicode();
   for (std::size_t index : changed) {
     const auto& entry = entries[index];
     std::vector<std::string> row = {std::string(status_text(entry.status())),
                                     entry_location(entry),
-                                    format_change(entry, arrow)};
+                                    format_change(entry, use_unicode)};
     if (with_gate) row.push_back(notes[index]);
     rows.push_back(std::move(row));
   }
