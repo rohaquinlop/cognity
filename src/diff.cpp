@@ -3137,10 +3137,10 @@ std::string pad_right(const std::string& value, std::size_t width) {
   return value + std::string(width - current, ' ');
 }
 
-std::string rule_line(const std::string& title) {
+std::string rule_line_impl(const std::string& title, bool use_unicode) {
   constexpr std::size_t kWidth = 80;
   const std::string dash =
-    report::console_glyph(report::console_uses_unicode(), "\xE2\x94\x80", "-");
+    report::console_glyph(use_unicode, "\xE2\x94\x80", "-");
   auto dashes = [&](std::size_t count) {
     std::string out;
     out.reserve(count * dash.size());
@@ -3275,6 +3275,10 @@ std::string format_change(const DiffEntry& entry, bool use_unicode) {
   return format_change_with_arrow(entry, report::diff_arrow(use_unicode));
 }
 
+std::string rule_line(const std::string& title, bool use_unicode) {
+  return rule_line_impl(title, use_unicode);
+}
+
 namespace {
 
 std::vector<std::size_t> changed_entry_indices(
@@ -3373,8 +3377,8 @@ std::string render_changed_diff(const DiffResult& result,
   const auto rows = build_diff_rows(entries, changed, notes, with_gate);
   const std::string title =
     "Complexity diff (vs " + report::escape_controls(result.label) + ")";
-  std::string out =
-    "\n" + rule_line(title) + "\n" + render_table(headers, rows) + "\n\nNet: ";
+  std::string out = "\n" + rule_line(title, report::console_uses_unicode()) +
+                    "\n" + render_table(headers, rows) + "\n\nNet: ";
   append_net_summary(out, entries, changed);
   append_gate_summary(out, result);
   return out;

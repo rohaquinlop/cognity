@@ -195,6 +195,15 @@ static bool test_output() {
     ok = false;
   }
 
+  const std::string ascii_rule = rule_line("t", false);
+  if (rule_line("t", true).find("\xE2\x94\x80") == std::string::npos ||
+      ascii_rule.find('-') == std::string::npos ||
+      !std::ranges::all_of(ascii_rule,
+                           [](unsigned char c) { return c < 0x80; })) {
+    std::cerr << "Diff rule line glyph fallback mismatch\n";
+    ok = false;
+  }
+
   const FunctionComplexity fn{
     .name = "f\"x",
     .complexity = 3,
