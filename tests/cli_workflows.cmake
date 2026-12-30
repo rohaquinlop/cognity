@@ -256,8 +256,11 @@ wf_require_contains("${cache_readme}" "cognity's cache" "default cache readme")
 wf_require_absent("${cache_readme}" "complexipy" "default cache readme")
 file(READ "${cache_dir}/mycache/v/cache/functions" cache_json)
 wf_require_contains("${cache_json}" "\"entries\"" "cache store")
-wf_require_contains("${cache_json}" "\"function_name\":\"f\"" "cache data")
-wf_require_contains("${cache_json}" "\"complexity\":3" "cache complexity")
+# Cache entries serialize keys alphabetically and compactly via
+# nlohmann::json.
+wf_require_contains("${cache_json}"
+  "\"complexity\":3,\"file_name\":\"mod.py\",\"function_name\":\"f\""
+  "cache data")
 file(WRITE "${cache_dir}/mod.py"
   "def f(x):\n    if x:\n        if x:\n            if x:\n                return 1\n    return 0\n"
   "def g(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
