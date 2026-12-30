@@ -23,7 +23,8 @@ namespace report {
 
 bool console_uses_unicode() {
 #ifdef _WIN32
-  return console_uses_unicode(ISATTY(FILENO(stdout)) != 0,
+  if (ISATTY(FILENO(stdout)) == 0) return true;
+  return console_uses_unicode(true,
                               static_cast<unsigned int>(GetConsoleOutputCP()));
 #else
   return true;
