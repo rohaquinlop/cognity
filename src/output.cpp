@@ -627,14 +627,6 @@ static void print_summary(const SummaryCounts& counts,
 
 }  // namespace
 
-bool console_uses_unicode() {
-#ifdef _WIN32
-  return !ISATTY(FILENO(stdout)) || GetConsoleOutputCP() == CP_UTF8;
-#else
-  return true;
-#endif
-}
-
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
                  int max_complexity_allowed, bool ignore_complexity, bool quiet,
                  DetailType detail, bool failed, bool plain, int top,

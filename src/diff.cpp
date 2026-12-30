@@ -3165,7 +3165,7 @@ std::string format_delta(long long delta) {
   return std::to_string(delta);
 }
 
-std::string format_change(const DiffEntry& entry) {
+std::string format_change(const DiffEntry& entry, const std::string& arrow) {
   switch (entry.status()) {
     case DiffStatus::New:
       return std::to_string(entry.new_complexity.value_or(0)) + "  (new)";
@@ -3173,12 +3173,12 @@ std::string format_change(const DiffEntry& entry) {
       return std::to_string(entry.old_complexity.value_or(0)) + "  (removed)";
     case DiffStatus::Regressed:
     case DiffStatus::Improved:
-      return std::to_string(entry.old_complexity.value_or(0)) + " \u2192 " +
-             std::to_string(entry.new_complexity.value_or(0)) + "  (" +
+      return std::to_string(entry.old_complexity.value_or(0)) + " " + arrow +
+             " " + std::to_string(entry.new_complexity.value_or(0)) + "  (" +
              format_delta(entry.delta()) + ")";
     case DiffStatus::Unchanged:
-      return std::to_string(entry.old_complexity.value_or(0)) + " \u2192 " +
-             std::to_string(entry.new_complexity.value_or(0)) + "  (" +
+      return std::to_string(entry.old_complexity.value_or(0)) + " " + arrow +
+             " " + std::to_string(entry.new_complexity.value_or(0)) + "  (" +
              std::to_string(entry.delta()) + ")";
   }
   return {};
@@ -3302,11 +3302,13 @@ std::vector<std::vector<std::string>> build_diff_rows(
   const std::vector<std::size_t>& changed,
   const std::vector<std::string>& notes, bool with_gate) {
   std::vector<std::vector<std::string>> rows;
+  const std::string arrow =
+    report::console_uses_unicode() ? "\xE2\x86\x92" : "->";
   for (std::size_t index : changed) {
     const auto& entry = entries[index];
     std::vector<std::string> row = {std::string(status_text(entry.status())),
                                     entry_location(entry),
-                                    format_change(entry)};
+                                    format_change(entry, arrow)};
     if (with_gate) row.push_back(notes[index]);
     rows.push_back(std::move(row));
   }

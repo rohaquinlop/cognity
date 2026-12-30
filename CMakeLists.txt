@@ -134,6 +134,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
@@ -179,6 +180,7 @@ add_executable(cognity_lsp
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
@@ -232,6 +234,7 @@ add_executable(cognity_tests
   src/builders/rust_gsg_builder.cpp
   src/builders/rust_recursion.cpp
   src/gitignore.cpp
+  src/console.cpp
   src/file_operations.cpp
   src/cli_arguments.cpp
   src/config.cpp
