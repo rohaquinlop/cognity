@@ -51,10 +51,12 @@ struct Painter {
 
 namespace report {
 
+inline constexpr unsigned int kUtf8ConsoleCodePage = 65001U;
+
 [[nodiscard]] bool console_uses_unicode();
 [[nodiscard]] inline bool console_uses_unicode(bool is_tty,
                                                unsigned int code_page) {
-  return !is_tty || code_page == 65001U;
+  return !is_tty || code_page == kUtf8ConsoleCodePage;
 }
 [[nodiscard]] inline std::string console_glyph(bool use_unicode,
                                                std::string_view unicode,
