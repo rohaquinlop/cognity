@@ -52,7 +52,7 @@ For a new language:
 3. Add the builder and recursion resolver.
 4. Add `tests/src/<lang>/` fixtures and the test table rows.
 5. Add the `COGNITY_NODE_TYPES_*` macro and `coverage_cases()` row.
-6. Add tokens and paths to the registry tests.
+6. Add tokens, paths, and comment types to the registry tests.
 7. Run `scripts/check.sh all`.
 
 ## Proof standard
