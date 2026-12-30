@@ -6,8 +6,8 @@
 class JavaScriptGSGBuilder : public StmtBuilderBase {
  public:
   JavaScriptGSGBuilder();
-  std::vector<GSGNode> build_functions(TSNode root,
-                                       const std::string& source) override;
+  std::vector<GSGNode> build_functions(TSNode root, const std::string& source,
+                                       bool include_ignored) override;
   GSGNode build_module(TSNode root, const std::string& source,
                        bool check_script) override;
 
@@ -54,6 +54,7 @@ class JavaScriptGSGBuilder : public StmtBuilderBase {
   bool module_mode_{false};
   bool module_check_script_{false};
   bool flatten_nested_functions_{false};
+  bool include_ignored_functions_{false};
   std::vector<IgnoreHit> ignore_hits_;
 };
 

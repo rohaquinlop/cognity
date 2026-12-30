@@ -155,12 +155,14 @@ void JavaScriptGSGBuilder::emit_function_header(std::vector<GSGNode>& out,
   out.emplace_back(std::move(fn));
 }
 
-std::vector<GSGNode> JavaScriptGSGBuilder::build_functions(TSNode root,
-                                                           const string& src) {
+std::vector<GSGNode> JavaScriptGSGBuilder::build_functions(
+  TSNode root, const string& src, bool include_ignored) {
   std::vector<GSGNode> funcs;
   IgnoreScanner scanner(root, src, comment_types());
   scanner_ = &scanner;
+  include_ignored_functions_ = include_ignored;
   collect_children(root, src, "", funcs);
+  include_ignored_functions_ = false;
   scanner_ = nullptr;
   ignore_hits_ = scanner.hits();
   return funcs;
@@ -292,6 +294,7 @@ struct JsBuildApi {
 struct JsCollectApi {
   JavaScriptGSGBuilder* self;
   IgnoreScanner* scanner;
+  bool include_ignored;
   GSGNode (*build_function_fn)(JavaScriptGSGBuilder*, TSNode, const string&);
   GSGNode (*build_function_expr_fn)(JavaScriptGSGBuilder*, TSNode,
                                     const string&);
@@ -349,10 +352,12 @@ bool collect_unit_function(const JsCollectApi& api, TSNode n, const string& src,
                            const string& qual, std::vector<GSGNode>& funcs,
                            unsigned decorator_row, const string& ty) {
   if (!js_is_function_declaration(ty)) return false;
-  if (api.scanner != nullptr && api.scanner->is_ignored(n, decorator_row))
-    return true;
+  const bool ignored =
+    api.scanner != nullptr && api.scanner->is_ignored(n, decorator_row);
+  if (ignored && !api.include_ignored) return true;
   GSGNode fn = api.build_function_node(n, src);
   fn.name = js_qualify(qual, fn.name.empty() ? "default" : fn.name);
+  fn.ignored = ignored;
   funcs.emplace_back(std::move(fn));
   return true;
 }
@@ -504,11 +509,12 @@ void collect_value_impl(const JsCollectApi& api, TSNode v, const string& src,
   v = api.unwrap_parens(v);
   if (ts_node_is_null(v)) return;
   if (js_is_function_expr(v)) {
-    if (api.scanner != nullptr &&
-        api.scanner->is_ignored(v, start_row_override))
-      return;
+    const bool ignored =
+      api.scanner != nullptr && api.scanner->is_ignored(v, start_row_override);
+    if (ignored && !api.include_ignored) return;
     GSGNode fn = api.build_function_expr_node(v, src);
     fn.name = name;
+    fn.ignored = ignored;
     funcs.emplace_back(std::move(fn));
   } else if (t(v) == "class" || t(v) == "object") {
     collect_container_impl(api, v, src, name, funcs);
@@ -533,14 +539,13 @@ void collect_container_method(const JsCollectApi& api, TSNode mem,
     pending_decorator = std::numeric_limits<unsigned>::max();
     return;
   }
-  if (api.scanner != nullptr &&
-      api.scanner->is_ignored(mem, pending_decorator)) {
-    pending_decorator = std::numeric_limits<unsigned>::max();
-    return;
-  }
+  const bool ignored =
+    api.scanner != nullptr && api.scanner->is_ignored(mem, pending_decorator);
   pending_decorator = std::numeric_limits<unsigned>::max();
+  if (ignored && !api.include_ignored) return;
   GSGNode fn = api.build_function_node(mem, src);
   fn.name = js_qualify(qual, js_text(src, js_field(mem, "name")));
+  fn.ignored = ignored;
   funcs.emplace_back(std::move(fn));
 }
 
@@ -1055,6 +1060,7 @@ void JavaScriptGSGBuilder::collect_children(TSNode n, const string& src,
   JsCollectApi api{
     .self = this,
     .scanner = scanner_,
+    .include_ignored = include_ignored_functions_,
     .build_function_fn =
       [](JavaScriptGSGBuilder* self, TSNode node, const string& source) {
         return self->build_function(node, source);
@@ -1075,6 +1081,7 @@ void JavaScriptGSGBuilder::collect_units(TSNode n, const string& src,
   JsCollectApi api{
     .self = this,
     .scanner = scanner_,
+    .include_ignored = include_ignored_functions_,
     .build_function_fn =
       [](JavaScriptGSGBuilder* self, TSNode node, const string& source) {
         return self->build_function(node, source);
@@ -1095,6 +1102,7 @@ void JavaScriptGSGBuilder::collect_value(TSNode v, const string& src,
   JsCollectApi api{
     .self = this,
     .scanner = scanner_,
+    .include_ignored = include_ignored_functions_,
     .build_function_fn =
       [](JavaScriptGSGBuilder* self, TSNode node, const string& source) {
         return self->build_function(node, source);
@@ -1114,6 +1122,7 @@ void JavaScriptGSGBuilder::collect_container(TSNode n, const string& src,
   JsCollectApi api{
     .self = this,
     .scanner = scanner_,
+    .include_ignored = include_ignored_functions_,
     .build_function_fn =
       [](JavaScriptGSGBuilder* self, TSNode node, const string& source) {
         return self->build_function(node, source);

@@ -126,10 +126,13 @@ TSNode PythonGSGBuilder::clause_body(TSNode clause) {
 }
 
 std::vector<GSGNode> PythonGSGBuilder::build_functions(TSNode root,
-                                                       const string& source) {
+                                                       const string& source,
+                                                       bool include_ignored) {
   std::vector<GSGNode> funcs;
   IgnoreScanner scanner(root, source, comment_types());
+  include_ignored_functions_ = include_ignored;
   collect_functions(root, source, "", funcs, scanner);
+  include_ignored_functions_ = false;
   ignore_hits_ = scanner.hits();
   return funcs;
 }
@@ -206,9 +209,12 @@ void PythonGSGBuilder::collect_functions(TSNode node, const string& source,
     return;
   }
   if (kind == FunctionNodeKind::Function) {
-    if (scanner.is_ignored(node, decorated_override_row(decorated))) return;
+    const bool ignored =
+      scanner.is_ignored(node, decorated_override_row(decorated));
+    if (ignored && !include_ignored_functions_) return;
     GSGNode f = build_function(node, source);
     finalize_collected_function(f, decorated, qual);
+    f.ignored = ignored;
     out.emplace_back(std::move(f));
     return;
   }

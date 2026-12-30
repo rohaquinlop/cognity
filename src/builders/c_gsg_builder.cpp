@@ -289,19 +289,18 @@ static std::vector<GSGNode> build_preproc_chain(
 }
 
 template <typename EmitFunction, typename CollectScope, typename CollectChild>
-static void collect_template_functions(TSNode ch, const string& src,
-                                       const string& qual,
-                                       IgnoreScanner* scanner,
-                                       EmitFunction emit_function,
-                                       CollectScope collect_scope,
-                                       CollectChild collect_child) {
+static void collect_template_functions(
+  TSNode ch, const string& src, const string& qual, IgnoreScanner* scanner,
+  bool include_ignored, EmitFunction emit_function, CollectScope collect_scope,
+  CollectChild collect_child) {
   uint32_t tn = ts_node_named_child_count(ch);
   for (uint32_t ti = 0; ti < tn; ++ti) {
     TSNode inner = ts_node_named_child(ch, ti);
     switch (template_child_kind(t(inner))) {
       case TemplateChildKind::Function: {
-        if (not_ignored(scanner, inner, ts_node_start_point(ch).row))
-          emit_function(inner, qual);
+        const bool ignored =
+          !not_ignored(scanner, inner, ts_node_start_point(ch).row);
+        if (!ignored || include_ignored) emit_function(inner, qual, ignored);
         break;
       }
       case TemplateChildKind::FieldList: {
@@ -393,8 +392,19 @@ static FunctionBodyInfo find_function_body(TSNode n) {
 }
 
 std::vector<GSGNode> CLikeGSGBuilder::build_functions(TSNode root,
-                                                      const string& src) {
-  return build_functions_with_ignored(root, src, /*include_ignored=*/false);
+                                                      const string& src,
+                                                      bool include_ignored) {
+  std::vector<GSGNode> funcs;
+  module_guard_ = find_module_guard(root, src);
+  IgnoreScanner scanner(root, src, comment_types());
+  scanner_ = &scanner;
+  include_ignored_functions_ = include_ignored;
+  collect_functions_in_scope(root, src, /*qual*/ "", funcs);
+  include_ignored_functions_ = false;
+  scanner_ = nullptr;
+  ignore_hits_ = scanner.hits();
+  module_guard_ = TSNode{};
+  return funcs;
 }
 
 std::vector<GSGNode> CLikeGSGBuilder::build_functions_with_ignored(
@@ -683,9 +693,12 @@ void CLikeGSGBuilder::collect_function_child(TSNode ch, const string& src,
                                              std::vector<GSGNode>& out) {
   switch (function_child_kind(t(ch))) {
     case FunctionChildKind::Function: {
-      if (!not_ignored(scanner_, ch, UINT32_MAX)) return;
+      const bool ignored = !not_ignored(scanner_, ch, UINT32_MAX);
+      if (ignored && !include_ignored_functions_) return;
       string merged = merge_qualifier(qual, compute_ancestor_qual(ch, src));
-      out.emplace_back(build_function(ch, src, merged));
+      GSGNode fn = build_function(ch, src, merged);
+      fn.ignored = ignored;
+      out.emplace_back(std::move(fn));
       return;
     }
     case FunctionChildKind::Preproc: {
@@ -699,9 +712,11 @@ void CLikeGSGBuilder::collect_function_child(TSNode ch, const string& src,
     }
     case FunctionChildKind::Template: {
       collect_template_functions(
-        ch, src, qual, scanner_,
-        [&](TSNode fn, const string& q) {
-          out.emplace_back(build_function(fn, src, q));
+        ch, src, qual, scanner_, include_ignored_functions_,
+        [&](TSNode fn, const string& q, bool ignored) {
+          GSGNode g = build_function(fn, src, q);
+          g.ignored = ignored;
+          out.emplace_back(std::move(g));
         },
         [&](TSNode scope, const string& q) {
           collect_functions_in_scope(scope, src, q, out);

@@ -89,14 +89,18 @@ struct GSGNode {
   std::string name{};         // for functions/classes/cases
   SourceLoc loc{};            // for line-complexity mapping
   unsigned int addl_cost{0};  // extra cost (e.g., boolean operator changes)
+  bool ignored{false};        // function skipped by an inline ignore marker
   std::vector<GSGNode> children{};
 };
 
 struct IBuilder {
   virtual ~IBuilder() = default;
-  // Build function-level GSG nodes found in the file/module root
+  // Build function-level GSG nodes found in the file/module root. When
+  // include_ignored is true, ignored functions are built and marked instead of
+  // skipped.
   virtual std::vector<GSGNode> build_functions(TSNode root,
-                                               const std::string& source) = 0;
+                                               const std::string& source,
+                                               bool include_ignored) = 0;
   // Build the module-scope GSG. Function bodies are omitted; class bodies are
   // included only when check_script is true.
   virtual GSGNode build_module(TSNode root, const std::string& source,

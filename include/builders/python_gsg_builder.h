@@ -6,8 +6,8 @@
 class PythonGSGBuilder : public ExprBuilderBase {
  public:
   PythonGSGBuilder();
-  std::vector<GSGNode> build_functions(TSNode root,
-                                       const std::string& source) override;
+  std::vector<GSGNode> build_functions(TSNode root, const std::string& source,
+                                       bool include_ignored) override;
   GSGNode build_module(TSNode root, const std::string& source,
                        bool check_script) override;
 
@@ -61,6 +61,7 @@ class PythonGSGBuilder : public ExprBuilderBase {
                              std::vector<GSGNode>& out);
   bool module_mode_{false};
   bool module_check_script_{false};
+  bool include_ignored_functions_{false};
   std::vector<IgnoreHit> ignore_hits_;
 };
 
