@@ -47,6 +47,7 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
   {.id = Language::Python,
    .tokens = kPythonTokens,
    .extensions = kPythonExts,
+   .comment_types = kDefaultCommentTypes,
    .grammar = [](std::string_view) { return tree_sitter_python(); },
    .make_builder = []() -> std::unique_ptr<IBuilder> {
      return std::make_unique<PythonGSGBuilder>();
@@ -54,6 +55,7 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
   {.id = Language::C,
    .tokens = kCTokens,
    .extensions = kCExts,
+   .comment_types = kDefaultCommentTypes,
    .grammar = [](std::string_view) { return tree_sitter_c(); },
    .make_builder = []() -> std::unique_ptr<IBuilder> {
      return std::make_unique<CLikeGSGBuilder>(false);
@@ -61,6 +63,7 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
   {.id = Language::Cpp,
    .tokens = kCppTokens,
    .extensions = kCppExts,
+   .comment_types = kDefaultCommentTypes,
    .grammar = [](std::string_view) { return tree_sitter_cpp(); },
    .make_builder = []() -> std::unique_ptr<IBuilder> {
      return std::make_unique<CLikeGSGBuilder>(true);
@@ -68,6 +71,7 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
   {.id = Language::JavaScript,
    .tokens = kJsTokens,
    .extensions = kJsExts,
+   .comment_types = kDefaultCommentTypes,
    .grammar = [](std::string_view) { return tree_sitter_javascript(); },
    .make_builder = []() -> std::unique_ptr<IBuilder> {
      return std::make_unique<JavaScriptGSGBuilder>();
@@ -75,6 +79,7 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
   {.id = Language::TypeScript,
    .tokens = kTsTokens,
    .extensions = kTsExts,
+   .comment_types = kDefaultCommentTypes,
    .grammar =
      [](std::string_view path) {
        return path.ends_with(".tsx") ? tree_sitter_tsx()
@@ -86,6 +91,7 @@ constexpr std::array<LanguageInfo, kLanguageCount> kLanguages = {{
   {.id = Language::Rust,
    .tokens = kRustTokens,
    .extensions = kRustExts,
+   .comment_types = RustGSGBuilder::kRustCommentTypes,
    .grammar = [](std::string_view) { return tree_sitter_rust(); },
    .make_builder = []() -> std::unique_ptr<IBuilder> {
      return std::make_unique<RustGSGBuilder>();
@@ -97,7 +103,7 @@ consteval bool registry_is_complete() {
     const LanguageInfo& info = kLanguages.at(i);
     if (info.id != static_cast<Language>(i + 1) || info.grammar == nullptr ||
         info.make_builder == nullptr || info.tokens.empty() ||
-        info.extensions.empty())
+        info.extensions.empty() || info.comment_types.empty())
       return false;
   }
   return true;
@@ -111,6 +117,11 @@ static_assert(registry_is_complete(),
 const LanguageInfo* language_info(Language lang) {
   const auto i = static_cast<std::size_t>(lang);
   return i >= 1 && i <= kLanguageCount ? &kLanguages.at(i - 1) : nullptr;
+}
+
+std::span<const std::string_view> language_comment_types(Language lang) {
+  const LanguageInfo* info = language_info(lang);
+  return info == nullptr ? kDefaultCommentTypes : info->comment_types;
 }
 
 Language language_from_token(std::string_view tok) {

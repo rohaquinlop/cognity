@@ -13,11 +13,13 @@ struct LanguageInfo {
   Language id;
   std::span<const std::string_view> tokens;
   std::span<const std::string_view> extensions;
+  std::span<const std::string_view> comment_types;
   const TSLanguage* (*grammar)(std::string_view path);
   std::unique_ptr<IBuilder> (*make_builder)();
 };
 
 const LanguageInfo* language_info(Language lang);
+std::span<const std::string_view> language_comment_types(Language lang);
 Language language_from_token(std::string_view tok);
 Language language_from_path(std::string_view path);
 
