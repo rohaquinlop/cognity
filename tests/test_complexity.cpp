@@ -4221,7 +4221,9 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      key = parsed["entries"].begin().key();
+      const auto entries = parsed.find("entries");
+      if (entries != parsed.end() && entries->is_object() && !entries->empty())
+        key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4251,14 +4253,22 @@ static bool run_cache_tests() {
         const auto stored = entries->find(key);
         if (stored != entries->end() && stored->is_object()) {
           const auto functions = stored->find("functions");
+          const auto targets = stored->find("targets");
           if (functions != stored->end() && functions->is_array() &&
-              functions->size() == 1)
-            entry_ok = (*functions)[0].value("complexity", 0) == 2;
+              functions->size() == 1 && targets != stored->end() &&
+              targets->is_array() && targets->size() == 1 &&
+              (*targets)[0] == std::filesystem::canonical(dir.path / "mod.py")
+                                 .generic_string()) {
+            const auto& function = (*functions)[0];
+            entry_ok = function.is_object() &&
+                       function.value("path", "") == "mod.py" &&
+                       function.value("file_name", "") == "mod.py" &&
+                       function.value("function_name", "") == "f" &&
+                       function.value("complexity", 0) == 2;
+          }
         }
       }
     } catch (...) {
-      compact = false;
-      field_ok = false;
       entry_ok = false;
     }
     check(compact, "fast-path update should keep compact store output");
@@ -4277,7 +4287,9 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      key = parsed["entries"].begin().key();
+      const auto entries = parsed.find("entries");
+      if (entries != parsed.end() && entries->is_object() && !entries->empty())
+        key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4367,7 +4379,9 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      key = parsed["entries"].begin().key();
+      const auto entries = parsed.find("entries");
+      if (entries != parsed.end() && entries->is_object() && !entries->empty())
+        key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
