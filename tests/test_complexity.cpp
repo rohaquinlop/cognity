@@ -189,6 +189,13 @@ static bool test_output() {
     std::cerr << "Console glyph fallback mismatch\n";
     ok = false;
   }
+  const std::string unicode_delta(report::kDeltaUnicode);
+  const std::string ascii_delta(report::kDeltaAscii);
+  if (report::delta_glyph(true) != unicode_delta ||
+      report::delta_glyph(false) != ascii_delta) {
+    std::cerr << "Delta glyph fallback mismatch\n";
+    ok = false;
+  }
 
   DiffEntry regressed;
   regressed.old_complexity = 1;

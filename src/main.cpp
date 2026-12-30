@@ -928,8 +928,7 @@ std::string delta_note_for(const report::Row& row, const std::string& file_name,
   const auto it = previous.find({row.file, file_name, row.fn.name});
   const bool is_new = it == previous.end();
   if (!is_new && it->second == row.fn.complexity) return "";
-  const std::string glyph =
-    report::console_glyph(use_unicode, "\xCE\x94", "delta");
+  const std::string glyph = report::delta_glyph(use_unicode);
   if (is_new) {
     return " (new, " + glyph + " = +" + std::to_string(row.fn.complexity) + ")";
   }
