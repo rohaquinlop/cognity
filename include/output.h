@@ -54,9 +54,14 @@ namespace report {
 inline constexpr unsigned int kUtf8ConsoleCodePage = 65001U;
 
 [[nodiscard]] bool console_uses_unicode();
+template <typename CodePageFn>
+[[nodiscard]] inline bool console_uses_unicode_via(bool is_tty,
+                                                   CodePageFn code_page) {
+  return !is_tty || code_page() == kUtf8ConsoleCodePage;
+}
 [[nodiscard]] inline bool console_uses_unicode(bool is_tty,
                                                unsigned int code_page) {
-  return !is_tty || code_page == kUtf8ConsoleCodePage;
+  return console_uses_unicode_via(is_tty, [code_page] { return code_page; });
 }
 [[nodiscard]] inline std::string console_glyph(bool use_unicode,
                                                std::string_view unicode,
