@@ -260,6 +260,7 @@ wf_require_contains("${cache_json}" "\"function_name\":\"f\"" "cache data")
 wf_require_contains("${cache_json}" "\"complexity\":3" "cache complexity")
 file(WRITE "${cache_dir}/mod.py"
   "def f(x):\n    if x:\n        if x:\n            if x:\n                return 1\n    return 0\n"
+  "def g(x):\n    if x:\n        if x:\n            return 1\n    return 0\n"
 )
 wf_run_cog("${cache_dir}" mod.py --max-complexity-allowed 2
   --cache-dir mycache --color no)
@@ -267,8 +268,12 @@ if(NOT WF_RC EQUAL 1)
   message(FATAL_ERROR "cache second run should exit 1, got ${WF_RC}")
 endif()
 wf_require_contains("${WF_OUT}" "(last: 3" "cache delta note")
+wf_require_contains("${WF_OUT}" "(new, Δ = +3)" "cache new delta note")
 file(READ "${cache_dir}/mycache/v/cache/functions" cache_json)
 wf_require_contains("${cache_json}" "\"complexity\":6" "cache updated")
+wf_require_contains("${cache_json}"
+  "\"complexity\":3,\"file_name\":\"mod.py\",\"function_name\":\"g\""
+  "cache new complexity")
 
 set(cache_cfg_dir "${work_dir}/cache_config")
 file(MAKE_DIRECTORY "${cache_cfg_dir}")

@@ -79,15 +79,15 @@ struct DiffResult {
 
 // Compares the working tree, or the git index when options.staged is set,
 // against options.git_ref. Working-tree analysis is independent of diff mode.
-DiffResult compute_run_diff(const std::vector<FileComplexity>& files,
-                            const DiffOptions& options);
+[[nodiscard]] DiffResult compute_run_diff(
+  const std::vector<FileComplexity>& files, const DiffOptions& options);
 
-std::vector<Verdict> compute_verdicts(
+[[nodiscard]] std::vector<Verdict> compute_verdicts(
   const std::vector<DiffEntry>& entries, unsigned int max_complexity_allowed,
   const std::vector<std::optional<std::string>>& entry_bodies,
   const std::map<std::string, std::pair<std::size_t, std::size_t>>&
     body_counts);
 
-std::string render_diff(const DiffResult& result);
+[[nodiscard]] std::string render_diff(const DiffResult& result);
 
 #endif

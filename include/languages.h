@@ -18,9 +18,9 @@ struct LanguageInfo {
   std::unique_ptr<IBuilder> (*make_builder)();
 };
 
-const LanguageInfo* language_info(Language lang);
+[[nodiscard]] const LanguageInfo* language_info(Language lang);
 // Returns the comment node types for a registered language, or an empty span
-// for Unknown, Count, or any unregistered value.
+// for any value without a registry entry.
 [[nodiscard]] std::span<const std::string_view> language_comment_types(
   Language lang);
 Language language_from_token(std::string_view tok);

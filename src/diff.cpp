@@ -3139,8 +3139,8 @@ std::string pad_right(const std::string& value, std::size_t width) {
 
 std::string rule_line_impl(const std::string& title, bool use_unicode) {
   constexpr std::size_t kWidth = 80;
-  const std::string dash =
-    report::console_glyph(use_unicode, "\xE2\x94\x80", "-");
+  const std::string dash = report::console_glyph(
+    use_unicode, report::kRuleDashUnicode, report::kRuleDashAscii);
   auto dashes = [&](std::size_t count) {
     std::string out;
     out.reserve(count * dash.size());
