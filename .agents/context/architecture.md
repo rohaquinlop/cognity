@@ -56,8 +56,8 @@ nesting without knowing the source language.
 - `src/languages.cpp` is the only language registry. Every `Language` value
   needs tokens, extensions, comment types, a grammar, and a builder. Comment
   types come from `LanguageInfo::comment_types` (spelled out in every registry
-  entry) and must match `IBuilder::comment_types()`, whose default is
-  `kDefaultCommentTypes`.
+  entry) and must match `IBuilder::comment_types()`, whose base implementation
+  returns `kDefaultCommentTypes`. The registry tests enforce that match.
 - `IBuilder::comment_types()` must return a view over static-duration storage;
   see the contract in `include/gsg.h`.
 - New language checklist:

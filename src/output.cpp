@@ -497,11 +497,10 @@ static void print_plain_rows(const std::vector<Row>& rows,
 }
 
 static constexpr int kRuleWidth = 79;
-static constexpr const char* kRuleGlyph = "\xE2\x94\x80";
 
 static void print_rule(const std::string& title) {
   const std::string glyph =
-    console_glyph(console_uses_unicode(), kRuleGlyph, "-");
+    console_glyph(console_uses_unicode(), kRuleDashUnicode, kRuleDashAscii);
   const int remaining =
     std::max(0, kRuleWidth - static_cast<int>(title.size()));
   const int left = remaining / 2;

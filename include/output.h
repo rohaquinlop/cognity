@@ -52,7 +52,6 @@ struct Painter {
 namespace report {
 
 inline constexpr unsigned int kUtf8ConsoleCodePage = 65001U;
-inline constexpr unsigned int kLegacyConsoleCodePage = 437U;
 
 [[nodiscard]] bool console_uses_unicode();
 template <typename CodePageFn>
@@ -64,16 +63,19 @@ template <typename CodePageFn>
                                                unsigned int code_page) {
   return console_uses_unicode_via(is_tty, [code_page] { return code_page; });
 }
+
+inline constexpr std::string_view kDiffArrowUnicode = "\xE2\x86\x92";
+inline constexpr std::string_view kDiffArrowAscii = "->";
+inline constexpr std::string_view kDeltaUnicode = "\xCE\x94";
+inline constexpr std::string_view kDeltaAscii = "delta";
+inline constexpr std::string_view kRuleDashUnicode = "\xE2\x94\x80";
+inline constexpr std::string_view kRuleDashAscii = "-";
+
 [[nodiscard]] inline std::string console_glyph(bool use_unicode,
                                                std::string_view unicode,
                                                std::string_view ascii) {
   return std::string(use_unicode ? unicode : ascii);
 }
-inline constexpr std::string_view kDiffArrowUnicode = "\xE2\x86\x92";
-inline constexpr std::string_view kDiffArrowAscii = "->";
-inline constexpr std::string_view kDeltaUnicode = "\xCE\x94";
-inline constexpr std::string_view kDeltaAscii = "delta";
-
 [[nodiscard]] inline std::string diff_arrow(bool use_unicode) {
   return console_glyph(use_unicode, kDiffArrowUnicode, kDiffArrowAscii);
 }

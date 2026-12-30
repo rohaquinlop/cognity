@@ -150,11 +150,13 @@ static bool test_output() {
     ok = false;
   }
 
+  // CP437, a legacy Windows console code page.
+  constexpr unsigned int kLegacyConsoleCodePage = 437U;
   const std::vector<std::tuple<bool, unsigned int, bool>> console_cases = {
-    {false, report::kLegacyConsoleCodePage, true},
+    {false, kLegacyConsoleCodePage, true},
     {false, report::kUtf8ConsoleCodePage, true},
     {true, report::kUtf8ConsoleCodePage, true},
-    {true, report::kLegacyConsoleCodePage, false},
+    {true, kLegacyConsoleCodePage, false},
   };
   for (const auto& [is_tty, code_page, expected] : console_cases) {
     if (report::console_uses_unicode(is_tty, code_page) != expected) {
@@ -168,7 +170,7 @@ static bool test_output() {
   int code_page_calls = 0;
   const auto code_page = [&]() -> unsigned int {
     ++code_page_calls;
-    return report::kLegacyConsoleCodePage;
+    return kLegacyConsoleCodePage;
   };
   if (!report::console_uses_unicode_via(false, code_page) ||
       code_page_calls != 0) {
@@ -181,6 +183,13 @@ static bool test_output() {
     std::cerr << "Console tty should read the code page once\n";
     ok = false;
   }
+  if (report::diff_arrow(true) != "\xE2\x86\x92" ||
+      report::diff_arrow(false) != "->" ||
+      report::delta_glyph(true) != "\xCE\x94" ||
+      report::delta_glyph(false) != "delta") {
+    std::cerr << "Glyph helper literal mismatch\n";
+    ok = false;
+  }
   const std::string unicode_arrow(report::kDiffArrowUnicode);
   const std::string ascii_arrow(report::kDiffArrowAscii);
   if (report::console_glyph(true, report::kDiffArrowUnicode,
@@ -190,13 +199,6 @@ static bool test_output() {
     std::cerr << "Console glyph fallback mismatch\n";
     ok = false;
   }
-  const std::string unicode_delta(report::kDeltaUnicode);
-  const std::string ascii_delta(report::kDeltaAscii);
-  if (report::delta_glyph(true) != unicode_delta ||
-      report::delta_glyph(false) != ascii_delta) {
-    std::cerr << "Delta glyph fallback mismatch\n";
-    ok = false;
-  }
 
   DiffEntry regressed;
   regressed.old_complexity = 1;
@@ -204,14 +206,23 @@ static bool test_output() {
   DiffEntry unchanged;
   unchanged.old_complexity = 2;
   unchanged.new_complexity = 2;
-  DiffEntry added;
-  added.new_complexity = 3;
+  DiffEntry new_entry;
+  new_entry.new_complexity = 3;
+  DiffEntry removed;
+  removed.old_complexity = 2;
+  DiffEntry improved;
+  improved.old_complexity = 2;
+  improved.new_complexity = 1;
   if (format_change(regressed, true) != "1 " + unicode_arrow + " 2  (+1)" ||
       format_change(regressed, false) != "1 " + ascii_arrow + " 2  (+1)" ||
       format_change(unchanged, true) != "2 " + unicode_arrow + " 2  (0)" ||
       format_change(unchanged, false) != "2 " + ascii_arrow + " 2  (0)" ||
-      format_change(added, true) != "3  (new)" ||
-      format_change(added, false) != "3  (new)") {
+      format_change(new_entry, true) != "3  (new)" ||
+      format_change(new_entry, false) != "3  (new)" ||
+      format_change(removed, true) != "2  (removed)" ||
+      format_change(removed, false) != "2  (removed)" ||
+      format_change(improved, true) != "2 " + unicode_arrow + " 1  (-1)" ||
+      format_change(improved, false) != "2 " + ascii_arrow + " 1  (-1)") {
     std::cerr << "Diff change formatting mismatch\n";
     ok = false;
   }
@@ -6219,14 +6230,16 @@ int main() {
       ok = false;
     }
   }
-  const auto language_name = [](Language value) -> std::string_view {
+  const auto language_name = [](Language value) -> std::string {
+    if (value == Language::Unknown) return "Unknown";
+    if (value == Language::Count) return "Count";
     if (const LanguageInfo* info = language_info(value);
         info != nullptr && !info->tokens.empty())
-      return info->tokens.front();
-    return value == Language::Unknown ? std::string_view("Unknown")
-                                      : std::string_view("Count");
+      return std::string(info->tokens.front());
+    return "language #" + std::to_string(static_cast<int>(value));
   };
-  for (const auto invalid : {Language::Unknown, Language::Count}) {
+  for (const auto invalid :
+       {Language::Unknown, Language::Count, static_cast<Language>(99)}) {
     if (language_info(invalid) != nullptr) {
       std::cerr << "Registry: " << language_name(invalid) << " has an entry\n";
       ok = false;
@@ -6237,13 +6250,14 @@ int main() {
       ok = false;
     }
   }
-  // Language::Unknown is 0; registry entries are contiguous from 1.
+  // Language::Unknown is 0 (include/gsg.h); registry entries are contiguous
+  // from 1, enforced by registry_is_complete() in src/languages.cpp.
   for (int i = 1; i < static_cast<int>(Language::Count); ++i) {
     const auto lang = static_cast<Language>(i);
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr || info->id != lang) {
-      std::cerr << "Registry: language_info returns the wrong entry for "
-                << language_name(lang) << "\n";
+      std::cerr << "Registry: language_info returns the wrong entry for slot "
+                << i << "\n";
       ok = false;
       continue;
     }
@@ -6255,7 +6269,7 @@ int main() {
                                                  builder_types.end());
     std::ranges::sort(sorted_registry);
     std::ranges::sort(sorted_builder);
-    // Multiset comparison: duplicate comment types count as a mismatch.
+    // A duplicate comment type on one side only counts as a mismatch.
     if (sorted_registry != sorted_builder) {
       std::cerr << "Registry: comment_types does not match the builder for "
                 << language_name(lang) << "\n";
