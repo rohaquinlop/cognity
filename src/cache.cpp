@@ -21,10 +21,11 @@
 #include "../include/path_utils.h"
 #include "../include/snapshot.h"
 
+using json = nlohmann::json;
+
 namespace {
 
 namespace fs = std::filesystem;
-using json = nlohmann::json;
 
 constexpr const char* kCacheValuesDir = "v/cache";
 constexpr const char* kFunctionsCacheKey = "functions";
@@ -357,10 +358,11 @@ bool cache_paths_safe(const std::string& invocation_path,
   return true;
 }
 
-void read_bounded_file(const fs::path& cache_file, std::string& content) {
+void read_bounded_file(const fs::path& cache_file, std::string& content,
+                       std::size_t max_bytes) {
   std::error_code ec;
   const auto size = fs::file_size(cache_file, ec);
-  if (ec || size > kMaxCacheBytes) return;
+  if (ec || size > max_bytes) return;
   std::ifstream in(cache_file, std::ios::binary);
   if (!in.is_open()) return;
   content.resize(static_cast<std::size_t>(size));
@@ -369,12 +371,13 @@ void read_bounded_file(const fs::path& cache_file, std::string& content) {
   content.resize(static_cast<std::size_t>(in.gcount()));
 }
 
-bool read_cache_content(const fs::path& cache_file, std::string& content) {
+bool read_cache_content(const fs::path& cache_file, std::string& content,
+                        std::size_t max_bytes) {
   std::error_code ec;
   const auto status = fs::status(cache_file, ec);
   if (!ec && fs::exists(status)) {
     if (!fs::is_regular_file(status)) return false;
-    read_bounded_file(cache_file, content);
+    read_bounded_file(cache_file, content, max_bytes);
     return true;
   }
   if (!ec) {
@@ -797,12 +800,10 @@ bool entry_matches(const json& entry, const std::vector<std::string>& targets,
          functions_match(entry, files);
 }
 
-std::optional<std::string> updated_store_text(const std::string& content,
-                                              const StoreScan& scan,
-                                              const StoreMember* member,
-                                              const std::string& cache_key,
-                                              const json& targets_json,
-                                              const json& functions_json) {
+std::optional<std::string> updated_store_text(
+  const std::string& content, const StoreScan& scan, const StoreMember* member,
+  const std::string& cache_key, const json& targets_json,
+  const json& functions_json, std::size_t max_bytes) {
   const json entry = make_cache_entry(targets_json, functions_json);
   const std::string entry_text = entry.dump();
   const std::size_t entry_count =
@@ -810,7 +811,7 @@ std::optional<std::string> updated_store_text(const std::string& content,
   if (entry_count > kMaxCacheEntries) return std::nullopt;
   if (member != nullptr) {
     const auto length = member->value.end - member->value.begin;
-    if (content.size() - length + entry_text.size() > kMaxCacheBytes)
+    if (content.size() - length + entry_text.size() > max_bytes)
       return std::nullopt;
     std::string updated = content;
     updated.replace(member->value.begin, length, entry_text);
@@ -832,7 +833,7 @@ std::optional<std::string> updated_store_text(const std::string& content,
   } else if (!scan.members.empty()) {
     insertion.insert(0, ",");
   }
-  if (content.size() + insertion.size() > kMaxCacheBytes) return std::nullopt;
+  if (content.size() + insertion.size() > max_bytes) return std::nullopt;
   std::string updated = content;
   updated.insert(insert_at, insertion);
   return updated;
@@ -841,7 +842,7 @@ std::optional<std::string> updated_store_text(const std::string& content,
 std::optional<PreviousFunctions> store_via_dom(
   const fs::path& cache_file, const std::string& content,
   const std::string& cache_key, const std::vector<std::string>& normalized,
-  const std::vector<FileComplexity>& files) {
+  const std::vector<FileComplexity>& files, std::size_t max_bytes) {
   CacheStore store = CacheStore::parse(content);
   const auto previous_entry = store.entry(cache_key);
   std::optional<PreviousFunctions> previous_map;
@@ -851,7 +852,7 @@ std::optional<PreviousFunctions> store_via_dom(
   const json functions_json = collect_functions(files);
   if (!entry_unchanged(previous_entry, targets_json, functions_json)) {
     store.insert(cache_key, make_cache_entry(targets_json, functions_json));
-    store.prune(cache_key, kMaxCacheBytes);
+    store.prune(cache_key, max_bytes);
     write_atomic(cache_file, store.serialize());
   }
   return previous_map;
@@ -867,6 +868,15 @@ std::optional<PreviousFunctions> remember_previous_functions(
   const std::string& invocation_path, const std::vector<std::string>& targets,
   const std::vector<FileComplexity>& files,
   const std::optional<std::string>& cache_dir, bool compat_complexipy) {
+  return remember_previous_functions(invocation_path, targets, files, cache_dir,
+                                     compat_complexipy, kMaxCacheBytes);
+}
+
+std::optional<PreviousFunctions> remember_previous_functions(
+  const std::string& invocation_path, const std::vector<std::string>& targets,
+  const std::vector<FileComplexity>& files,
+  const std::optional<std::string>& cache_dir, bool compat_complexipy,
+  std::size_t max_cache_bytes) {
   const auto normalized = normalize_targets(invocation_path, targets);
   if (normalized.empty()) return std::nullopt;
   const std::string cache_key = hash_targets(join_targets(normalized));
@@ -878,11 +888,13 @@ std::optional<PreviousFunctions> remember_previous_functions(
     return std::nullopt;
   if (!ensure_cache_dir(cache_dir_path, compat_complexipy)) return std::nullopt;
   std::string content;
-  if (!read_cache_content(cache_file, content)) return std::nullopt;
+  if (!read_cache_content(cache_file, content, max_cache_bytes))
+    return std::nullopt;
 
   const StoreScan scan = scan_store(content);
   if (!scan.valid)
-    return store_via_dom(cache_file, content, cache_key, normalized, files);
+    return store_via_dom(cache_file, content, cache_key, normalized, files,
+                         max_cache_bytes);
   const StoreMember* member = find_store_member(scan, cache_key);
   std::optional<json> previous_entry;
   if (member != nullptr)
@@ -893,11 +905,12 @@ std::optional<PreviousFunctions> remember_previous_functions(
   if (previous_entry.has_value() &&
       entry_matches(*previous_entry, normalized, files))
     return previous_map;
-  const auto updated =
-    updated_store_text(content, scan, member, cache_key,
-                       targets_to_json(normalized), collect_functions(files));
+  const auto updated = updated_store_text(
+    content, scan, member, cache_key, targets_to_json(normalized),
+    collect_functions(files), max_cache_bytes);
   if (!updated.has_value())
-    return store_via_dom(cache_file, content, cache_key, normalized, files);
+    return store_via_dom(cache_file, content, cache_key, normalized, files,
+                         max_cache_bytes);
   write_atomic(cache_file, *updated);
   return previous_map;
 }

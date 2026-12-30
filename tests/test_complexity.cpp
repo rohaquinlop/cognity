@@ -4172,19 +4172,93 @@ static bool run_cache_tests() {
   }
 
   {
-    ConfigTempDir dir("cache_oversize_store");
+    ConfigTempDir dir("cache_read_limit");
     write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
     const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
-    constexpr std::size_t kOversize =
-      static_cast<std::size_t>(32) * 1024u * 1024u;
-    write_config_file(store, std::string(kOversize + 1, ' '));
-    const auto previous = remember_previous_functions(
-      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
-    check(!previous.has_value(), "oversized store has no history");
-    const std::string rewritten = read_file(store);
-    check(rewritten.size() < kOversize &&
-            rewritten.find("\"complexity\":2") != std::string::npos,
-          "oversized store should be replaced with a bounded store");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    bool guarded = false;
+    try {
+      auto parsed = nlohmann::json::parse(read_file(store));
+      parsed["pad"] = std::string(200, 'p');
+      const std::string seeded = parsed.dump();
+      write_config_file(store, seeded);
+      const auto previous =
+        remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
+                                    std::nullopt, false, seeded.size() - 1);
+      const std::string rewritten = read_file(store);
+      guarded = !previous.has_value() &&
+                rewritten.find("\"pad\"") == std::string::npos &&
+                rewritten.find("\"complexity\":2") != std::string::npos;
+    } catch (...) {
+      guarded = false;
+    }
+    check(guarded,
+          "store over byte limit should discard history and rewrite bounded");
+  }
+
+  {
+    ConfigTempDir dir("cache_update_limit_fallback");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    std::string key;
+    try {
+      const auto parsed = nlohmann::json::parse(read_file(store));
+      key = parsed["entries"].begin().key();
+    } catch (...) {
+      key.clear();
+    }
+    check(!key.empty(), "update limit setup reads its cache key");
+    bool fallback_ok = false;
+    try {
+      nlohmann::json root = nlohmann::json::object();
+      root["pad"] = std::string(420, 'p');
+      root["entries"] = nlohmann::json::object();
+      nlohmann::json entry = nlohmann::json::object();
+      entry["targets"] = nlohmann::json::array();
+      entry["functions"] = nlohmann::json::array();
+      entry["updated_at"] = 1;
+      root["entries"][key] = entry;
+      const std::string seed_text = root.dump();
+      write_config_file(store, seed_text);
+      (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                        make_files(), std::nullopt, false,
+                                        seed_text.size());
+      const std::string rewritten = read_file(store);
+      fallback_ok = rewritten.find("\n  \"entries\":") != std::string::npos &&
+                    rewritten.find("\"complexity\":2") != std::string::npos;
+    } catch (...) {
+      fallback_ok = false;
+    }
+    check(fallback_ok,
+          "update over byte limit should fall back to the DOM store");
+  }
+
+  {
+    ConfigTempDir dir("cache_insert_limit_fallback");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    bool fallback_ok = false;
+    try {
+      nlohmann::json root = nlohmann::json::object();
+      root["pad"] = std::string(420, 'p');
+      root["entries"] = nlohmann::json::object();
+      const std::string seed_text = root.dump();
+      write_config_file(store, seed_text);
+      const auto previous =
+        remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
+                                    std::nullopt, false, seed_text.size());
+      const std::string rewritten = read_file(store);
+      fallback_ok = !previous.has_value() &&
+                    rewritten.find("\n  \"entries\":") != std::string::npos &&
+                    rewritten.find("\"complexity\":2") != std::string::npos;
+    } catch (...) {
+      fallback_ok = false;
+    }
+    check(fallback_ok,
+          "insertion over byte limit should fall back to the DOM store");
   }
 
   {
@@ -4258,6 +4332,7 @@ static bool run_cache_tests() {
 
   {
     bool pruned_ok = false;
+    std::string error;
     try {
       const auto entry = []() {
         nlohmann::json value = nlohmann::json::object();
@@ -4277,11 +4352,18 @@ static bool run_cache_tests() {
       store.prune("keep", 300);
       pruned_ok = store.entries.contains("keep") && store.entries.size() < 64 &&
                   store.serialize().size() <= 300;
+    } catch (const std::exception& e) {
+      pruned_ok = false;
+      error = e.what();
     } catch (...) {
       pruned_ok = false;
+      error = "unknown error";
     }
     check(pruned_ok,
-          "byte budget prune should drop entries to fit the store limit");
+          error.empty()
+            ? "byte budget prune should drop entries to fit the store limit"
+            : "byte budget prune should drop entries to fit the store limit: " +
+                error);
   }
 
   return ok;

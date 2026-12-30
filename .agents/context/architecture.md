@@ -6,6 +6,7 @@ task to a builder or test agent.
 ## Data flow
 
 ```
+Per-file analysis after sourcing, driven by the analysis_runner.cpp worker pool:
 file path
   → sourcing.cpp: extension filter, ignore files, excludes
   → languages.cpp: pick grammar and builder
@@ -13,8 +14,7 @@ file path
   → builder (src/builders/*): tree-sitter nodes → GSG
   → cognitive_complexity.cpp: GSG → per-function score and line costs
   → recursion resolver: same-file cycles → +1 per function in a cycle
-  → analysis_runner.cpp: worker pool runs per-file analysis and merges results
-  → output.cpp: text, JSON, or CSV
+  → output.cpp: text, JSON, or CSV (after the runner merges results)
 ```
 
 `analysis_runner.cpp` runs per-file loading, decoding, scoring, rule plans,
