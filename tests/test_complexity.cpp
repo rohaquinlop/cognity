@@ -6167,6 +6167,12 @@ int main() {
     if (info == nullptr || info->id != lang) {
       std::cerr << "Registry: language_info returns the wrong entry\n";
       ok = false;
+      continue;
+    }
+    if (!std::ranges::equal(language_comment_types(lang),
+                            info->make_builder()->comment_types())) {
+      std::cerr << "Registry: comment_types does not match the builder\n";
+      ok = false;
     }
   }
   if (!test_output()) ok = false;
