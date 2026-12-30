@@ -54,7 +54,9 @@ nesting without knowing the source language.
 - Test fixtures under `tests/src/` are analyzer inputs. They are never
   formatted and never edited to make a test pass.
 - `src/languages.cpp` is the only language registry. Every `Language` value
-  needs tokens, extensions, comment types, a grammar, and a builder.
+  needs tokens, extensions, comment types, a grammar, and a builder. Comment
+  types come from `LanguageInfo::comment_types`, default
+  `kDefaultCommentTypes`, overridable through `IBuilder::comment_types()`.
 - New language checklist:
   - Add `Language` value in `include/gsg.h` and a full entry in
     `src/languages.cpp`.
