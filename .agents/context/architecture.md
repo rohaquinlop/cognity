@@ -13,11 +13,13 @@ file path
   → builder (src/builders/*): tree-sitter nodes → GSG
   → cognitive_complexity.cpp: GSG → per-function score and line costs
   → recursion resolver: same-file cycles → +1 per function in a cycle
+  → analysis_runner.cpp: worker pool runs per-file analysis and merges results
   → output.cpp: text, JSON, or CSV
 ```
 
 `analysis_runner.cpp` runs per-file loading, decoding, scoring, rule plans,
-and option collection across a worker thread pool. Errors merge in file order.
+`collect_ignores`, and `attach_plans` across a worker thread pool. Errors merge
+in file order.
 
 The GSG is the contract between builders and scoring. A builder maps syntax
 to `GSGNode` values. `compute_cognitive_complexity_gsg` applies increments and

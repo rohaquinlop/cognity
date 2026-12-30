@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -126,6 +127,8 @@ static FileAnalyzeResult throw_worker_error(const std::string&,
   throw std::runtime_error("worker boom");
 }
 
+// Must stay outside std::exception so analyze_source_files reaches catch (...);
+// make_exception_ptr avoids the clang-tidy exception-baseclass warning.
 struct WorkerFailure {};
 
 static FileAnalyzeResult throw_worker_nonstd(const std::string&,
@@ -4253,28 +4256,32 @@ static bool run_cache_tests() {
           "prune should keep the requested entry despite stale timestamps");
   }
 
-  try {
-    const auto entry = []() {
-      nlohmann::json value = nlohmann::json::object();
-      value["targets"] = nlohmann::json::array();
-      value["functions"] = nlohmann::json::array();
-      value["updated_at"] = 1;
-      return value;
-    };
-    CacheStore store;
-    store.fields["pad"] = std::string(100, 'a');
-    for (int i = 0; i < 65; ++i) {
-      auto value = entry();
-      value["updated_at"] = 9999999999999;
-      store.entries["z" + std::to_string(i)] = std::move(value);
+  {
+    bool pruned_ok = false;
+    try {
+      const auto entry = []() {
+        nlohmann::json value = nlohmann::json::object();
+        value["targets"] = nlohmann::json::array();
+        value["functions"] = nlohmann::json::array();
+        value["updated_at"] = 1;
+        return value;
+      };
+      CacheStore store;
+      store.fields["pad"] = std::string(100, 'a');
+      for (int i = 0; i < 65; ++i) {
+        auto value = entry();
+        value["updated_at"] = 9999999999999;
+        store.entries["z" + std::to_string(i)] = std::move(value);
+      }
+      store.entries["keep"] = entry();
+      store.prune("keep", 300);
+      pruned_ok = store.entries.contains("keep") && store.entries.size() < 64 &&
+                  store.serialize().size() <= 300;
+    } catch (...) {
+      pruned_ok = false;
     }
-    store.entries["keep"] = entry();
-    store.prune("keep", 300);
-    check(store.entries.contains("keep") && store.entries.size() < 64 &&
-            store.serialize().size() <= 300,
+    check(pruned_ok,
           "byte budget prune should drop entries to fit the store limit");
-  } catch (...) {
-    check(false, "byte budget prune should not throw");
   }
 
   return ok;

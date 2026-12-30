@@ -13,10 +13,10 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-#include "../include/cache_store.h"
 
 #include <nlohmann/json.hpp>
 
+#include "../include/cache_store.h"
 #include "../include/compatibility.h"
 #include "../include/path_utils.h"
 #include "../include/snapshot.h"
@@ -24,6 +24,7 @@
 namespace {
 
 namespace fs = std::filesystem;
+using json = nlohmann::json;
 
 constexpr const char* kCacheValuesDir = "v/cache";
 constexpr const char* kFunctionsCacheKey = "functions";

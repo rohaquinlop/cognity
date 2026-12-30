@@ -11,13 +11,11 @@
 
 #include <nlohmann/json.hpp>
 
-using json = nlohmann::json;
-
 inline constexpr std::size_t kMaxCacheEntries = 64;
 inline constexpr std::size_t kMaxCacheBytes =
   static_cast<std::size_t>(32) * 1024u * 1024u;
 
-inline double entry_updated_at(const json& entry) {
+inline double entry_updated_at(const nlohmann::json& entry) {
   if (!entry.is_object() || !entry.contains("updated_at")) return 0.0;
   const auto& value = entry["updated_at"];
   if (value.is_boolean()) return 0.0;
@@ -33,6 +31,8 @@ inline double entry_updated_at(const json& entry) {
 }
 
 struct CacheStore {
+  using json = nlohmann::json;
+
   std::map<std::string, json> fields;
   std::map<std::string, json> entries;
 
@@ -138,11 +138,8 @@ struct CacheStore {
         full = true;
         continue;
       }
-      if (first) {
-        entries_size += item_size;
-      } else {
-        entries_size += item_size + 1;
-      }
+      if (!first) ++entries_size;
+      entries_size += item_size;
       first = false;
       entries.insert(original.extract(it));
     }
