@@ -6230,6 +6230,7 @@ int main() {
       ok = false;
     }
   }
+  // Language::Unknown is 0; registry entries are contiguous from 1.
   for (int i = 1; i < static_cast<int>(Language::Count); ++i) {
     const auto lang = static_cast<Language>(i);
     const LanguageInfo* info = language_info(lang);
