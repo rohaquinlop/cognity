@@ -1,6 +1,7 @@
 #ifndef CACHE_H
 #define CACHE_H
 
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
@@ -18,6 +19,12 @@ std::optional<PreviousFunctions> remember_previous_functions(
   const std::string& invocation_path, const std::vector<std::string>& targets,
   const std::vector<FileComplexity>& files,
   const std::optional<std::string>& cache_dir, bool compat_complexipy = false);
+
+std::optional<PreviousFunctions> remember_previous_functions(
+  const std::string& invocation_path, const std::vector<std::string>& targets,
+  const std::vector<FileComplexity>& files,
+  const std::optional<std::string>& cache_dir, bool compat_complexipy,
+  std::size_t max_cache_bytes);
 
 // BLAKE2b-128 hex digest used for cache keys, exposed for tests.
 std::string blake2b_128_hex(const std::string& input);
