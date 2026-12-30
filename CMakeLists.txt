@@ -17,6 +17,7 @@ endif()
 # Grammars are always fetched from upstream (no vendored copies kept)
 
 include(FetchContent)
+find_package(Threads REQUIRED)
 
 # Pinned tree-sitter core version
 set(TS_CORE_TAG        "v0.27.3")
@@ -172,6 +173,7 @@ target_link_libraries(cognity PRIVATE
   ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
+  Threads::Threads
 )
 
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")

@@ -1,14 +1,17 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -458,16 +461,30 @@ void run_analysis_workers(const AnalyzeBatch& batch, TSParser* parser,
     return;
   }
   std::atomic<size_t> next{0};
+  std::exception_ptr failure;
+  std::mutex failure_mutex;
   const auto worker = [&](TSParser* thread_parser) {
-    for (size_t index = next.fetch_add(1, std::memory_order_relaxed);
-         index < count; index = next.fetch_add(1, std::memory_order_relaxed))
-      batch.run(index, thread_parser);
+    try {
+      for (size_t index = next.fetch_add(1, std::memory_order_relaxed);
+           index < count; index = next.fetch_add(1, std::memory_order_relaxed))
+        batch.run(index, thread_parser);
+    } catch (...) {
+      const std::scoped_lock lock(failure_mutex);
+      if (!failure) failure = std::current_exception();
+    }
   };
   std::vector<std::thread> threads;
   threads.reserve(extra_parsers.size());
-  for (TSParser* extra : extra_parsers) threads.emplace_back(worker, extra);
+  for (TSParser* extra : extra_parsers) {
+    try {
+      threads.emplace_back(worker, extra);
+    } catch (const std::system_error&) {
+      break;
+    }
+  }
   worker(parser);
   for (auto& thread : threads) thread.join();
+  if (failure) std::rethrow_exception(failure);
 }
 
 void merge_file_result(FileAnalyzeResult& result, bool& had_failure,
@@ -510,7 +527,19 @@ void analyze_source_files(std::vector<std::string>& files,
     if (extra == nullptr) break;
     extra_parsers.push_back(extra);
   }
-  run_analysis_workers(batch, parser, extra_parsers);
+  try {
+    run_analysis_workers(batch, parser, extra_parsers);
+  } catch (const std::exception& error) {
+    for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
+    cli_helpers::print_error(std::string("Analysis failed: ") + error.what());
+    had_failure = true;
+    return;
+  } catch (...) {
+    for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
+    cli_helpers::print_error("Analysis failed with an unknown error");
+    had_failure = true;
+    return;
+  }
   for (TSParser* extra : extra_parsers) ts_parser_delete(extra);
   for (auto& result : results)
     merge_file_result(result, had_failure, file_states, ignored_rows,

@@ -619,7 +619,10 @@ static bool test_sourcing() {
     std::error_code symlink_ec;
     std::filesystem::create_directory_symlink(root / "real", root / "link",
                                               symlink_ec);
-    if (!symlink_ec) {
+    if (symlink_ec) {
+      std::cerr << "Skipping ignore symlink assertions: "
+                << symlink_ec.message() << '\n';
+    } else {
       std::vector<ignore::RulesFile> stack;
       stack.push_back(ignore::load_rules_file(root / "link",
                                               root / "link" / ".gitignore",
@@ -636,8 +639,11 @@ static bool test_sourcing() {
       std::error_code file_ec;
       std::filesystem::create_symlink(root / "real" / "sub" / "a.py",
                                       root / "linked_a.py", file_ec);
-      if (!file_ec && ignore::match_path(stack, root / "linked_a.py", false) !=
-                        ignore::MatchResult::Ignored) {
+      if (file_ec) {
+        std::cerr << "Skipping symlinked ignore entry assertion: "
+                  << file_ec.message() << '\n';
+      } else if (ignore::match_path(stack, root / "linked_a.py", false) !=
+                 ignore::MatchResult::Ignored) {
         std::cerr << "Symlinked ignore entry mismatch\n";
         ok = false;
       }
@@ -3968,6 +3974,97 @@ static bool run_cache_tests() {
           "empty entries store should round-trip the new entry");
   }
 
+  {
+    ConfigTempDir dir("cache_escaped_whitespace");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    const std::string sibling =
+      R"("a\"b\\c\u00e9": {"targets": [], "functions": []})";
+    write_config_file(store,
+                      "{\n  \"entries\": {\n    " + sibling + "\n  }\n}");
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "whitespace store has no history");
+    const std::string updated = read_file(store);
+    check(updated.find(sibling) != std::string::npos,
+          "escaped pretty-printed sibling should stay untouched");
+    check(updated.find("\"complexity\":2") != std::string::npos,
+          "whitespace store should gain the new entry");
+  }
+
+  {
+    ConfigTempDir dir("cache_duplicate_keys");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    write_config_file(
+      store,
+      R"({"meta": 1, "meta": 2, "entries": {"k": {"targets": [], "functions": [], "updated_at": 1}, "k": {"targets": [], "functions": [], "updated_at": 2}}})");
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "duplicate key store has no history");
+    bool parsed_ok = false;
+    bool meta_ok = false;
+    bool dup_ok = false;
+    try {
+      const auto parsed = nlohmann::json::parse(read_file(store));
+      meta_ok = parsed.value("meta", 0) == 2;
+      const auto& entries = parsed["entries"];
+      dup_ok = entries.size() == 2 && entries.contains("k") &&
+               entries["k"]["updated_at"] == 2;
+      parsed_ok = true;
+    } catch (...) {
+      parsed_ok = false;
+    }
+    check(parsed_ok && meta_ok && dup_ok,
+          "duplicate keys should fall back to last-wins DOM parse");
+  }
+
+  {
+    ConfigTempDir dir("cache_entry_limit");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    std::string content = R"({"entries":{)";
+    for (int i = 0; i < 64; ++i) {
+      if (i > 0) content += ',';
+      content += R"("k)" + std::to_string(i) +
+                 R"(":{"targets":[],"functions":[],"updated_at":)" +
+                 std::to_string(i) + "}";
+    }
+    content += "}}";
+    write_config_file(store, content);
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "full store has no matching history");
+    bool count_ok = false;
+    bool target_ok = false;
+    try {
+      const auto parsed = nlohmann::json::parse(read_file(store));
+      count_ok = parsed["entries"].size() == 64;
+      target_ok =
+        read_file(store).find("\"complexity\":2") != std::string::npos;
+    } catch (...) {
+      count_ok = false;
+    }
+    check(count_ok && target_ok,
+          "65th entry should prune through the DOM path");
+  }
+
+  {
+    ConfigTempDir dir("cache_oversize_store");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    constexpr std::size_t kOversize =
+      static_cast<std::size_t>(32) * 1024u * 1024u;
+    write_config_file(store, std::string(kOversize + 1, ' '));
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "oversized store has no history");
+    const std::string rewritten = read_file(store);
+    check(rewritten.size() < kOversize &&
+            rewritten.find("\"complexity\":2") != std::string::npos,
+          "oversized store should be replaced with a bounded store");
+  }
+
   return ok;
 }
 
@@ -4444,6 +4541,41 @@ static bool run_cli_tests() {
             cpp_template.removable_ignores.size() == 1 &&
             cpp_template.removable_ignores[0].function == "f",
           "cpp template marker reporting");
+    auto c_ignored = analyze_lang(
+      "// cognity: ignore\nint f(int x) {\n  if (x) return 1;\n"
+      "  return 0;\n}\nint g(int x) {\n  if (x) return 1;\n  return 0;\n}\n",
+      Language::C, "a.c", false, true, 15);
+    check(c_ignored.functions.size() == 1 &&
+            c_ignored.functions[0].name == "g" &&
+            c_ignored.ignored_locations.size() == 1 &&
+            c_ignored.ignored_locations[0].line == 2 &&
+            c_ignored.removable_ignores.size() == 1 &&
+            c_ignored.removable_ignores[0].function == "f",
+          "c marker reporting");
+    auto rust_ignored = analyze_lang(
+      "// cognity: ignore\nfn f(x: i32) -> i32 {\n"
+      "    if x > 0 { 1 } else { 0 }\n}\n"
+      "fn g(x: i32) -> i32 {\n    if x > 0 { 1 } else { 0 }\n}\n",
+      Language::Rust, "a.rs", false, true, 15);
+    check(rust_ignored.functions.size() == 1 &&
+            rust_ignored.functions[0].name == "g" &&
+            rust_ignored.ignored_locations.size() == 1 &&
+            rust_ignored.ignored_locations[0].line == 2 &&
+            rust_ignored.removable_ignores.size() == 1 &&
+            rust_ignored.removable_ignores[0].function == "f",
+          "rust marker reporting");
+    auto tsx_ignored = analyze_lang(
+      "// cognity: ignore\nconst F = (x: number) => {\n"
+      "  if (x) return 1;\n  return 0;\n};\n"
+      "const G = (x: number) => {\n  if (x) return 1;\n  return 0;\n};\n",
+      Language::TypeScript, "a.tsx", false, true, 15);
+    check(tsx_ignored.functions.size() == 1 &&
+            tsx_ignored.functions[0].name == "G" &&
+            tsx_ignored.ignored_locations.size() == 1 &&
+            tsx_ignored.ignored_locations[0].line == 2 &&
+            tsx_ignored.removable_ignores.size() == 1 &&
+            tsx_ignored.removable_ignores[0].function == "F",
+          "tsx marker reporting");
   }
 
   {

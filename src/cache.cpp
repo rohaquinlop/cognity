@@ -254,9 +254,8 @@ struct CacheStore {
   }
 
   void prune(const std::string& keep_key, std::size_t max_bytes) {
-    std::size_t bytes = 0;
-    for (const auto& [key, value] : entries) bytes += value.dump().size();
-    if (entries.size() <= kMaxCacheEntries && bytes <= max_bytes) return;
+    if (entries.size() <= kMaxCacheEntries && serialize().size() <= max_bytes)
+      return;
     std::vector<std::pair<double, std::string>> order;
     order.reserve(entries.size());
     for (const auto& [key, value] : entries)
@@ -266,15 +265,18 @@ struct CacheStore {
       return left.second < right.second;
     });
     if (order.size() > kMaxCacheEntries) order.resize(kMaxCacheEntries);
-    std::map<std::string, json> kept;
-    std::size_t kept_bytes = 0;
+    const auto original = entries;
+    entries.clear();
+    bool full = false;
     for (const auto& [stamp, key] : order) {
       (void)stamp;
-      const auto& value = entries[key];
-      kept_bytes += value.dump().size();
-      if (key == keep_key || kept_bytes <= max_bytes) kept[key] = value;
+      if (full && key != keep_key) continue;
+      entries[key] = original.at(key);
+      if (key != keep_key && serialize().size() > max_bytes) {
+        entries.erase(key);
+        full = true;
+      }
     }
-    entries = std::move(kept);
   }
 
   [[nodiscard]] std::string serialize() const {
@@ -504,6 +506,7 @@ struct JsonSpan {
 
 struct StoreMember {
   std::string key;
+  JsonSpan key_span;
   JsonSpan value;
 };
 
@@ -652,6 +655,7 @@ constexpr int kMaxJsonScanDepth = 64;
 bool skip_json_value(const std::string& text, std::size_t& pos, int depth);
 
 bool scan_object_entry(const std::string& text, std::size_t& pos, int depth) {
+  skip_json_space(text, pos);
   if (!scan_json_string(text, pos)) return false;
   if (!expect_json_char(text, pos, ':')) return false;
   return skip_json_value(text, pos, depth + 1);
@@ -719,13 +723,16 @@ bool has_store_member(const StoreScan& scan, const std::string& key) {
 bool scan_entries_member(const std::string& text, std::size_t& pos,
                          StoreMember& member) {
   skip_json_space(text, pos);
+  const std::size_t key_begin = pos;
   auto key = scan_json_key(text, pos);
   if (!key.has_value()) return false;
+  const std::size_t key_end = pos;
   if (!expect_json_char(text, pos, ':')) return false;
   skip_json_space(text, pos);
   const std::size_t begin = pos;
   if (!skip_json_value(text, pos, 0)) return false;
   member = StoreMember{.key = std::move(*key),
+                       .key_span = JsonSpan{.begin = key_begin, .end = key_end},
                        .value = JsonSpan{.begin = begin, .end = pos}};
   return true;
 }
@@ -784,6 +791,10 @@ JsonItemEnd consume_top_level_member(const std::string& text, std::size_t& pos,
   return consume_json_item_end(text, pos, '}');
 }
 
+// The scanner checks JSON grammar but treats string bytes as opaque: it does
+// not validate UTF-8, surrogate pairs, or floating-point range. Cognity is the
+// only writer of this store, so these edge cases only arrive through external
+// edits and are preserved rather than repaired.
 StoreScan scan_store(const std::string& text) {
   StoreScan scan;
   std::size_t pos = 0;
@@ -903,11 +914,25 @@ std::optional<std::string> updated_store_text(const std::string& content,
     updated.replace(member->value.begin, length, entry_text);
     return updated;
   }
-  std::string insertion = json(cache_key).dump() + ":" + entry_text;
-  if (!scan.members.empty()) insertion.insert(0, ",");
+  const std::string packed = json(cache_key).dump() + ":" + entry_text;
+  const StoreMember* next = nullptr;
+  for (const auto& candidate : scan.members) {
+    if (candidate.key > cache_key) {
+      next = &candidate;
+      break;
+    }
+  }
+  std::string insertion = packed;
+  std::size_t insert_at = scan.entries.end - 1;
+  if (next != nullptr) {
+    insertion.push_back(',');
+    insert_at = next->key_span.begin;
+  } else if (!scan.members.empty()) {
+    insertion.insert(0, ",");
+  }
   if (content.size() + insertion.size() > kMaxCacheBytes) return std::nullopt;
   std::string updated = content;
-  updated.insert(scan.entries.end - 1, insertion);
+  updated.insert(insert_at, insertion);
   return updated;
 }
 

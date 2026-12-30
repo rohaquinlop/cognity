@@ -1073,18 +1073,19 @@ class Coverage {
     return ancestors;
   }
 
-  static void push_nested_rules(const fs::path& directory,
-                                const fs::path& relative,
-                                std::vector<ignore::RulesFile>& stack) {
+  static std::vector<ignore::RulesFile> build_ignore_stack(
+    const fs::path& directory, const fs::path& relative_parent) {
+    std::vector<ignore::RulesFile> stack;
+    const auto ancestors = ancestor_directories(directory);
+    for (const auto& ancestor : ancestors) push_rules(ancestor, stack);
+    push_rules(directory, stack);
     fs::path current = directory;
-    for (auto it = relative.begin(); it != relative.end(); ++it) {
-      auto next = it;
-      ++next;
-      if (next == relative.end()) break;
-      current /= *it;
+    for (const auto& part : relative_parent) {
+      current /= part;
       std::error_code ec;
       if (fs::is_directory(current, ec) && !ec) push_rules(current, stack);
     }
+    return stack;
   }
 
   static bool relative_hits_ignored(
@@ -1105,19 +1106,24 @@ class Coverage {
 
   [[nodiscard]] bool ignore_rules_hide(const fs::path& directory,
                                        const fs::path& file) const {
-    std::vector<ignore::RulesFile> stack;
-    const auto ancestors = ancestor_directories(directory);
-    for (const auto& ancestor : ancestors) push_rules(ancestor, stack);
-    push_rules(directory, stack);
     const fs::path relative = file.lexically_relative(directory);
     if (relative.empty() || relative.is_absolute()) return false;
-    push_nested_rules(directory, relative, stack);
-    return relative_hits_ignored(directory, relative, stack);
+    const fs::path parent = relative.parent_path();
+    const std::string key = slashed(directory) + "|" + slashed(parent);
+    auto it = ignore_stack_cache_.find(key);
+    if (it == ignore_stack_cache_.end()) {
+      it =
+        ignore_stack_cache_.emplace(key, build_ignore_stack(directory, parent))
+          .first;
+    }
+    return relative_hits_ignored(directory, relative, it->second);
   }
 
   fs::path invocation_;
   std::vector<Entry> entries_;
   std::vector<std::string> excludes_;
+  mutable std::map<std::string, std::vector<ignore::RulesFile>>
+    ignore_stack_cache_;
   std::vector<Language> languages_;
 };
 
