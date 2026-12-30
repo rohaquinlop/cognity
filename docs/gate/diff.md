@@ -55,7 +55,7 @@ functions report as NEW. Git warnings go to stderr.
 ## Reports
 
 `--failed` lists only functions the active gate fails. Console rows mark
-functions above the threshold that pass a gate as `ALLOWED`.
+functions above the threshold that pass a gate as `PASSED (ALLOWED)`.
 
 Diff runs add `baselineState` to SARIF results. When the diff decides the exit
 code, SARIF levels and GitLab severities mark failing and allowed findings.

@@ -96,6 +96,26 @@ string(FIND "${COG_OUT}" "${esc}" color_pos)
 if(NOT color_pos EQUAL -1)
   message(FATAL_ERROR "color no output should not include ANSI codes: ${COG_OUT}")
 endif()
+require_contains("${COG_OUT}" " cognity " "console header rule")
+require_contains("${COG_OUT}" "    live:1  3  PASSED" "console row")
+require_contains("${COG_OUT}" "All functions are within the allowed complexity."
+  "console clean summary")
+require_contains("${COG_OUT}" "Analysis completed" "console footer rule")
+
+run_cog("${work_dir}" sample.py --color no --max-complexity-allowed 2)
+require_contains("${COG_OUT}" "    live:1  3  FAILED" "console failed row")
+require_contains("${COG_OUT}" "    ok:7  0  PASSED" "console passing row")
+require_contains("${COG_OUT}" "1 function exceeds the allowed complexity of 2."
+  "console failure summary")
+
+run_cog("${work_dir}" sample.py --color no --max-complexity-allowed 2
+  --ignore-complexity)
+require_absent("${COG_OUT}" "exceeds the allowed complexity" "ignore summary")
+require_absent("${COG_OUT}" "All functions are within" "ignore clean summary")
+
+run_cog("${work_dir}" sample.py --color no --max-complexity-allowed 2 --failed)
+require_contains("${COG_OUT}" "    live:1  3  FAILED" "console failed filter")
+require_absent("${COG_OUT}" "ok:7" "console failed filter hides passing")
 
 # Output formats and output paths.
 set(output_dir "${work_dir}/outputs")
