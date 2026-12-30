@@ -6160,6 +6160,11 @@ int main() {
     std::cerr << "Registry: Unknown or Count has an entry\n";
     ok = false;
   }
+  if (!language_comment_types(Language::Unknown).empty() ||
+      !language_comment_types(Language::Count).empty()) {
+    std::cerr << "Registry: Unknown or Count has comment types\n";
+    ok = false;
+  }
   for (Language lang :
        {Language::Python, Language::C, Language::Cpp, Language::JavaScript,
         Language::TypeScript, Language::Rust}) {

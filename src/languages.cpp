@@ -121,7 +121,8 @@ const LanguageInfo* language_info(Language lang) {
 
 std::span<const std::string_view> language_comment_types(Language lang) {
   const LanguageInfo* info = language_info(lang);
-  return info == nullptr ? kDefaultCommentTypes : info->comment_types;
+  if (info == nullptr) return {};
+  return info->comment_types;
 }
 
 Language language_from_token(std::string_view tok) {
