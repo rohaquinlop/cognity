@@ -13,6 +13,7 @@ on:
       - .github/workflows/release.yml
       - scripts/install.sh
       - tests/install_sh.sh
+      - tests/lsp_smoke.py
 
 permissions:
   contents: read
@@ -84,6 +85,7 @@ jobs:
           output="$(smoke-venv/bin/cognity smoke_sample.py --plain --color no)"
           grep -q "smoke_sample.py:1 f 1" <<< "$output"
           test -x smoke-venv/bin/cognity-lsp
+          python3 tests/lsp_smoke.py smoke-venv/bin/cognity-lsp
 
       - name: Build npm packages
         shell: bash
@@ -110,3 +112,4 @@ jobs:
           output="$(npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no)"
           grep -q "sample.py:1 f 1" <<< "$output"
           test -x npm-smoke/node_modules/.bin/cognity-lsp
+          python3 tests/lsp_smoke.py npm-smoke/node_modules/.bin/cognity-lsp

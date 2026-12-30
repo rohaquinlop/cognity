@@ -85,6 +85,7 @@ jobs:
           output="$(smoke-venv/bin/cognity smoke_sample.py --plain --color no)"
           grep -q "smoke_sample.py:1 f 1" <<< "$output"
           test -x smoke-venv/bin/cognity-lsp
+          python3 tests/lsp_smoke.py smoke-venv/bin/cognity-lsp
 
       - name: Build npm platform package
         shell: bash
@@ -179,6 +180,7 @@ jobs:
           output="$(smoke-venv/bin/cognity smoke_sample.py --plain --color no)"
           grep -q "smoke_sample.py:1 f 1" <<< "$output"
           test -x smoke-venv/bin/cognity-lsp
+          python3 tests/lsp_smoke.py smoke-venv/bin/cognity-lsp
 
       - name: Build npm platform package
         shell: bash
@@ -243,6 +245,7 @@ jobs:
           $out = & .\smoke-venv\Scripts\cognity.exe smoke_sample.py --plain --color no
           if (-not ($out -match 'smoke_sample\.py:1 f 1')) { throw "unexpected analysis: $out" }
           if (-not (Test-Path .\smoke-venv\Scripts\cognity-lsp.exe)) { throw "missing cognity-lsp" }
+          python tests/lsp_smoke.py .\smoke-venv\Scripts\cognity-lsp.exe
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -436,6 +439,7 @@ jobs:
           output="$(npm-smoke/node_modules/.bin/cognity npm-smoke/sample.py --plain --color no)"
           grep -q "sample.py:1 f 1" <<< "$output"
           test -x npm-smoke/node_modules/.bin/cognity-lsp
+          python3 tests/lsp_smoke.py npm-smoke/node_modules/.bin/cognity-lsp
 
       - name: Publish npm packages
         shell: bash
