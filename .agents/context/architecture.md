@@ -37,7 +37,7 @@ nesting without knowing the source language.
 | Language registry | `src/languages.cpp`, `include/languages.h` | One entry per `Language`; `static_assert` requires completeness |
 | Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h` | Paths, `.gitignore`, excludes |
 | CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/main.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h` | Flags, `cognity.toml`, exit codes |
-| Output | `src/output.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
+| Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
 | Tests | `tests/test_complexity.cpp`, `tests/src/<lang>/` | Fixture totals, rule maps, coverage gate |
 | Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
 

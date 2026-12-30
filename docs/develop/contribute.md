@@ -58,8 +58,8 @@ file -> sourcing (language, ignore files, excludes)
 - `src/cognitive_complexity.cpp` holds the shared scoring rules.
 - `src/languages.cpp` is the single language registry.
 - `src/sourcing.cpp`, `src/gitignore.cpp`, `src/config.cpp`,
-  `src/cli_arguments.cpp`, and `src/output.cpp` own file discovery, config,
-  CLI, and output.
+  `src/cli_arguments.cpp`, `src/output.cpp`, and `src/console.cpp` own file
+  discovery, config, CLI, and output.
 
 ## Rules for changes
 
