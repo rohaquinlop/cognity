@@ -54,7 +54,7 @@ nesting without knowing the source language.
 - Test fixtures under `tests/src/` are analyzer inputs. They are never
   formatted and never edited to make a test pass.
 - `src/languages.cpp` is the only language registry. Every `Language` value
-  needs tokens, extensions, a grammar, and a builder.
+  needs tokens, extensions, comment types, a grammar, and a builder.
 - New language checklist:
   - Add `Language` value in `include/gsg.h` and a full entry in
     `src/languages.cpp`.
@@ -64,7 +64,7 @@ nesting without knowing the source language.
   - Add `COGNITY_NODE_TYPES_*` and a `coverage_cases()` row. The gate expands
     `statement` supertypes plus `extra_types` and `extra_prefixes` from
     `node-types.json`. Add clause and expression cases to `construct_cases()`.
-  - Add tokens and extensions to the registry tests.
+  - Add tokens, extensions, and comment types to the registry tests.
 - New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
   it. `cognity_tests` omits `main.cpp`, `output.cpp`, and `sourcing.cpp`.
 - Includes use relative paths such as `"../include/x.h"`.
