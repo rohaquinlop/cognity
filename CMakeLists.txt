@@ -256,6 +256,7 @@ target_link_libraries(cognity_tests PRIVATE
   ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
+  Threads::Threads
 )
 target_compile_definitions(cognity_tests PRIVATE ${COGNITY_NODE_TYPES_DEFS}
   COGNITY_VERSION="${PROJECT_VERSION}")
