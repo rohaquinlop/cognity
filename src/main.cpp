@@ -948,7 +948,7 @@ bool update_rows_for_display(
   const std::optional<PreviousFunctions>& previous_functions) {
   bool display_ok = true;
   const std::string delta_glyph =
-    report::console_uses_unicode() ? "\xCE\x94" : "delta";
+    report::console_glyph(report::console_uses_unicode(), "\xCE\x94", "delta");
   for (auto& row : all_rows) {
     const auto key_it = row_keys.find({row.file, row.fn.name, row.fn.row});
     const std::string key =
