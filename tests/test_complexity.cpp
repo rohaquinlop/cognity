@@ -6255,6 +6255,7 @@ int main() {
                                                  builder_types.end());
     std::ranges::sort(sorted_registry);
     std::ranges::sort(sorted_builder);
+    // Multiset comparison: duplicate comment types count as a mismatch.
     if (sorted_registry != sorted_builder) {
       std::cerr << "Registry: comment_types does not match the builder for "
                 << language_name(lang) << "\n";
