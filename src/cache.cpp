@@ -459,8 +459,10 @@ void read_bounded_file(const fs::path& cache_file, std::string& content) {
   if (ec || size > kMaxCacheBytes) return;
   std::ifstream in(cache_file, std::ios::binary);
   if (!in.is_open()) return;
-  content.assign((std::istreambuf_iterator<char>(in)),
-                 std::istreambuf_iterator<char>());
+  content.resize(static_cast<std::size_t>(size));
+  if (size == 0) return;
+  in.read(content.data(), static_cast<std::streamsize>(size));
+  content.resize(static_cast<std::size_t>(in.gcount()));
 }
 
 bool read_cache_content(const fs::path& cache_file, std::string& content) {
@@ -495,6 +497,439 @@ json make_cache_entry(const json& targets_json, const json& functions_json) {
   return entry;
 }
 
+struct JsonSpan {
+  std::size_t begin{0};
+  std::size_t end{0};
+};
+
+struct StoreMember {
+  std::string key;
+  JsonSpan value;
+};
+
+struct StoreScan {
+  bool valid{false};
+  JsonSpan entries;
+  std::vector<StoreMember> members;
+};
+
+bool json_char_at(const std::string& text, std::size_t pos, char expected) {
+  return pos < text.size() && text[pos] == expected;
+}
+
+bool is_json_space_char(char c) {
+  switch (c) {
+    case ' ':
+    case '\t':
+    case '\n':
+    case '\r':
+      return true;
+    default:
+      return false;
+  }
+}
+
+void skip_json_space(const std::string& text, std::size_t& pos) {
+  while (pos < text.size() && is_json_space_char(text[pos])) ++pos;
+}
+
+bool expect_json_char(const std::string& text, std::size_t& pos,
+                      char expected) {
+  skip_json_space(text, pos);
+  if (!json_char_at(text, pos, expected)) return false;
+  ++pos;
+  return true;
+}
+
+bool is_hex_digit(char c) {
+  if (c >= '0' && c <= '9') return true;
+  if (c >= 'a' && c <= 'f') return true;
+  return c >= 'A' && c <= 'F';
+}
+
+bool scan_json_escape(const std::string& text, std::size_t& pos) {
+  const char esc = text[pos];
+  ++pos;
+  if (esc == 'u') {
+    if (pos + 4 > text.size()) return false;
+    for (std::size_t i = 0; i < 4; ++i)
+      if (!is_hex_digit(text[pos + i])) return false;
+    pos += 4;
+    return true;
+  }
+  switch (esc) {
+    case '"':
+    case '\\':
+    case '/':
+    case 'b':
+    case 'f':
+    case 'n':
+    case 'r':
+    case 't':
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool scan_json_string(const std::string& text, std::size_t& pos) {
+  if (!json_char_at(text, pos, '"')) return false;
+  ++pos;
+  while (pos < text.size()) {
+    const auto ch = static_cast<unsigned char>(text[pos]);
+    if (ch == '"') {
+      ++pos;
+      return true;
+    }
+    if (ch < 0x20) return false;
+    if (ch != '\\') {
+      ++pos;
+      continue;
+    }
+    ++pos;
+    if (pos >= text.size()) return false;
+    if (!scan_json_escape(text, pos)) return false;
+  }
+  return false;
+}
+
+enum class JsonItemEnd : std::uint8_t { More, Done, Invalid };
+
+JsonItemEnd consume_json_item_end(const std::string& text, std::size_t& pos,
+                                  char close) {
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, close)) {
+    ++pos;
+    return JsonItemEnd::Done;
+  }
+  if (!json_char_at(text, pos, ',')) return JsonItemEnd::Invalid;
+  ++pos;
+  return JsonItemEnd::More;
+}
+
+bool scan_json_word(const std::string& text, std::size_t& pos,
+                    std::string_view word) {
+  if (pos + word.size() > text.size()) return false;
+  if (text.compare(pos, word.size(), word) != 0) return false;
+  pos += word.size();
+  return true;
+}
+
+bool scan_json_digits(const std::string& text, std::size_t& pos) {
+  const std::size_t start = pos;
+  while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+  return pos > start;
+}
+
+bool scan_json_number(const std::string& text, std::size_t& pos) {
+  if (json_char_at(text, pos, '-')) ++pos;
+  if (json_char_at(text, pos, '0')) {
+    ++pos;
+  } else if (!scan_json_digits(text, pos)) {
+    return false;
+  }
+  if (json_char_at(text, pos, '.')) {
+    ++pos;
+    if (!scan_json_digits(text, pos)) return false;
+  }
+  if (json_char_at(text, pos, 'e') || json_char_at(text, pos, 'E')) {
+    ++pos;
+    if (json_char_at(text, pos, '+') || json_char_at(text, pos, '-')) ++pos;
+    if (!scan_json_digits(text, pos)) return false;
+  }
+  return true;
+}
+
+bool scan_json_primitive(const std::string& text, std::size_t& pos) {
+  if (scan_json_word(text, pos, "true")) return true;
+  if (scan_json_word(text, pos, "false")) return true;
+  if (scan_json_word(text, pos, "null")) return true;
+  return scan_json_number(text, pos);
+}
+
+constexpr int kMaxJsonScanDepth = 64;
+
+bool skip_json_value(const std::string& text, std::size_t& pos, int depth);
+
+bool scan_object_entry(const std::string& text, std::size_t& pos, int depth) {
+  if (!scan_json_string(text, pos)) return false;
+  if (!expect_json_char(text, pos, ':')) return false;
+  return skip_json_value(text, pos, depth + 1);
+}
+
+bool scan_json_object(const std::string& text, std::size_t& pos, int depth) {
+  if (depth > kMaxJsonScanDepth) return false;
+  ++pos;
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, '}')) {
+    ++pos;
+    return true;
+  }
+  while (true) {
+    if (!scan_object_entry(text, pos, depth)) return false;
+    const JsonItemEnd end = consume_json_item_end(text, pos, '}');
+    if (end == JsonItemEnd::Done) return true;
+    if (end == JsonItemEnd::Invalid) return false;
+  }
+}
+
+bool scan_json_array(const std::string& text, std::size_t& pos, int depth) {
+  if (depth > kMaxJsonScanDepth) return false;
+  ++pos;
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, ']')) {
+    ++pos;
+    return true;
+  }
+  while (true) {
+    if (!skip_json_value(text, pos, depth + 1)) return false;
+    const JsonItemEnd end = consume_json_item_end(text, pos, ']');
+    if (end == JsonItemEnd::Done) return true;
+    if (end == JsonItemEnd::Invalid) return false;
+  }
+}
+
+bool skip_json_value(const std::string& text, std::size_t& pos, int depth) {
+  skip_json_space(text, pos);
+  if (pos >= text.size()) return false;
+  const char c = text[pos];
+  if (c == '"') return scan_json_string(text, pos);
+  if (c == '{') return scan_json_object(text, pos, depth);
+  if (c == '[') return scan_json_array(text, pos, depth);
+  return scan_json_primitive(text, pos);
+}
+
+std::optional<std::string> scan_json_key(const std::string& text,
+                                         std::size_t& pos) {
+  const std::size_t begin = pos;
+  if (!scan_json_string(text, pos)) return std::nullopt;
+  try {
+    return json::parse(text.substr(begin, pos - begin)).get<std::string>();
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+bool has_store_member(const StoreScan& scan, const std::string& key) {
+  for (const auto& member : scan.members)
+    if (member.key == key) return true;
+  return false;
+}
+
+bool scan_entries_member(const std::string& text, std::size_t& pos,
+                         StoreMember& member) {
+  skip_json_space(text, pos);
+  auto key = scan_json_key(text, pos);
+  if (!key.has_value()) return false;
+  if (!expect_json_char(text, pos, ':')) return false;
+  skip_json_space(text, pos);
+  const std::size_t begin = pos;
+  if (!skip_json_value(text, pos, 0)) return false;
+  member = StoreMember{.key = std::move(*key),
+                       .value = JsonSpan{.begin = begin, .end = pos}};
+  return true;
+}
+
+bool scan_entries_object(const std::string& text, std::size_t& pos,
+                         StoreScan& scan) {
+  if (!json_char_at(text, pos, '{')) return false;
+  scan.entries.begin = pos;
+  ++pos;
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, '}')) {
+    ++pos;
+    scan.entries.end = pos;
+    return true;
+  }
+  while (true) {
+    StoreMember member;
+    if (!scan_entries_member(text, pos, member)) return false;
+    if (has_store_member(scan, member.key)) return false;
+    scan.members.push_back(std::move(member));
+    const JsonItemEnd end = consume_json_item_end(text, pos, '}');
+    if (end == JsonItemEnd::Done) {
+      scan.entries.end = pos;
+      return true;
+    }
+    if (end == JsonItemEnd::Invalid) return false;
+  }
+}
+
+bool record_json_key(std::vector<std::string>& keys, const std::string& key) {
+  if (std::ranges::find(keys, key) != keys.end()) return false;
+  keys.push_back(key);
+  return true;
+}
+
+bool scan_top_level_member(const std::string& text, std::size_t& pos,
+                           StoreScan& scan, bool& has_entries,
+                           std::vector<std::string>& keys) {
+  skip_json_space(text, pos);
+  auto key = scan_json_key(text, pos);
+  if (!key.has_value()) return false;
+  if (!record_json_key(keys, *key)) return false;
+  if (!expect_json_char(text, pos, ':')) return false;
+  skip_json_space(text, pos);
+  if (*key != "entries") return skip_json_value(text, pos, 0);
+  if (!scan_entries_object(text, pos, scan)) return false;
+  has_entries = true;
+  return true;
+}
+
+JsonItemEnd consume_top_level_member(const std::string& text, std::size_t& pos,
+                                     StoreScan& scan, bool& has_entries,
+                                     std::vector<std::string>& keys) {
+  if (!scan_top_level_member(text, pos, scan, has_entries, keys))
+    return JsonItemEnd::Invalid;
+  return consume_json_item_end(text, pos, '}');
+}
+
+StoreScan scan_store(const std::string& text) {
+  StoreScan scan;
+  std::size_t pos = 0;
+  skip_json_space(text, pos);
+  if (!json_char_at(text, pos, '{')) return StoreScan{};
+  ++pos;
+  skip_json_space(text, pos);
+  if (json_char_at(text, pos, '}')) return StoreScan{};
+  bool has_entries = false;
+  std::vector<std::string> keys;
+  while (true) {
+    const JsonItemEnd end =
+      consume_top_level_member(text, pos, scan, has_entries, keys);
+    if (end == JsonItemEnd::Done) break;
+    if (end == JsonItemEnd::Invalid) return StoreScan{};
+  }
+  skip_json_space(text, pos);
+  if (pos != text.size()) return StoreScan{};
+  if (!has_entries) return StoreScan{};
+  scan.valid = true;
+  return scan;
+}
+
+std::optional<json> parse_store_entry(const std::string& text, JsonSpan span) {
+  try {
+    return json::parse(text.substr(span.begin, span.end - span.begin));
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+const StoreMember* find_store_member(const StoreScan& scan,
+                                     const std::string& key) {
+  for (const auto& member : scan.members)
+    if (member.key == key) return &member;
+  return nullptr;
+}
+
+bool json_string_field(const json& item, const char* key,
+                       const std::string& expected) {
+  const auto it = item.find(key);
+  return it != item.end() && it->is_string() &&
+         it->get<std::string>() == expected;
+}
+
+bool complexity_matches(const json& value, unsigned int complexity) {
+  const auto expected = static_cast<unsigned long long>(complexity);
+  if (value.is_number_unsigned())
+    return value.get<unsigned long long>() == expected;
+  if (value.is_number_integer()) {
+    const auto number = value.get<long long>();
+    if (number < 0) return false;
+    return std::cmp_equal(number, expected);
+  }
+  return value.is_number_float() &&
+         value.get<double>() == static_cast<double>(complexity);
+}
+
+bool function_item_matches(const json& item, const FileComplexity& file,
+                           const FunctionComplexity& function) {
+  if (!item.is_object() || item.size() != 4) return false;
+  if (!json_string_field(item, "path", file.path)) return false;
+  if (!json_string_field(item, "file_name", file.file_name)) return false;
+  if (!json_string_field(item, "function_name", function.name)) return false;
+  const auto it = item.find("complexity");
+  return it != item.end() && complexity_matches(*it, function.complexity);
+}
+
+bool targets_match(const json& entry, const std::vector<std::string>& targets) {
+  const auto it = entry.find("targets");
+  if (it == entry.end() || !it->is_array() || it->size() != targets.size())
+    return false;
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    if (!(*it)[i].is_string() || (*it)[i].get<std::string>() != targets[i])
+      return false;
+  }
+  return true;
+}
+
+bool functions_match(const json& entry,
+                     const std::vector<FileComplexity>& files) {
+  const auto it = entry.find("functions");
+  if (it == entry.end() || !it->is_array()) return false;
+  std::size_t index = 0;
+  for (const auto& file : files) {
+    for (const auto& function : file.functions) {
+      if (index >= it->size()) return false;
+      if (!function_item_matches((*it)[index], file, function)) return false;
+      ++index;
+    }
+  }
+  return index == it->size();
+}
+
+bool entry_matches(const json& entry, const std::vector<std::string>& targets,
+                   const std::vector<FileComplexity>& files) {
+  return entry.is_object() && targets_match(entry, targets) &&
+         functions_match(entry, files);
+}
+
+std::optional<std::string> updated_store_text(const std::string& content,
+                                              const StoreScan& scan,
+                                              const StoreMember* member,
+                                              const std::string& cache_key,
+                                              const json& targets_json,
+                                              const json& functions_json) {
+  const json entry = make_cache_entry(targets_json, functions_json);
+  const std::string entry_text = entry.dump();
+  const std::size_t entry_count =
+    scan.members.size() + (member == nullptr ? 1u : 0u);
+  if (entry_count > kMaxCacheEntries) return std::nullopt;
+  if (member != nullptr) {
+    const auto length = member->value.end - member->value.begin;
+    if (content.size() - length + entry_text.size() > kMaxCacheBytes)
+      return std::nullopt;
+    std::string updated = content;
+    updated.replace(member->value.begin, length, entry_text);
+    return updated;
+  }
+  std::string insertion = json(cache_key).dump() + ":" + entry_text;
+  if (!scan.members.empty()) insertion.insert(0, ",");
+  if (content.size() + insertion.size() > kMaxCacheBytes) return std::nullopt;
+  std::string updated = content;
+  updated.insert(scan.entries.end - 1, insertion);
+  return updated;
+}
+
+std::optional<PreviousFunctions> store_via_dom(
+  const fs::path& cache_file, const std::string& content,
+  const std::string& cache_key, const std::vector<std::string>& normalized,
+  const std::vector<FileComplexity>& files) {
+  CacheStore store = CacheStore::parse(content);
+  const auto previous_entry = store.entry(cache_key);
+  std::optional<PreviousFunctions> previous_map;
+  if (previous_entry.has_value())
+    previous_map = load_previous_map(*previous_entry);
+  const json targets_json = targets_to_json(normalized);
+  const json functions_json = collect_functions(files);
+  if (!entry_unchanged(previous_entry, targets_json, functions_json)) {
+    store.insert(cache_key, make_cache_entry(targets_json, functions_json));
+    store.prune(cache_key, kMaxCacheBytes);
+    write_atomic(cache_file, store.serialize());
+  }
+  return previous_map;
+}
+
 }  // namespace
 
 std::string blake2b_128_hex(const std::string& input) {
@@ -517,17 +952,25 @@ std::optional<PreviousFunctions> remember_previous_functions(
   if (!ensure_cache_dir(cache_dir_path, compat_complexipy)) return std::nullopt;
   std::string content;
   if (!read_cache_content(cache_file, content)) return std::nullopt;
-  CacheStore store = CacheStore::parse(content);
-  const auto previous_entry = store.entry(cache_key);
+
+  const StoreScan scan = scan_store(content);
+  if (!scan.valid)
+    return store_via_dom(cache_file, content, cache_key, normalized, files);
+  const StoreMember* member = find_store_member(scan, cache_key);
+  std::optional<json> previous_entry;
+  if (member != nullptr)
+    previous_entry = parse_store_entry(content, member->value);
   std::optional<PreviousFunctions> previous_map;
   if (previous_entry.has_value())
     previous_map = load_previous_map(*previous_entry);
-  const json targets_json = targets_to_json(normalized);
-  const json functions_json = collect_functions(files);
-  if (!entry_unchanged(previous_entry, targets_json, functions_json)) {
-    store.insert(cache_key, make_cache_entry(targets_json, functions_json));
-    store.prune(cache_key, kMaxCacheBytes);
-    write_atomic(cache_file, store.serialize());
-  }
+  if (previous_entry.has_value() &&
+      entry_matches(*previous_entry, normalized, files))
+    return previous_map;
+  const auto updated =
+    updated_store_text(content, scan, member, cache_key,
+                       targets_to_json(normalized), collect_functions(files));
+  if (!updated.has_value())
+    return store_via_dom(cache_file, content, cache_key, normalized, files);
+  write_atomic(cache_file, *updated);
   return previous_map;
 }

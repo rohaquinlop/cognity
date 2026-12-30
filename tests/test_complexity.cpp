@@ -3871,6 +3871,103 @@ static bool run_cache_tests() {
           "compat cache readme text");
   }
 
+  {
+    ConfigTempDir dir("cache_multi_entry");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    (void)remember_previous_functions(dir.path.string(), {"other.py"},
+                                      make_files(), std::nullopt);
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    auto updated_files = make_files();
+    updated_files[0].functions[0].complexity = 5;
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, updated_files, std::nullopt);
+    check(previous.has_value() && previous->size() == 1 &&
+            previous->begin()->second == 2,
+          "multi entry previous map should return the old score");
+    const std::string updated = read_file(store);
+    int old_scores = 0;
+    int new_scores = 0;
+    bool parsed_store = false;
+    std::size_t entry_count = 0;
+    try {
+      const auto parsed = nlohmann::json::parse(updated);
+      const auto entries = parsed.find("entries");
+      if (entries != parsed.end() && entries->is_object()) {
+        parsed_store = true;
+        entry_count = entries->size();
+        for (const auto& item : *entries) {
+          if (!item.is_object()) continue;
+          const auto functions = item.find("functions");
+          if (functions == item.end() || !functions->is_array() ||
+              functions->empty())
+            continue;
+          const auto& first = *functions->begin();
+          const auto complexity = first.find("complexity");
+          if (complexity == first.end()) continue;
+          if (*complexity == 2) ++old_scores;
+          if (*complexity == 5) ++new_scores;
+        }
+      }
+    } catch (...) {
+      parsed_store = false;
+    }
+    check(parsed_store && entry_count == 2,
+          "multi entry store should keep both target sets");
+    check(old_scores == 1 && new_scores == 1,
+          "multi entry store should update only the selected entry");
+    check(updated.find("\"complexity\":5") != std::string::npos,
+          "multi entry store should write the updated complexity");
+    const auto unchanged = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, updated_files, std::nullopt);
+    check(unchanged.has_value() && unchanged->begin()->second == 5,
+          "unchanged run should return the updated map");
+    check(read_file(store) == updated,
+          "unchanged multi entry store should stay byte-identical");
+  }
+
+  {
+    ConfigTempDir dir("cache_invalid_sibling");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    std::string text = read_file(store);
+    const std::string marker = "\"entries\": {";
+    const auto pos = text.find(marker);
+    check(pos != std::string::npos, "invalid sibling setup finds entries");
+    if (pos != std::string::npos)
+      text.insert(pos + marker.size(),
+                  R"("bad": {"targets": , "functions": []},)");
+    write_config_file(store, text);
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(),
+          "invalid sibling store should fall back and drop prior history");
+    const std::string rewritten = read_file(store);
+    check(rewritten.find("\"bad\"") == std::string::npos &&
+            rewritten.find("\"complexity\":2") != std::string::npos,
+          "invalid sibling store should be rewritten clean");
+  }
+
+  {
+    ConfigTempDir dir("cache_empty_entries");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    write_config_file(store, "{\n  \"entries\": {}\n}");
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "empty entries store has no history");
+    const std::string updated = read_file(store);
+    check(updated.find("\"complexity\":2") != std::string::npos,
+          "empty entries store should gain the new entry");
+    const auto again = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(again.has_value() && again->begin()->second == 2,
+          "empty entries store should round-trip the new entry");
+  }
+
   return ok;
 }
 
