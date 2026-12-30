@@ -57,7 +57,7 @@ cognity src/generated/file.py --exclude 'src/generated/**' --force-exclude
 # Only functions over the threshold
 cognity src --failed
 
-# Highest scores first
+# The 10 highest scores
 cognity src --top 10
 
 # Plain lines or no color
