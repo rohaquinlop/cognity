@@ -155,7 +155,8 @@ if(NOT top_a_count EQUAL 1)
   message(FATAL_ERROR "console top should print one header per file: ${COG_OUT}")
 endif()
 
-# Plain console runs over two files print one header per file.
+# Plain console runs over two files print one header per file. This guards
+# against regression; the --top case above proves the per-file regrouping.
 run_cog("${top_console_dir}" . --color no --max-complexity-allowed 15)
 require_contains("${COG_OUT}" "    f:1  10  PASSED" "console two-file row")
 require_contains("${COG_OUT}" "    g:1   5  PASSED" "console two-file other row")
