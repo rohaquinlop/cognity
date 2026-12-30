@@ -6,7 +6,7 @@ task to a builder or test agent.
 ## Data flow
 
 ```
-Per-file path, driven by the analysis_runner.cpp worker pool:
+Per-file analysis after sourcing, driven by the analysis_runner.cpp worker pool:
 file path
   → sourcing.cpp: extension filter, ignore files, excludes
   → languages.cpp: pick grammar and builder

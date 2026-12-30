@@ -20,6 +20,7 @@ std::optional<PreviousFunctions> remember_previous_functions(
   const std::vector<FileComplexity>& files,
   const std::optional<std::string>& cache_dir, bool compat_complexipy = false);
 
+// Explicit max_cache_bytes lets tests drive the byte-limit cache paths.
 std::optional<PreviousFunctions> remember_previous_functions(
   const std::string& invocation_path, const std::vector<std::string>& targets,
   const std::vector<FileComplexity>& files,

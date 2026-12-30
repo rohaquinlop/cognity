@@ -4175,15 +4175,26 @@ static bool run_cache_tests() {
     ConfigTempDir dir("cache_read_limit");
     write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
     const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
-    constexpr std::size_t kLimit = 4096;
-    write_config_file(store, std::string(kLimit + 1, ' '));
-    const auto previous = remember_previous_functions(
-      dir.path.string(), {"mod.py"}, make_files(), std::nullopt, false, kLimit);
-    check(!previous.has_value(), "store over byte limit has no history");
-    const std::string rewritten = read_file(store);
-    check(rewritten.size() <= kLimit &&
-            rewritten.find("\"complexity\":2") != std::string::npos,
-          "store over byte limit should be replaced with a bounded store");
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    bool guarded = false;
+    try {
+      auto parsed = nlohmann::json::parse(read_file(store));
+      parsed["pad"] = std::string(200, 'p');
+      const std::string seeded = parsed.dump();
+      write_config_file(store, seeded);
+      const auto previous =
+        remember_previous_functions(dir.path.string(), {"mod.py"}, make_files(),
+                                    std::nullopt, false, seeded.size() - 1);
+      const std::string rewritten = read_file(store);
+      guarded = !previous.has_value() &&
+                rewritten.find("\"pad\"") == std::string::npos &&
+                rewritten.find("\"complexity\":2") != std::string::npos;
+    } catch (...) {
+      guarded = false;
+    }
+    check(guarded,
+          "store over byte limit should discard history and rewrite bounded");
   }
 
   {
