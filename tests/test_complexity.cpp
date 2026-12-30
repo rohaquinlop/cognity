@@ -6178,10 +6178,12 @@ int main() {
     std::cerr << "Registry: Unknown or Count has an entry\n";
     ok = false;
   }
-  if (!language_comment_types(Language::Unknown).empty() ||
-      !language_comment_types(Language::Count).empty()) {
-    std::cerr << "Registry: Unknown or Count has comment types\n";
-    ok = false;
+  for (const auto invalid : {Language::Unknown, Language::Count}) {
+    if (!language_comment_types(invalid).empty()) {
+      std::cerr << "Registry: language " << static_cast<int>(invalid)
+                << " has comment types\n";
+      ok = false;
+    }
   }
   for (int i = 1; i < static_cast<int>(Language::Count); ++i) {
     const auto lang = static_cast<Language>(i);
