@@ -2,7 +2,7 @@
 
 Cognity stores per-function history in a cache directory. A normal run reports
 previous complexity as a delta note, for example `(last: 5, Δ = -2)` or
-`(new, Δ = +3)`. Console glyph fallbacks are in
+`(new, Δ = +3)`. Console fallbacks for the delta glyph are in
 [Console output](../run/output.md#console-and-plain-output).
 
 ```bash
