@@ -113,8 +113,5 @@ Read the issue for the full text. These decisions are constraints:
   and non-nested cases when nesting changes.
 - If a language cannot express a paper construct, do not invent an increment
   for a similar-looking node. Record the decision in the issue.
-
-## Rust mapping decisions
-
-Rust construct mappings live in `docs/reference/scoring.md` under "Rust
-mapping". Keep that page as the single owner.
+- Rust construct mappings live in `docs/reference/scoring.md` under "Rust
+  mapping". Keep that page as the single owner.
