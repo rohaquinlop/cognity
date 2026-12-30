@@ -4253,11 +4253,13 @@ static bool run_cache_tests() {
           "prune should keep the requested entry despite stale timestamps");
   }
 
-  {
+  try {
     const auto entry = []() {
-      return nlohmann::json{{"targets", nlohmann::json::array()},
-                            {"functions", nlohmann::json::array()},
-                            {"updated_at", 1}};
+      nlohmann::json value = nlohmann::json::object();
+      value["targets"] = nlohmann::json::array();
+      value["functions"] = nlohmann::json::array();
+      value["updated_at"] = 1;
+      return value;
     };
     CacheStore store;
     store.fields["pad"] = std::string(100, 'a');
@@ -4271,6 +4273,8 @@ static bool run_cache_tests() {
     check(store.entries.contains("keep") && store.entries.size() < 64 &&
             store.serialize().size() <= 300,
           "byte budget prune should drop entries to fit the store limit");
+  } catch (...) {
+    check(false, "byte budget prune should not throw");
   }
 
   return ok;
