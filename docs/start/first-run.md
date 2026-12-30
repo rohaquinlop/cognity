@@ -19,7 +19,18 @@ src/order.py:1 validate_order 3
 ```
 
 The plain line shows the file, the line, the function name, and its score.
-The default table adds an `(exceeds N)` note for failing functions.
+By default, the console report groups rows by file and marks each function
+`PASSED` or `FAILED`:
+
+```text
+$ cognity src --max-complexity-allowed 2
+─────────────────────────────────── cognity ───────────────────────────────────
+src/order.py
+    validate_order:1  3  FAILED
+
+1 function exceeds the allowed complexity of 2.
+───────────────────────────── Analysis completed ──────────────────────────────
+```
 
 ## Pick the scope
 

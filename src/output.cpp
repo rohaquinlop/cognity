@@ -19,7 +19,6 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
-#include <iomanip>
 #include <ranges>
 #include <utility>
 
@@ -432,38 +431,6 @@ void print_plan_block(const Row& row,
   }
 }
 
-static int decimal_digits(unsigned int value) {
-  int digits = 1;
-  while (value >= 10) {
-    value /= 10;
-    ++digits;
-  }
-  return digits;
-}
-
-struct TableWidths {
-  int file;
-  int fn;
-  int cc;
-};
-
-static TableWidths measure_table_widths(const std::vector<Row>& rows,
-                                        int max_fn_width) {
-  TableWidths widths{.file = 4, .fn = 8, .cc = 20};
-  for (const auto& r : rows) {
-    widths.file =
-      std::max(widths.file, static_cast<int>(escape_controls(r.file).size()));
-    std::string suffix = "@" + std::to_string(r.fn.row + 1);
-    widths.fn = std::max(
-      widths.fn,
-      static_cast<int>(escape_controls(r.fn.name).size() + suffix.size()));
-    widths.cc = std::max(widths.cc, decimal_digits(r.fn.complexity));
-  }
-  if (max_fn_width > 0)
-    widths.fn = std::max(8, std::min(widths.fn, max_fn_width));
-  return widths;
-}
-
 static void group_and_sort_rows(std::vector<Row>& rows, SortType sort,
                                 int top) {
   const SortType display_sort = top > 0 ? DESC : sort;
@@ -511,81 +478,106 @@ static void print_plain_rows(const std::vector<Row>& rows,
   }
 }
 
-static void print_table_header(const TableWidths& widths,
-                               const term::Painter& painter) {
-  const std::string file_header = "File";
-  const std::string func_header = "Function";
-  const std::string cc_header = "cognitive complexity";
-  if (painter.out_enabled) std::cout << term::code(term::Style::bold);
-  std::cout << std::left << std::setw(widths.file) << file_header << "  "
-            << std::left << std::setw(widths.fn) << func_header << "  "
-            << std::left << std::setw(widths.cc) << cc_header;
-  if (painter.out_enabled) std::cout << term::code(term::Style::reset);
+static constexpr int kRuleWidth = 79;
+static constexpr const char* kRuleGlyph = "\xE2\x94\x80";
+
+static void print_rule(const std::string& title) {
+  const int remaining =
+    std::max(0, kRuleWidth - static_cast<int>(title.size()));
+  const int left = remaining / 2;
+  const int right = remaining - left;
+  for (int i = 0; i < left; ++i) std::cout << kRuleGlyph;
+  std::cout << title;
+  for (int i = 0; i < right; ++i) std::cout << kRuleGlyph;
   std::cout << '\n';
 }
 
-static std::string fit_function_name(const Row& r, int fn_w) {
-  std::string suffix = " @ " + std::to_string(r.fn.row + 1);
-  std::string base = escape_controls(r.fn.name);
-  std::string fn_name = base + suffix;
-  if (std::cmp_greater(fn_name.size(), fn_w)) {
-    int avail = fn_w - static_cast<int>(suffix.size());
-    if (avail > 3) {
-      fn_name = base.substr(0, static_cast<size_t>(avail - 3)) + "..." + suffix;
-    } else if (avail > 0) {
-      fn_name = base.substr(0, static_cast<size_t>(avail)) + suffix;
-    } else {
-      fn_name = suffix.size() > static_cast<size_t>(fn_w)
-                  ? suffix.substr(0, static_cast<size_t>(fn_w))
-                  : suffix;
-    }
-  }
-  return fn_name;
+static bool row_passes(const Row& r, int max_complexity_allowed) {
+  if (r.passing.has_value()) return *r.passing;
+  return !std::cmp_greater(r.fn.complexity, max_complexity_allowed);
 }
 
-static void print_threshold_note(const Row& r, int max_complexity_allowed,
-                                 const term::Painter& painter) {
-  const bool allowed = r.passing.has_value() && *r.passing;
-  std::string note =
-    allowed ? "  (ALLOWED)"
-            : "  (exceeds " + std::to_string(max_complexity_allowed) + ")";
-  if (painter.out_enabled) {
-    std::cout << term::code(allowed ? term::Style::yellow : term::Style::red)
-              << note << term::code(term::Style::reset);
-  } else {
-    std::cout << note;
-  }
+static std::string display_function_name(const Row& r, int max_fn_width) {
+  std::string name = escape_controls(r.fn.name);
+  if (max_fn_width <= 0 || !std::cmp_greater(name.size(), max_fn_width))
+    return name;
+  if (max_fn_width > 3)
+    return name.substr(0, static_cast<size_t>(max_fn_width - 3)) + "...";
+  return name.substr(0, static_cast<size_t>(max_fn_width));
 }
 
-static void print_row_metrics(const Row& r, const TableWidths& widths,
-                              int max_complexity_allowed,
-                              bool ignore_complexity,
-                              const term::Painter& painter) {
-  bool exceeds = std::cmp_greater(r.fn.complexity, max_complexity_allowed);
-  if (painter.out_enabled) {
-    std::cout << term::code(exceeds ? term::Style::red : term::Style::green)
-              << std::setw(widths.cc) << r.fn.complexity
-              << term::code(term::Style::reset);
-  } else {
-    std::cout << std::setw(widths.cc) << r.fn.complexity;
+static void print_function_row(const Row& r, int max_fn_width,
+                               int max_complexity_allowed,
+                               const term::Painter& painter) {
+  const bool passed = row_passes(r, max_complexity_allowed);
+  const bool allowed_over =
+    std::cmp_greater(r.fn.complexity, max_complexity_allowed) &&
+    r.passing.has_value() && *r.passing;
+  std::cout << "    " << display_function_name(r, max_fn_width) << ':'
+            << row_line_start(r) << "  " << r.fn.complexity << "  ";
+  if (painter.out_enabled)
+    std::cout << term::code(passed ? term::Style::green : term::Style::red);
+  std::cout << (passed ? "PASSED" : "FAILED");
+  if (painter.out_enabled) std::cout << term::code(term::Style::reset);
+  if (allowed_over) {
+    if (painter.out_enabled) std::cout << term::code(term::Style::yellow);
+    std::cout << " (ALLOWED)";
+    if (painter.out_enabled) std::cout << term::code(term::Style::reset);
   }
   if (!r.delta_note.empty()) std::cout << r.delta_note;
-  if ((!ignore_complexity) && exceeds)
-    print_threshold_note(r, max_complexity_allowed, painter);
+  std::cout << '\n';
 }
 
-static void print_table_row(const Row& r, const TableWidths& widths,
-                            int max_complexity_allowed, bool ignore_complexity,
-                            bool suggest_refactors,
+static void print_file_rows(const std::vector<Row>& rows, int max_fn_width,
+                            int max_complexity_allowed, bool suggest_refactors,
                             const term::Painter& painter) {
-  std::string fn_name = fit_function_name(r, widths.fn);
-  std::cout << std::left << std::setw(widths.file) << escape_controls(r.file)
-            << "  " << std::left << std::setw(widths.fn) << fn_name << "  ";
-  print_row_metrics(r, widths, max_complexity_allowed, ignore_complexity,
-                    painter);
-  std::cout << '\n';
-  if (suggest_refactors && !r.fn.refactor_plans.empty())
-    print_plan_block(r, read_source_lines(r.file));
+  std::string current_file;
+  bool first = true;
+  for (const auto& r : rows) {
+    if (first || r.file != current_file) {
+      if (!first) std::cout << '\n';
+      current_file = r.file;
+      first = false;
+      std::cout << escape_controls(r.file) << '\n';
+    }
+    print_function_row(r, max_fn_width, max_complexity_allowed, painter);
+    if (suggest_refactors && !r.fn.refactor_plans.empty())
+      print_plan_block(r, read_source_lines(r.file));
+  }
+}
+
+struct SummaryCounts {
+  size_t failed{0};
+  size_t allowed_over{0};
+};
+
+static SummaryCounts count_summary(const std::vector<Row>& rows,
+                                   int max_complexity_allowed) {
+  SummaryCounts counts;
+  for (const auto& r : rows) {
+    const bool over = std::cmp_greater(r.fn.complexity, max_complexity_allowed);
+    if (!row_passes(r, max_complexity_allowed))
+      ++counts.failed;
+    else if (over)
+      ++counts.allowed_over;
+  }
+  return counts;
+}
+
+static void print_summary(const SummaryCounts& counts,
+                          int max_complexity_allowed, bool ignore_complexity) {
+  if (ignore_complexity) return;
+  if (counts.failed == 0) {
+    if (counts.allowed_over == 0) {
+      std::cout << "All functions are within the allowed complexity.\n";
+      return;
+    }
+    std::cout << "No functions fail the active gate.\n";
+    return;
+  }
+  std::cout << counts.failed
+            << (counts.failed == 1 ? " function exceeds" : " functions exceed")
+            << " the allowed complexity of " << max_complexity_allowed << ".\n";
 }
 
 }  // namespace
@@ -597,6 +589,7 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   // Quiet mode: suppress all output entirely
   if (quiet) return;
 
+  const SummaryCounts counts = count_summary(rows, max_complexity_allowed);
   filter_rows(rows, max_complexity_allowed, ignore_complexity, detail, failed,
               true);
   group_and_sort_rows(rows, sort, top);
@@ -608,12 +601,14 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
 
   term::Painter painter;
   painter.init(false, false, color, plain);
-  const TableWidths widths = measure_table_widths(rows, max_fn_width);
-  print_table_header(widths, painter);
-  for (const auto& r : rows) {
-    print_table_row(r, widths, max_complexity_allowed, ignore_complexity,
+  print_rule(" cognity ");
+  if (!rows.empty()) {
+    print_file_rows(rows, max_fn_width, max_complexity_allowed,
                     suggest_refactors, painter);
+    std::cout << '\n';
   }
+  print_summary(counts, max_complexity_allowed, ignore_complexity);
+  print_rule(" Analysis completed ");
 }
 
 }  // namespace report

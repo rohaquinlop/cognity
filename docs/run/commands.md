@@ -78,7 +78,7 @@ path named `lsp`. See [Editor integration](../integrate/editors.md).
 | `--max-complexity`, `-mx` | Old aliases for `--max-complexity-allowed`. |
 | `-csv, --output-csv`, `-json, --output-json` | Equivalent to `--output-format csv\|json --output -`. |
 | `-l, --lang <list>` | Language filter, such as `-l py,js`. |
-| `-fw, --max-fn-width <N>` | Truncate table function names. |
+| `-fw, --max-fn-width <N>` | Truncate console function names. |
 
 Short options accept attached values and clusters: `-t5`, `-Cno`, `-sdesc`,
 `-dmain`, `-efoo`, `-lpy`, `-qt5`, `-qif`, `-mx5`, `-fw10`, and `=value`
