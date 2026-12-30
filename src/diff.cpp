@@ -3139,11 +3139,12 @@ std::string pad_right(const std::string& value, std::size_t width) {
 
 std::string rule_line(const std::string& title) {
   constexpr std::size_t kWidth = 80;
-  static constexpr std::string_view kDash = "\xE2\x94\x80";
+  const std::string dash =
+    report::console_glyph(report::console_uses_unicode(), "\xE2\x94\x80", "-");
   auto dashes = [&](std::size_t count) {
     std::string out;
-    out.reserve(count * kDash.size());
-    for (std::size_t i = 0; i < count; ++i) out += kDash;
+    out.reserve(count * dash.size());
+    for (std::size_t i = 0; i < count; ++i) out += dash;
     return out;
   };
   const std::size_t title_width = display_width(title);
