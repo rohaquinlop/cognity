@@ -8,14 +8,17 @@ formats use the same normalized paths, function keys, and scores.
 
 The console report prints a `─` rule with `cognity`, then one file path line
 followed by indented rows: `name:line`, the score, and `PASSED` or `FAILED`.
-Color applies to the status word; `--color` and `NO_COLOR` control it. A
-function above the threshold that a snapshot or diff gate allows shows
-`PASSED (ALLOWED)`. Passing runs print `All functions are within the allowed
-complexity.` Failing runs print how many functions exceed the allowed
-complexity. Gate runs with allowed functions print `No functions fail the
-active gate.` A closing rule prints `Analysis completed`. The console report
-never uses emoji. `--ignore-complexity` suppresses the summary line; rows still
-show their status.
+Color applies to the status word and the `(ALLOWED)` marker; `--color` and
+`NO_COLOR` control it. A function above the threshold that a snapshot or diff
+gate allows shows `PASSED (ALLOWED)`. Passing runs print `All functions are
+within the allowed complexity.` Failing runs print how many functions exceed
+the allowed complexity. Gate runs where no function fails and at least one
+function above the threshold is allowed print `No functions fail the active
+gate.` A closing rule prints
+`Analysis completed`. The console report never uses emoji. On Windows, a
+console whose code page is not UTF-8 prints `-` instead of `─` for the rules.
+`--ignore-complexity` suppresses the summary line; rows still show their
+status.
 
 `--plain` prints `path:line function complexity` lines. It suppresses the
 console report, disables color, and escapes control and bidirectional
@@ -51,7 +54,8 @@ Legacy `-json` and `-csv` aliases write JSON or CSV to stdout like
 - CSV sorts by complexity. `asc` keeps stable ties and `desc` reverses them.
 - `file_name` sorts by path and file name while keeping function order.
 - Console and plain output sort within each file and keep file order.
-- `--top` sorts by descending score with stable ties.
+- `--top` selects the N highest scores with stable ties; console output keeps
+  those rows grouped by file, and plain output prints them in descending order.
 
 ## Paths
 

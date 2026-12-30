@@ -431,6 +431,22 @@ void print_plan_block(const Row& row,
   }
 }
 
+static void regroup_by_file(std::vector<Row>& rows) {
+  std::vector<std::string> order;
+  for (const auto& row : rows) {
+    if (std::ranges::find(order, row.file) == order.end())
+      order.push_back(row.file);
+  }
+  std::vector<Row> grouped;
+  grouped.reserve(rows.size());
+  for (const auto& file : order) {
+    for (const auto& row : rows) {
+      if (row.file == file) grouped.push_back(row);
+    }
+  }
+  rows = std::move(grouped);
+}
+
 static void group_and_sort_rows(std::vector<Row>& rows, SortType sort,
                                 int top) {
   const SortType display_sort = top > 0 ? DESC : sort;
@@ -481,14 +497,23 @@ static void print_plain_rows(const std::vector<Row>& rows,
 static constexpr int kRuleWidth = 79;
 static constexpr const char* kRuleGlyph = "\xE2\x94\x80";
 
+static bool rule_uses_unicode() {
+#ifdef _WIN32
+  return !ISATTY(FILENO(stdout)) || GetConsoleOutputCP() == CP_UTF8;
+#else
+  return true;
+#endif
+}
+
 static void print_rule(const std::string& title) {
+  const std::string glyph = rule_uses_unicode() ? kRuleGlyph : "-";
   const int remaining =
     std::max(0, kRuleWidth - static_cast<int>(title.size()));
   const int left = remaining / 2;
   const int right = remaining - left;
-  for (int i = 0; i < left; ++i) std::cout << kRuleGlyph;
+  for (int i = 0; i < left; ++i) std::cout << glyph;
   std::cout << title;
-  for (int i = 0; i < right; ++i) std::cout << kRuleGlyph;
+  for (int i = 0; i < right; ++i) std::cout << glyph;
   std::cout << '\n';
 }
 
@@ -497,24 +522,48 @@ static bool row_passes(const Row& r, int max_complexity_allowed) {
   return !std::cmp_greater(r.fn.complexity, max_complexity_allowed);
 }
 
+static size_t utf8_truncate_at(const std::string& text, size_t limit) {
+  size_t cut = std::min(limit, text.size());
+  while (cut > 0 && cut < text.size() &&
+         (static_cast<unsigned char>(text[cut]) & 0xC0u) == 0x80u)
+    --cut;
+  const size_t escape = text.rfind("\\u{", cut);
+  if (escape != std::string::npos && text.find('}', escape) >= cut)
+    cut = escape;
+  return cut;
+}
+
 static std::string display_function_name(const Row& r, int max_fn_width) {
   std::string name = escape_controls(r.fn.name);
   if (max_fn_width <= 0 || !std::cmp_greater(name.size(), max_fn_width))
     return name;
-  if (max_fn_width > 3)
-    return name.substr(0, static_cast<size_t>(max_fn_width - 3)) + "...";
-  return name.substr(0, static_cast<size_t>(max_fn_width));
+  const size_t budget = max_fn_width > 3 ? static_cast<size_t>(max_fn_width - 3)
+                                         : static_cast<size_t>(max_fn_width);
+  std::string out = name.substr(0, utf8_truncate_at(name, budget));
+  if (max_fn_width > 3) out += "...";
+  return out;
 }
 
-static void print_function_row(const Row& r, int max_fn_width,
+static int score_width(const std::vector<Row>& rows) {
+  int width = 1;
+  for (const auto& r : rows)
+    width =
+      std::max(width, static_cast<int>(std::to_string(r.fn.complexity).size()));
+  return width;
+}
+
+static void print_function_row(const Row& r, int max_fn_width, int score_w,
                                int max_complexity_allowed,
                                const term::Painter& painter) {
   const bool passed = row_passes(r, max_complexity_allowed);
   const bool allowed_over =
     std::cmp_greater(r.fn.complexity, max_complexity_allowed) &&
     r.passing.has_value() && *r.passing;
+  const std::string score = std::to_string(r.fn.complexity);
   std::cout << "    " << display_function_name(r, max_fn_width) << ':'
-            << row_line_start(r) << "  " << r.fn.complexity << "  ";
+            << row_line_start(r) << "  "
+            << std::string(score_w - static_cast<int>(score.size()), ' ')
+            << score << "  ";
   if (painter.out_enabled)
     std::cout << term::code(passed ? term::Style::green : term::Style::red);
   std::cout << (passed ? "PASSED" : "FAILED");
@@ -529,7 +578,8 @@ static void print_function_row(const Row& r, int max_fn_width,
 }
 
 static void print_file_rows(const std::vector<Row>& rows, int max_fn_width,
-                            int max_complexity_allowed, bool suggest_refactors,
+                            int score_w, int max_complexity_allowed,
+                            bool suggest_refactors,
                             const term::Painter& painter) {
   std::string current_file;
   bool first = true;
@@ -540,7 +590,8 @@ static void print_file_rows(const std::vector<Row>& rows, int max_fn_width,
       first = false;
       std::cout << escape_controls(r.file) << '\n';
     }
-    print_function_row(r, max_fn_width, max_complexity_allowed, painter);
+    print_function_row(r, max_fn_width, score_w, max_complexity_allowed,
+                       painter);
     if (suggest_refactors && !r.fn.refactor_plans.empty())
       print_plan_block(r, read_source_lines(r.file));
   }
@@ -601,10 +652,11 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
 
   term::Painter painter;
   painter.init(false, false, color, plain);
+  if (top > 0) regroup_by_file(rows);
   print_rule(" cognity ");
   if (!rows.empty()) {
-    print_file_rows(rows, max_fn_width, max_complexity_allowed,
-                    suggest_refactors, painter);
+    print_file_rows(rows, max_fn_width, score_width(rows),
+                    max_complexity_allowed, suggest_refactors, painter);
     std::cout << '\n';
   }
   print_summary(counts, max_complexity_allowed, ignore_complexity);

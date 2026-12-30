@@ -117,6 +117,54 @@ run_cog("${work_dir}" sample.py --color no --max-complexity-allowed 2 --failed)
 require_contains("${COG_OUT}" "    live:1  3  FAILED" "console failed filter")
 require_absent("${COG_OUT}" "ok:7" "console failed filter hides passing")
 
+# Console gate-allowed markers and summaries.
+set(snap_console_dir "${work_dir}/console_snapshot")
+file(MAKE_DIRECTORY "${snap_console_dir}")
+file(WRITE "${snap_console_dir}/sample.py"
+  "def live(x):\n    if x:\n        if x > 1:\n            return 1\n    return 0\n"
+)
+run_cog("${snap_console_dir}" sample.py --color no --snapshot-create
+  --max-complexity-allowed 2)
+run_cog("${snap_console_dir}" sample.py --color no --max-complexity-allowed 2)
+if(NOT COG_RC EQUAL 0)
+  message(FATAL_ERROR "snapshot gate run should exit 0, got ${COG_RC}: ${COG_ERR}")
+endif()
+require_contains("${COG_OUT}" "    live:1  3  PASSED (ALLOWED)"
+  "console allowed row")
+require_contains("${COG_OUT}" "No functions fail the active gate."
+  "console gate summary")
+
+# Console --top keeps one header per file and pads the score column.
+set(top_console_dir "${work_dir}/console_top")
+file(MAKE_DIRECTORY "${top_console_dir}")
+file(WRITE "${top_console_dir}/a.py"
+  "def f(x):\n    if x:\n        if x > 1:\n            if x > 2:\n                if x > 3:\n                    return 1\n    return 0\n\ndef h(x):\n    if x:\n        return 1\n    if x > 1:\n        return 2\n    return 0\n"
+)
+file(WRITE "${top_console_dir}/b.py"
+  "def g(x):\n    if x:\n        if x > 1:\n            return 1\n        if x > 2:\n            return 2\n    return 0\n"
+)
+run_cog("${top_console_dir}" . --color no --max-complexity-allowed 15 --top 3)
+require_contains("${COG_OUT}" "    f:1  10  PASSED" "console top padded row")
+require_contains("${COG_OUT}" "    h:9   2  PASSED" "console top second row")
+require_contains("${COG_OUT}" "    g:1   5  PASSED" "console top other file")
+require_before("${COG_OUT}" "    h:9   2  PASSED" "    g:1   5  PASSED"
+  "console top groups by file")
+string(REGEX MATCHALL "a\\.py" top_a_matches "${COG_OUT}")
+list(LENGTH top_a_matches top_a_count)
+if(NOT top_a_count EQUAL 1)
+  message(FATAL_ERROR "console top should print one header per file: ${COG_OUT}")
+endif()
+
+# Console truncation keeps UTF-8 code points intact.
+set(unicode_console_dir "${work_dir}/console_unicode")
+file(MAKE_DIRECTORY "${unicode_console_dir}")
+file(WRITE "${unicode_console_dir}/sample.py"
+  "def función_larga(x):\n    if x:\n        if x > 1:\n            return 1\n    return 0\n"
+)
+run_cog("${unicode_console_dir}" sample.py --color no --max-fn-width 9)
+require_contains("${COG_OUT}" "    funci...:1  3  PASSED"
+  "console unicode truncation")
+
 # Output formats and output paths.
 set(output_dir "${work_dir}/outputs")
 file(MAKE_DIRECTORY "${output_dir}")
