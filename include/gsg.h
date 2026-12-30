@@ -108,6 +108,8 @@ struct IBuilder {
   [[nodiscard]] virtual std::vector<IgnoreHit> ignore_hits() const {
     return {};
   }
+  // Implementations must return a view over storage with static duration
+  // (for example a static constexpr array), never over builder member storage.
   [[nodiscard]] virtual std::span<const std::string_view> comment_types()
     const {
     return kDefaultCommentTypes;
