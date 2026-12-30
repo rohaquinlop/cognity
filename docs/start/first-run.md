@@ -66,7 +66,8 @@ cognity src --color no --sort desc
 ```
 
 Console and plain output sort within each file and keep file order. `--top`
-sorts by descending score with stable ties. See
+selects the N highest scores with stable ties; console output keeps those rows
+grouped by file, and plain output prints them in descending order. See
 [Output formats](../run/output.md) for the machine report formats and full
 ordering rules.
 

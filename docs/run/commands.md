@@ -24,7 +24,7 @@ Place options after the paths. Paths are scanned recursively. Run
 | `-s, --sort <asc\|desc\|file_name>` | Sort order. `name` is an old alias for `file_name`. |
 | `--output <path\|->` | Report file, directory, or `-` for stdout with one format. |
 | `--output-format <csv\|json\|gitlab\|sarif>` | One or more report formats. Comma-separated or repeated. |
-| `-t, --top <N>` | Show the N highest scores. Forces descending order. |
+| `-t, --top <N>` | Show the N highest scores. Plain output prints them in descending order. |
 | `--plain[=bool]` | Print `path:line function complexity` lines. Conflicts with `--quiet` on presence, even with `=false`. |
 | `--no-ignore[=bool]` | Score functions that inline markers suppress. |
 | `--report-ignored[=bool]` | List inline markers and skipped files. |
