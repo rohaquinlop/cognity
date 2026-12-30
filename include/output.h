@@ -52,6 +52,10 @@ struct Painter {
 namespace report {
 
 [[nodiscard]] bool console_uses_unicode();
+[[nodiscard]] inline bool console_uses_unicode(bool is_tty,
+                                               unsigned int code_page) {
+  return !is_tty || code_page == 65001U;
+}
 
 [[nodiscard]] inline std::string escape_controls(const std::string& text) {
   std::string out;
