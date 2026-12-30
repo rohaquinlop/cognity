@@ -6183,9 +6183,8 @@ int main() {
     std::cerr << "Registry: Unknown or Count has comment types\n";
     ok = false;
   }
-  for (Language lang :
-       {Language::Python, Language::C, Language::Cpp, Language::JavaScript,
-        Language::TypeScript, Language::Rust}) {
+  for (int i = 1; i < static_cast<int>(Language::Count); ++i) {
+    const auto lang = static_cast<Language>(i);
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr || info->id != lang) {
       std::cerr << "Registry: language_info returns the wrong entry\n";
