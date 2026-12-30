@@ -84,11 +84,13 @@ def build_main(version, output_dir):
     for script in (package_dir / "bin").glob("*.js"):
         script.chmod(0o755)
     shutil.copy2(ROOT / "README.md", package_dir / "README.md")
+    shutil.copy2(ROOT / "LICENSE", package_dir / "LICENSE")
 
     package_json = {
         "name": "cognity",
         "version": version,
         "description": "Multi-language cognitive complexity tool",
+        "license": "MIT",
         **repository_fields(),
         "keywords": [
             "cognitive",

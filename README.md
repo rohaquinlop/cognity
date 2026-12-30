@@ -195,11 +195,11 @@ scripts/check.sh all
 builds with
 `uvx --with-requirements requirements-docs.txt zensical build --strict`. See
 the [contribution guide](https://rohaquinlop.github.io/cognity/develop/contribute/)
-and [AGENTS.md](AGENTS.md).
+and [AGENTS.md](https://github.com/rohaquinlop/cognity/blob/main/AGENTS.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/rohaquinlop/cognity/blob/main/LICENSE).
 
 ---
 
