@@ -291,6 +291,8 @@ struct CacheStore {
     const bool present = std::ranges::any_of(
       order, [&](const auto& item) { return item.second == keep_key; });
     if (present) return;
+    // ordered_for_prune caps the order at kMaxCacheEntries; drop the oldest
+    // entry so forcing keep_key to the front keeps the same cap.
     if (order.size() >= kMaxCacheEntries) order.pop_back();
     order.insert(order.begin(), {entry_updated_at(keep_it->second), keep_key});
   }
