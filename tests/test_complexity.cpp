@@ -180,8 +180,12 @@ static bool test_output() {
     std::cerr << "Console tty should read the code page once\n";
     ok = false;
   }
-  if (report::console_glyph(true, "\xE2\x86\x92", "->") != "\xE2\x86\x92" ||
-      report::console_glyph(false, "\xE2\x86\x92", "->") != "->") {
+  const std::string unicode_arrow(report::kDiffArrowUnicode);
+  const std::string ascii_arrow(report::kDiffArrowAscii);
+  if (report::console_glyph(true, report::kDiffArrowUnicode,
+                            report::kDiffArrowAscii) != unicode_arrow ||
+      report::console_glyph(false, report::kDiffArrowUnicode,
+                            report::kDiffArrowAscii) != ascii_arrow) {
     std::cerr << "Console glyph fallback mismatch\n";
     ok = false;
   }
@@ -194,10 +198,10 @@ static bool test_output() {
   unchanged.new_complexity = 2;
   DiffEntry added;
   added.new_complexity = 3;
-  if (format_change(regressed, true) != "1 \xE2\x86\x92 2  (+1)" ||
-      format_change(regressed, false) != "1 -> 2  (+1)" ||
-      format_change(unchanged, true) != "2 \xE2\x86\x92 2  (0)" ||
-      format_change(unchanged, false) != "2 -> 2  (0)" ||
+  if (format_change(regressed, true) != "1 " + unicode_arrow + " 2  (+1)" ||
+      format_change(regressed, false) != "1 " + ascii_arrow + " 2  (+1)" ||
+      format_change(unchanged, true) != "2 " + unicode_arrow + " 2  (0)" ||
+      format_change(unchanged, false) != "2 " + ascii_arrow + " 2  (0)" ||
       format_change(added, true) != "3  (new)" ||
       format_change(added, false) != "3  (new)") {
     std::cerr << "Diff change formatting mismatch\n";
