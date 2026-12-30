@@ -4,17 +4,17 @@ description: Multi-language cognitive complexity analysis with a native CLI, lan
 
 # 🦉 cognity
 
-cognity measures cognitive complexity across languages. It parses source
-with Tree-sitter, scores every function with one shared model, and runs as one
-native binary for the CLI and the language server.
+cognity measures cognitive complexity across supported languages. It parses
+source with Tree-sitter, scores every function, and runs as one native binary
+for the CLI and the language server.
 
 [Install](start/installation.md) · [First analysis](start/first-run.md) ·
 [Commands](run/commands.md) · [Scoring model](reference/scoring.md)
 
 ## What it does
 
-- **Multi-language, one model.** Every supported language uses the same rules,
-  function identity, and thresholds.
+- **Multi-language, one shared scoring engine.** Every supported language uses
+  the same rules, function identity, and thresholds.
 - **Gates for changes.** `--diff`, `--staged`, and snapshots fail only new or
   worse functions. Diff checks pass unchanged code that moves.
 - **Refactoring plans.** Python rules suggest guard clauses, helper extraction,

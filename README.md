@@ -13,8 +13,8 @@ engine.
 
 ## What it does
 
-- **One model for every language.** The same scoring rules, function identity,
-  and thresholds apply to every supported language.
+- **One shared scoring engine for every language.** The same scoring rules,
+  function identity, and thresholds apply to every supported language.
 - **Gate the change, not the repo.** `--diff`, `--staged`, and snapshots fail
   only new or worse functions. Diff checks pass unchanged code that moves.
 - **Refactoring plans with safe fixes.** Python rules propose guard clauses,
