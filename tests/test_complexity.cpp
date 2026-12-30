@@ -6218,6 +6218,13 @@ int main() {
       ok = false;
     }
   }
+  const auto language_name = [](Language value) -> std::string_view {
+    if (const LanguageInfo* info = language_info(value);
+        info != nullptr && !info->tokens.empty())
+      return info->tokens.front();
+    return value == Language::Unknown ? std::string_view("Unknown")
+                                      : std::string_view("Count");
+  };
   if (language_info(Language::Unknown) != nullptr ||
       language_info(Language::Count) != nullptr) {
     std::cerr << "Registry: Unknown or Count has an entry\n";
@@ -6225,7 +6232,7 @@ int main() {
   }
   for (const auto invalid : {Language::Unknown, Language::Count}) {
     if (!language_comment_types(invalid).empty()) {
-      std::cerr << "Registry: language " << static_cast<int>(invalid)
+      std::cerr << "Registry: " << language_name(invalid)
                 << " has comment types\n";
       ok = false;
     }
@@ -6235,7 +6242,8 @@ int main() {
     const auto lang = static_cast<Language>(i);
     const LanguageInfo* info = language_info(lang);
     if (info == nullptr || info->id != lang) {
-      std::cerr << "Registry: language_info returns the wrong entry\n";
+      std::cerr << "Registry: language_info returns the wrong entry for "
+                << language_name(lang) << "\n";
       ok = false;
       continue;
     }
@@ -6249,7 +6257,7 @@ int main() {
     std::ranges::sort(sorted_builder);
     if (sorted_registry != sorted_builder) {
       std::cerr << "Registry: comment_types does not match the builder for "
-                << "language " << static_cast<int>(lang) << "\n";
+                << language_name(lang) << "\n";
       ok = false;
     }
   }
