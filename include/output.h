@@ -52,6 +52,7 @@ struct Painter {
 namespace report {
 
 inline constexpr unsigned int kUtf8ConsoleCodePage = 65001U;
+inline constexpr unsigned int kLegacyConsoleCodePage = 437U;
 
 [[nodiscard]] bool console_uses_unicode();
 template <typename CodePageFn>
