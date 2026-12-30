@@ -4065,6 +4065,75 @@ static bool run_cache_tests() {
           "oversized store should be replaced with a bounded store");
   }
 
+  {
+    ConfigTempDir dir("cache_sorted_insert");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    write_config_file(
+      store,
+      R"({"entries":{"0":{"targets":[],"functions":[],"updated_at":1},"zz":{"targets":[],"functions":[],"updated_at":2}}})");
+    const auto previous = remember_previous_functions(
+      dir.path.string(), {"mod.py"}, make_files(), std::nullopt);
+    check(!previous.has_value(), "sorted insert store has no history");
+    const std::string updated = read_file(store);
+    const auto complexity_pos = updated.find("\"complexity\":2");
+    const auto zz_pos = updated.find("\"zz\"");
+    bool parsed_ok = false;
+    std::size_t count = 0;
+    try {
+      count = nlohmann::json::parse(updated)["entries"].size();
+      parsed_ok = true;
+    } catch (...) {
+      parsed_ok = false;
+    }
+    check(parsed_ok && count == 3 && complexity_pos != std::string::npos &&
+            zz_pos != std::string::npos && complexity_pos < zz_pos,
+          "sorted insert should place the new entry before the next key");
+  }
+
+  {
+    ConfigTempDir dir("cache_prune_keeps_target");
+    write_config_file(dir.path / "mod.py", "def f(x):\n    return x\n");
+    const auto store = dir.path / ".cognity_cache" / "v/cache/functions";
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      make_files(), std::nullopt);
+    std::string key;
+    try {
+      const auto parsed = nlohmann::json::parse(read_file(store));
+      key = parsed["entries"].begin().key();
+    } catch (...) {
+      key.clear();
+    }
+    check(!key.empty(), "prune keep target should read its cache key");
+    std::string content = R"({"entries":{)";
+    for (int i = 0; i < 70; ++i) {
+      if (i > 0) content += ',';
+      content +=
+        R"("z)" + std::to_string(i) +
+        R"(":{"targets":[],"functions":[],"updated_at":9999999999999})";
+    }
+    content +=
+      R"(,")" + key + R"(":{"targets":[],"functions":[],"updated_at":1}}})";
+    write_config_file(store, content);
+    auto updated_files = make_files();
+    updated_files[0].functions[0].complexity = 5;
+    (void)remember_previous_functions(dir.path.string(), {"mod.py"},
+                                      updated_files, std::nullopt);
+    bool keep_ok = false;
+    bool count_ok = false;
+    try {
+      const auto parsed = nlohmann::json::parse(read_file(store));
+      const auto& entries = parsed["entries"];
+      count_ok = entries.size() == 64;
+      keep_ok = entries.contains(key) &&
+                entries[key]["functions"][0]["complexity"] == 5;
+    } catch (...) {
+      keep_ok = false;
+    }
+    check(count_ok && keep_ok,
+          "prune should keep the requested entry despite stale timestamps");
+  }
+
   return ok;
 }
 

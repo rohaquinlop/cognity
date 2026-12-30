@@ -253,9 +253,25 @@ struct CacheStore {
     entries[key] = value;
   }
 
-  void prune(const std::string& keep_key, std::size_t max_bytes) {
-    if (entries.size() <= kMaxCacheEntries && serialize().size() <= max_bytes)
-      return;
+  [[nodiscard]] static std::size_t serialized_entry_size(const std::string& key,
+                                                         const json& value) {
+    return json(key).dump().size() + 1 + value.dump().size();
+  }
+
+  [[nodiscard]] static std::size_t entries_json_size(
+    const std::map<std::string, json>& map) {
+    std::size_t size = 2;
+    bool first = true;
+    for (const auto& [key, value] : map) {
+      if (!first) ++size;
+      first = false;
+      size += serialized_entry_size(key, value);
+    }
+    return size;
+  }
+
+  [[nodiscard]] std::vector<std::pair<double, std::string>> ordered_for_prune()
+    const {
     std::vector<std::pair<double, std::string>> order;
     order.reserve(entries.size());
     for (const auto& [key, value] : entries)
@@ -265,17 +281,49 @@ struct CacheStore {
       return left.second < right.second;
     });
     if (order.size() > kMaxCacheEntries) order.resize(kMaxCacheEntries);
-    const auto original = entries;
+    return order;
+  }
+
+  void include_keep_key(std::vector<std::pair<double, std::string>>& order,
+                        const std::string& keep_key) const {
+    const auto keep_it = entries.find(keep_key);
+    if (keep_it == entries.end()) return;
+    const bool present = std::ranges::any_of(
+      order, [&](const auto& item) { return item.second == keep_key; });
+    if (present) return;
+    if (order.size() >= kMaxCacheEntries) order.pop_back();
+    order.insert(order.begin(), {entry_updated_at(keep_it->second), keep_key});
+  }
+
+  void prune(const std::string& keep_key, std::size_t max_bytes) {
+    const std::string serialized = serialize();
+    if (entries.size() <= kMaxCacheEntries && serialized.size() <= max_bytes)
+      return;
+    const std::size_t fixed_size =
+      serialized.size() - entries_json_size(entries);
+    auto order = ordered_for_prune();
+    include_keep_key(order, keep_key);
+    auto original = std::move(entries);
     entries.clear();
+    std::size_t entries_size = 2;
+    bool first = true;
     bool full = false;
     for (const auto& [stamp, key] : order) {
       (void)stamp;
       if (full && key != keep_key) continue;
-      entries[key] = original.at(key);
-      if (key != keep_key && serialize().size() > max_bytes) {
-        entries.erase(key);
+      const auto it = original.find(key);
+      if (it == original.end()) continue;
+      const std::size_t item_size = serialized_entry_size(key, it->second);
+      const std::size_t candidate =
+        entries_size + (first ? 0u : 1u) + item_size;
+      if (key != keep_key && fixed_size + candidate > max_bytes) {
         full = true;
+        continue;
       }
+      if (!first) ++entries_size;
+      entries_size += item_size;
+      first = false;
+      entries.insert(original.extract(it));
     }
   }
 

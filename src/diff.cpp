@@ -1109,7 +1109,8 @@ class Coverage {
     const fs::path relative = file.lexically_relative(directory);
     if (relative.empty() || relative.is_absolute()) return false;
     const fs::path parent = relative.parent_path();
-    const std::string key = slashed(directory) + "|" + slashed(parent);
+    const std::pair<std::string, std::string> key{slashed(directory),
+                                                  slashed(parent)};
     auto it = ignore_stack_cache_.find(key);
     if (it == ignore_stack_cache_.end()) {
       it =
@@ -1122,7 +1123,8 @@ class Coverage {
   fs::path invocation_;
   std::vector<Entry> entries_;
   std::vector<std::string> excludes_;
-  mutable std::map<std::string, std::vector<ignore::RulesFile>>
+  mutable std::map<std::pair<std::string, std::string>,
+                   std::vector<ignore::RulesFile>>
     ignore_stack_cache_;
   std::vector<Language> languages_;
 };
