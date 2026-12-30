@@ -197,34 +197,42 @@ bool parse_rule_line(const std::string& raw, ignore::Rule& out) {
   return !r.pattern.empty();
 }
 
-bool match_against(const ignore::Rule& r, const std::filesystem::path& base,
-                   const std::filesystem::path& abs_path, bool is_dir) {
-  if (r.dir_only && !is_dir) return false;
+struct RelativePath {
+  bool valid{false};
+  std::string text;
+};
 
-  std::error_code ec;
-  auto rel = std::filesystem::relative(abs_path, base, ec);
-  if (ec || rel.empty() || rel.is_absolute()) return false;
+RelativePath relative_to_base(const std::filesystem::path& canonical_abs,
+                              const std::filesystem::path& canonical_base) {
+  RelativePath out;
+  if (canonical_abs.empty() || canonical_base.empty()) return out;
+  const std::filesystem::path rel =
+    canonical_abs.lexically_relative(canonical_base);
+  if (rel.empty() || rel.is_absolute()) return out;
   auto first = rel.begin();
-  if (first != rel.end() && *first == "..") return false;
+  if (first != rel.end() && *first == "..") return out;
+  out.valid = true;
+  out.text = to_slash_path(rel);
+  if (out.text.starts_with("./")) out.text = out.text.substr(2);
+  return out;
+}
 
-  std::string rel_str = to_slash_path(rel);
-  if (rel_str.starts_with("./")) rel_str = rel_str.substr(2);
-
-  if (!r.has_slash && !r.anchored) {
-    std::string name = abs_path.filename().generic_string();
-    return ignore::glob_match(r.pattern, name);
-  }
-
-  return ignore::glob_match(r.pattern, rel_str);
+bool pattern_matches(const ignore::Rule& r, const std::string& name,
+                     const RelativePath& rel, bool is_dir) {
+  if (r.dir_only && !is_dir) return false;
+  if (!rel.valid) return false;
+  if (!r.has_slash && !r.anchored) return ignore::glob_match(r.pattern, name);
+  return ignore::glob_match(r.pattern, rel.text);
 }
 
 std::optional<ignore::MatchResult> match_rules_file(
-  const ignore::RulesFile& rf, const std::filesystem::path& abs_path,
-  bool is_dir) {
+  const ignore::RulesFile& rf, const std::filesystem::path& canonical_abs,
+  const std::string& name, bool is_dir) {
   bool any = false;
   bool ignored = false;
+  const RelativePath rel = relative_to_base(canonical_abs, rf.canonical_base);
   for (const auto& r : rf.rules) {
-    if (!match_against(r, rf.base, abs_path, is_dir)) continue;
+    if (!pattern_matches(r, name, rel, is_dir)) continue;
     any = true;
     ignored = !r.negated;
   }
@@ -244,8 +252,10 @@ bool glob_match(const std::string& pattern, const std::string& text) {
 RulesFile load_rules_file(const std::filesystem::path& base,
                           const std::filesystem::path& file, RuleKind kind) {
   RulesFile rf;
-  rf.base = base;
   rf.kind = kind;
+  std::error_code ec;
+  std::filesystem::path canonical = std::filesystem::weakly_canonical(base, ec);
+  if (!ec) rf.canonical_base = std::move(canonical);
   std::ifstream in(file);
   if (!in.good()) return rf;
   std::string line;
@@ -271,13 +281,21 @@ RulesFile load_rules_for_dir(const std::filesystem::path& dir) {
   return load_rules_file(dir, dir / ".gitignore", RuleKind::GitIgnore);
 }
 
+// Resolves abs_path once; an invalid resolution or an empty rule base matches
+// nothing.
 MatchResult match_path(const std::vector<RulesFile>& stack,
                        const std::filesystem::path& abs_path, bool is_dir) {
+  if (stack.empty()) return MatchResult::None;
+  std::error_code ec;
+  std::filesystem::path canonical_abs =
+    std::filesystem::weakly_canonical(abs_path, ec);
+  if (ec) canonical_abs.clear();
+  const std::string name = abs_path.filename().generic_string();
   for (RuleKind kind :
        {RuleKind::Ignore, RuleKind::GitIgnore, RuleKind::Exclude}) {
     for (const auto& rf : std::views::reverse(stack)) {
       if (rf.kind != kind) continue;
-      const auto result = match_rules_file(rf, abs_path, is_dir);
+      const auto result = match_rules_file(rf, canonical_abs, name, is_dir);
       if (result.has_value()) return *result;
     }
   }
