@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../include/builders/python_gsg_builder.h"
+#include "../../include/builders/ts_node_helpers.h"
 #include "../../include/recursion.h"
 
 namespace {
@@ -96,11 +97,8 @@ struct Call {
   TSNode node;
 };
 
-string_view type_of(TSNode n) { return ts_node_type(n); }
-
-TSNode field(TSNode n, string_view name) {
-  return ts_node_child_by_field_name(n, name.data(), name.size());
-}
+using ts_node::field;
+using ts_node::type_of;
 
 bool is_comprehension(string_view t) {
   return t == "list_comprehension" || t == "set_comprehension" ||
@@ -534,10 +532,7 @@ class Resolver {
   std::vector<std::pair<int, string>> pending_nonlocals_;
   mutable std::map<std::pair<int, string>, std::vector<int>> defs_cache_;
 
-  string text(TSNode n) const {
-    const uint32_t a = ts_node_start_byte(n);
-    return src_.substr(a, ts_node_end_byte(n) - a);
-  }
+  string text(TSNode n) const { return ts_node::text(src_, n); }
 
   int new_scope(ScopeKind kind, int parent, int def = kNone) {
     scopes_.push_back(Scope{.kind = kind, .parent = parent, .def = def});

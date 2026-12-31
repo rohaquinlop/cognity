@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../../include/builders/rust_gsg_builder.h"
+#include "../../include/builders/ts_node_helpers.h"
 #include "../../include/recursion.h"
 
 namespace {
@@ -16,19 +17,10 @@ using std::string_view;
 
 constexpr int kNone = -1;
 
-string t(TSNode n) { return {ts_node_type(n)}; }
+using ts_node::field;
+using ts_node::text;
 
-TSNode field(TSNode n, string_view name) {
-  if (ts_node_is_null(n)) return n;
-  return ts_node_child_by_field_name(n, name.data(),
-                                     static_cast<uint32_t>(name.size()));
-}
-
-string text(const string& src, TSNode n) {
-  if (ts_node_is_null(n)) return {};
-  const uint32_t a = ts_node_start_byte(n);
-  return src.substr(a, ts_node_end_byte(n) - a);
-}
+string t(TSNode n) { return string(ts_node::type_of(n)); }
 
 TSNode first_named_child(TSNode n) {
   const uint32_t m = ts_node_named_child_count(n);

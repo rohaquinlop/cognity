@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../../include/builders/c_gsg_builder.h"
+#include "../../include/builders/ts_node_helpers.h"
 #include "../../include/recursion.h"
 
 namespace {
@@ -33,12 +34,9 @@ struct Local {
   uint32_t end;
 };
 
-string_view type_of(TSNode n) { return ts_node_type(n); }
-
-TSNode field(TSNode n, string_view name) {
-  if (ts_node_is_null(n)) return n;
-  return ts_node_child_by_field_name(n, name.data(), name.size());
-}
+using ts_node::field;
+using ts_node::slice;
+using ts_node::type_of;
 
 string scope_of(const string& qualified) {
   const size_t p = qualified.rfind("::");
@@ -55,11 +53,6 @@ TSNode function_declarator(TSNode decl) {
     decl = inner;
   }
   return found;
-}
-
-string_view slice(const string& src, TSNode n) {
-  return string_view(src).substr(ts_node_start_byte(n),
-                                 ts_node_end_byte(n) - ts_node_start_byte(n));
 }
 
 Kind param_kind(TSNode p, const string& src) {
