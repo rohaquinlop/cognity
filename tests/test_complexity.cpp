@@ -3895,6 +3895,12 @@ static bool run_config_tests() {
   return ok;
 }
 
+static const nlohmann::json* entries_of(const nlohmann::json& root) {
+  const auto it = root.find("entries");
+  if (it == root.end() || !it->is_object()) return nullptr;
+  return &(*it);
+}
+
 static bool run_cache_tests() {
   bool ok = true;
   auto check = [&](bool condition, const std::string& message) {
@@ -4021,8 +4027,8 @@ static bool run_cache_tests() {
     std::size_t entry_count = 0;
     try {
       const auto parsed = nlohmann::json::parse(updated);
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object()) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr) {
         parsed_store = true;
         entry_count = entries->size();
         for (const auto& item : *entries) {
@@ -4130,9 +4136,8 @@ static bool run_cache_tests() {
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
       meta_ok = parsed.value("meta", 0) == 2;
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() &&
-          entries->size() == 2) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && entries->size() == 2) {
         const auto k = entries->find("k");
         dup_ok = k != entries->end() && k->is_object() &&
                  k->value("updated_at", 0) == 2;
@@ -4165,14 +4170,12 @@ static bool run_cache_tests() {
     bool target_ok = false;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      count_ok = entries != parsed.end() && entries->is_object() &&
-                 entries->size() == 64;
+      const auto* entries = entries_of(parsed);
+      count_ok = entries != nullptr && entries->size() == 64;
       target_ok =
         read_file(store).find("\"complexity\":2") != std::string::npos;
     } catch (...) {
       count_ok = false;
-      target_ok = false;
     }
     check(count_ok && target_ok,
           "65th entry should prune through the DOM path");
@@ -4228,9 +4231,8 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() && !entries->empty())
-        key = entries->begin().key();
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && !entries->empty()) key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4260,9 +4262,8 @@ static bool run_cache_tests() {
       compact = updated.find('\n') == std::string::npos;
       field_ok = updated.find(R"("pad":"keep")") != std::string::npos;
       const auto parsed = nlohmann::json::parse(updated);
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() &&
-          entries->size() == 1) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && entries->size() == 1) {
         const auto stored = entries->find(key);
         if (stored != entries->end() && stored->is_object()) {
           const auto functions = stored->find("functions");
@@ -4299,9 +4300,8 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() && !entries->empty())
-        key = entries->begin().key();
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && !entries->empty()) key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4373,8 +4373,8 @@ static bool run_cache_tests() {
     std::size_t count = 0;
     try {
       const auto parsed = nlohmann::json::parse(updated);
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object()) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr) {
         count = entries->size();
         parsed_ok = true;
       }
@@ -4395,9 +4395,8 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() && !entries->empty())
-        key = entries->begin().key();
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && !entries->empty()) key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4420,8 +4419,8 @@ static bool run_cache_tests() {
     bool count_ok = false;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object()) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr) {
         count_ok = entries->size() == 64;
         const auto kept = entries->find(key);
         if (kept != entries->end() && kept->is_object()) {
