@@ -379,11 +379,6 @@ std::vector<LineEditInfo> line_edits(const FixReport& report) {
   return out;
 }
 
-std::string colored(const std::string& text, bool enabled, const char* code) {
-  if (!enabled) return text;
-  return std::string("\x1b[") + code + "m" + text + "\x1b[0m";
-}
-
 void push_skipped_fix(FixReport& report, const RefactorPlan& plan,
                       FixSkipReason reason) {
   report.skipped.push_back(SkippedFix{

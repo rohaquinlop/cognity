@@ -60,13 +60,14 @@ static inline void enable_win_vt_if_possible(ColorConfig& cfg, bool for_stdout,
 
 static inline bool stream_supports_color(std::ostream& os, bool is_stderr,
                                          const ColorConfig& cfg) {
+  (void)os;
+  (void)cfg;
   if (env_no_color()) return false;
   FILE* f = is_stderr ? stderr : stdout;
   if (!ISATTY(FILENO(f))) return false;
 #ifdef _WIN32
   return is_stderr ? cfg.ansi_enabled_stderr : cfg.ansi_enabled_stdout;
 #else
-  (void)os;
   return true;
 #endif
 }

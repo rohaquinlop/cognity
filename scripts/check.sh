@@ -58,7 +58,7 @@ project_files() {
 cmd_configure() {
   require cmake
   mkdir -p "$BUILD_DIR"
-  local args=()
+  local args=(-DCOGNITY_WERROR=ON)
   if [ -n "${FETCHCONTENT_BASE_DIR:-}" ]; then
     args+=("-DFETCHCONTENT_BASE_DIR=${FETCHCONTENT_BASE_DIR}")
   fi

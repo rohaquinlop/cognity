@@ -8,6 +8,22 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(COGNITY_WERROR "Treat compiler warnings as errors" OFF)
+
+function(cognity_set_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4)
+    if(COGNITY_WERROR)
+      target_compile_options(${target} PRIVATE /WX)
+    endif()
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+    if(COGNITY_WERROR)
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
+  endif()
+endfunction()
+
 # Link the MSVC runtime statically so Windows binaries run without the
 # VC++ redistributable.
 if(MSVC)
@@ -168,6 +184,7 @@ set(COGNITY_CLI_SOURCES
 )
 
 add_executable(cognity ${COGNITY_CORE_SOURCES} ${COGNITY_CLI_SOURCES})
+cognity_set_warnings(cognity)
 target_link_libraries(cognity PRIVATE
   ts_python
   ts_javascript
@@ -190,6 +207,7 @@ add_executable(cognity_lsp
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
 )
+cognity_set_warnings(cognity_lsp)
 target_link_libraries(cognity_lsp PRIVATE
   ts_python
   ts_javascript
@@ -214,6 +232,7 @@ add_executable(cognity_tests
   src/cache.cpp
   src/analysis_runner.cpp
 )
+cognity_set_warnings(cognity_tests)
 target_link_libraries(cognity_tests PRIVATE
   ts_python
   ts_javascript

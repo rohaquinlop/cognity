@@ -3249,8 +3249,7 @@ unsigned int c007_reduction(const PyRegion& region, const PyRegion& innermost,
   return old_complexity > new_complexity ? old_complexity - new_complexity : 0;
 }
 
-std::optional<RefactorPlan> check_c007(const PyRegion& region,
-                                       const string& source,
+std::optional<RefactorPlan> check_c007(const PyRegion& region, const string&,
                                        const LineIndex& index, TSParser* parser,
                                        unsigned int complexity) {
   if (region.kind != PyRegionKind::If) return std::nullopt;
