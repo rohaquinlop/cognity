@@ -9,34 +9,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Rust language analysis. (#170)
-- Console report with a complexipy-style layout. (#161)
 
 ### Changed
 
-- Resolve ignore paths once per entry during ignore matching. (#270)
-- Analyze files in parallel across worker threads. (#271)
-- Parse only the requested cache entry. (#272)
-- Build ignored functions in the scoring pass. (#273)
-- Evaluate console Unicode support once per report. (#207)
-- Compute the delta glyph only when a delta note is needed. (#231)
+- Speed up analysis on large repositories with parallel file analysis, faster
+  ignore matching, requested-entry cache parsing, and cheaper console report
+  setup. (#207, #231, #270, #271, #272, #273)
+- Frame the home page and README as a multi-language tool. (#162, #166)
+- Keep console rows grouped by file and print plain `--top` output in
+  descending order with stable ties; `--top` selects the N highest scores.
+  (#165)
+- Replace the default console table with a file-grouped console report in a
+  complexipy-style layout. (#161)
 - Exclude the Windows npm package from releases. (#150)
-- Frame the docs site and home page as a multi-language tool. (#162, #166)
 
 ### Fixed
 
-- Tighten console report layout and follow-ups. (#165, #182)
-- Add ASCII fallbacks for the diff arrow and diff rules on legacy Windows consoles. (#186, #229)
-- Include `README.md` in the main npm package. (#148)
+- Add ASCII fallbacks for the diff arrow, delta note glyph, and diff rules on
+  legacy Windows consoles. (#182, #186, #229)
+- Link the static MSVC runtime on Windows. (#160)
 - Fix README links and license metadata for the npm page. (#157)
 - Set the wheel OS classifier from the platform tag. (#156)
-- Link the static MSVC runtime on Windows. (#160)
+- Report an error when the parser cannot load a language grammar. (#154)
+- Include `README.md` in the main npm package. (#148)
 
 ## [0.1.0] - 2026-12-29
 
 ### Added
 
-- Initial release with cognitive complexity analysis for Python, JavaScript, TypeScript/TSX, C, and C++.
-- CLI, diff and staged checks, snapshots, cache workflows, refactoring rules and fix pipeline, Complexipy 9.0.0 configuration compatibility, PyPI wheels, npm packages, curl installer, and the Cognity language server.
+- Initial release with cognitive complexity analysis for Python, JavaScript,
+  TypeScript/TSX, C, and C++.
+- CLI, diff and staged checks, snapshots, cache workflows, refactoring rules
+  and fix pipeline, Complexipy 9.0.0 configuration compatibility, PyPI wheels,
+  npm packages, curl installer, and the Cognity language server.
 
 See the [v0.1.0 release](https://github.com/rohaquinlop/cognity/releases/tag/v0.1.0) for the full list of changes.
 
