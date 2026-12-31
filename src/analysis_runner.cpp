@@ -10,49 +10,6 @@
 #include "../include/file_operations.h"
 #include "../include/languages.h"
 
-namespace {
-
-bool replace_coding_cookie_marker(std::string& out, size_t begin, size_t end) {
-  for (size_t i = begin; i + 6 <= end; ++i) {
-    if (out.compare(i, 6, "coding") != 0) continue;
-    size_t q = i + 6;
-    while (q < end && (out[q] == ' ' || out[q] == '\t')) ++q;
-    if (q < end && (out[q] == ':' || out[q] == '=')) {
-      out[i] = 'x';
-      return true;
-    }
-  }
-  return false;
-}
-
-void neutralize_coding_cookie_line(std::string& out, size_t begin, size_t end) {
-  size_t p = begin;
-  while (p < end && (out[p] == ' ' || out[p] == '\t' || out[p] == '\f')) ++p;
-  if (p >= end || out[p] != '#') return;
-  replace_coding_cookie_marker(out, p + 1, end);
-}
-
-}  // namespace
-
-// Analysis runs on decoded UTF-8 text. Python source may keep a PEP 263
-// coding cookie naming the original byte encoding; neutralize that cookie in
-// the analysis copy so decode_source does not decode the UTF-8 text again.
-std::string analysis_source_for(const std::string& decoded, Language lang) {
-  if (lang != Language::Python) return decoded;
-  std::string out = decoded;
-  size_t pos = out.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
-  for (int line_no = 0; line_no < 2 && pos < out.size(); ++line_no) {
-    size_t end = pos;
-    while (end < out.size() && out[end] != '\n' && out[end] != '\r') ++end;
-    neutralize_coding_cookie_line(out, pos, end);
-    if (end >= out.size()) break;
-    pos = (out[end] == '\r' && end + 1 < out.size() && out[end + 1] == '\n')
-            ? end + 2
-            : end + 1;
-  }
-  return out;
-}
-
 void attach_plans_to_functions(Language lang, const std::string& path,
                                const std::string& source,
                                std::vector<FunctionComplexity>& functions,
@@ -169,9 +126,9 @@ FileAnalyzeResult analyze_one_file(
   const std::string& decoded = decoding.normalized;
   FileAnalysis analysis;
   try {
-    analysis = analyze_file_complexity(
-      analysis_source_for(decoded, lang), parser, lang, cli_args.check_script,
-      cli_args.no_ignore, collect_ignores, max_allowed);
+    analysis = analyze_decoded_complexity(
+      decoded, parser, lang, cli_args.check_script, cli_args.no_ignore,
+      collect_ignores, max_allowed);
   } catch (const std::runtime_error& e) {
     result.errors.push_back("Failed to process " + path + ": " + e.what());
     result.outcome = FileAnalyzeOutcome::Failed;

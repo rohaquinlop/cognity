@@ -380,9 +380,18 @@ FileAnalysis analyze_file_complexity(const std::string& source_code,
                                      bool check_script, bool no_ignore,
                                      bool collect_ignores,
                                      unsigned int max_complexity_allowed) {
+  return analyze_decoded_complexity(decode_source(source_code, lang), parser,
+                                    lang, check_script, no_ignore,
+                                    collect_ignores, max_complexity_allowed);
+}
+
+FileAnalysis analyze_decoded_complexity(const std::string& source,
+                                        TSParser* parser, Language lang,
+                                        bool check_script, bool no_ignore,
+                                        bool collect_ignores,
+                                        unsigned int max_complexity_allowed) {
   FileAnalysis analysis;
 
-  const std::string source = decode_source(source_code, lang);
   TSTree* tree = parse_source_tree(source, parser);
   TSNode root_node = ts_tree_root_node(tree);
   if (ts_node_is_error(root_node) || ts_node_has_error(root_node)) {
