@@ -16,8 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ignore matching, requested-entry cache parsing, and cheaper console report
   rendering. (#207, #231, #270, #271, #272, #273)
 - Frame the home page and README as a multi-language tool. (#162, #166)
-- Keep `--top` console rows grouped by file instead of interleaving them,
-  and print plain `--top` output in descending score order. (#165)
+- Keep `--top` console rows grouped by file instead of interleaving them;
+  plain `--top` output stays in descending score order. (#165)
 - Replace the default console table with a file-grouped console report. (#161)
 - Exclude the Windows npm package from releases. (#150)
 
