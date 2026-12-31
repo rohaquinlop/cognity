@@ -160,6 +160,7 @@ set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_gsg_builder.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/markers.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
 )
 
@@ -203,6 +204,7 @@ add_executable(cognity_lsp
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_gsg_builder.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/markers.cpp"
 )
 target_link_libraries(cognity_lsp PRIVATE
   ts_python
@@ -237,6 +239,7 @@ add_executable(cognity_tests
   src/builders/rust_gsg_builder.cpp
   src/builders/rust_recursion.cpp
   src/gitignore.cpp
+  src/markers.cpp
   src/console.cpp
   src/file_operations.cpp
   src/cli_arguments.cpp

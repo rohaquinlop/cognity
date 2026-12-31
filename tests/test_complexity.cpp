@@ -31,6 +31,7 @@
 #include "../include/gitignore.h"
 #include "../include/ignore_stack_cache.h"
 #include "../include/languages.h"
+#include "../include/markers.h"
 #include "../include/output.h"
 #include "../include/path_utils.h"
 #include "../include/recursion.h"
@@ -6934,6 +6935,38 @@ int main() {
     latin_cookie.push_back(static_cast<char>(0xE9));
     latin_cookie += "():\n    if a:\n        return 1\n";
     same_scores(latin_cookie, "latin-1 coding cookie");
+  }
+
+  {
+    markers::Match match;
+    const std::string_view canonical = "# cognity: ignore";
+    if (!markers::parse_at(canonical, 2, match) || match.first != "cognity" ||
+        match.has_rule_list || match.end != canonical.size()) {
+      std::cerr << "Marker parse failed for the canonical form\n";
+      ok = false;
+    }
+    const std::string_view rule_list = "# complexipy: ignore[C007, c001]";
+    if (!markers::parse_at(rule_list, 2, match) || !match.has_rule_list ||
+        match.rules.size() != 2 || match.rules[0] != "C007" ||
+        match.rules[1] != "C001") {
+      std::cerr << "Marker parse failed for a rule list\n";
+      ok = false;
+    }
+    const std::string_view noqa = "// noqa: complexipy";
+    if (!markers::parse_at(noqa, 3, match) || match.first != "noqa") {
+      std::cerr << "Marker parse failed for the noqa alias\n";
+      ok = false;
+    }
+    if (markers::comment_has_marker("noqa without a colon") ||
+        markers::comment_has_marker("xcognity: ignore")) {
+      std::cerr << "Marker detection accepted invalid text\n";
+      ok = false;
+    }
+    if (markers::strip_from_line("x = 1  # cognity: ignore") != "x = 1" ||
+        markers::strip_from_line("# complexipy: ignore[C007]") != "") {
+      std::cerr << "Marker line stripping failed\n";
+      ok = false;
+    }
   }
 
   if (!run_config_tests()) ok = false;
