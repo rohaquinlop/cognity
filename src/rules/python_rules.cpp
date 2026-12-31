@@ -20,6 +20,7 @@
 
 #include "../../include/cognitive_complexity.h"
 #include "../../include/languages.h"
+#include "../../include/ts_handles.h"
 
 namespace {
 
@@ -383,10 +384,10 @@ unsigned int bool_count_text(TSParser* parser, const string& condition,
                              unsigned int nesting) {
   if (parser == nullptr) return 0;
   const string snippet = "if " + condition + ":\n    pass\n";
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, snippet.data(),
-                                        static_cast<uint32_t>(snippet.size()));
-  if (tree == nullptr) return 0;
-  TSNode root = ts_tree_root_node(tree);
+  TsTree tree(ts_parser_parse_string(parser, nullptr, snippet.data(),
+                                     static_cast<uint32_t>(snippet.size())));
+  if (!tree) return 0;
+  TSNode root = ts_tree_root_node(tree.get());
   TSNode if_node{};
   const uint32_t count = ts_node_named_child_count(root);
   for (uint32_t i = 0; i < count; ++i) {
@@ -401,7 +402,6 @@ unsigned int bool_count_text(TSParser* parser, const string& condition,
     const string& source = snippet;
     total = bool_count_field(if_node, "condition", source, nesting);
   }
-  ts_tree_delete(tree);
   return total;
 }
 
@@ -1307,18 +1307,15 @@ string combine_conditions_chain(const std::vector<string>& conditions) {
   return out;
 }
 
-std::pair<TSTree*, TSNode> parse_if_condition(TSParser* parser,
-                                              const string& text) {
-  if (parser == nullptr) return {nullptr, TSNode{}};
+std::pair<TsTree, TSNode> parse_if_condition(TSParser* parser,
+                                             const string& text) {
+  if (parser == nullptr) return {TsTree{}, TSNode{}};
   const string snippet = "if " + text + ":\n    pass\n";
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, snippet.data(),
-                                        static_cast<uint32_t>(snippet.size()));
-  if (tree == nullptr) return {nullptr, TSNode{}};
-  TSNode root = ts_tree_root_node(tree);
-  if (ts_node_has_error(root)) {
-    ts_tree_delete(tree);
-    return {nullptr, TSNode{}};
-  }
+  TsTree tree(ts_parser_parse_string(parser, nullptr, snippet.data(),
+                                     static_cast<uint32_t>(snippet.size())));
+  if (!tree) return {TsTree{}, TSNode{}};
+  TSNode root = ts_tree_root_node(tree.get());
+  if (ts_node_has_error(root)) return {TsTree{}, TSNode{}};
   TSNode if_node{};
   const uint32_t count = ts_node_named_child_count(root);
   for (uint32_t i = 0; i < count; ++i) {
@@ -1330,11 +1327,8 @@ std::pair<TSTree*, TSNode> parse_if_condition(TSParser* parser,
   }
   TSNode condition_node =
     ts_node_is_null(if_node) ? TSNode{} : field(if_node, "condition");
-  if (ts_node_is_null(condition_node)) {
-    ts_tree_delete(tree);
-    return {nullptr, TSNode{}};
-  }
-  return {tree, condition_node};
+  if (ts_node_is_null(condition_node)) return {TsTree{}, TSNode{}};
+  return {std::move(tree), condition_node};
 }
 
 bool low_precedence_not_operand(const string& operand_type) {
@@ -1350,12 +1344,10 @@ string negate_not_operator(const string& core, TSParser* parser) {
   if (operand.empty()) return "not (" + core + ")";
   if (is_whole_parenthesized(operand)) return operand;
   auto [operand_tree, operand_node] = parse_if_condition(parser, operand);
-  if (operand_tree == nullptr) return "(" + operand + ")";
+  if (!operand_tree) return "(" + operand + ")";
   const bool low_precedence =
     low_precedence_not_operand(node_type(operand_node));
-  const string result = low_precedence ? parenthesized(operand) : operand;
-  ts_tree_delete(operand_tree);
-  return result;
+  return low_precedence ? parenthesized(operand) : operand;
 }
 
 std::optional<string> inverse_comparison_operator(const string& op) {
@@ -1404,7 +1396,7 @@ string negate_condition(const string& condition, TSParser* parser) {
   const string core = without_grouping_parens(condition);
   if (core.empty()) return "not ()";
   auto [tree, condition_node] = parse_if_condition(parser, core);
-  if (tree == nullptr) return "not (" + core + ")";
+  if (!tree) return "not (" + core + ")";
   const string root_type = node_type(condition_node);
   string result;
   if (root_type == "not_operator") {
@@ -1417,7 +1409,6 @@ string negate_condition(const string& condition, TSParser* parser) {
                ? "not " + core
                : "not " + parenthesized(core);
   }
-  ts_tree_delete(tree);
   return result;
 }
 
@@ -2225,7 +2216,7 @@ bool scan_condition_node(TSNode node, const string& snippet,
 std::optional<ConditionNames> collect_condition_names(TSParser* parser,
                                                       const string& condition) {
   auto [tree, condition_node] = parse_if_condition(parser, condition);
-  if (tree == nullptr) return std::nullopt;
+  if (!tree) return std::nullopt;
   const string snippet = "if " + condition + ":\n    pass\n";
   ConditionNames names;
   const auto& builtins = python_builtins();
@@ -2233,12 +2224,9 @@ std::optional<ConditionNames> collect_condition_names(TSParser* parser,
   while (!stack.empty()) {
     TSNode node = stack.back();
     stack.pop_back();
-    if (!scan_condition_node(node, snippet, builtins, names, stack)) {
-      ts_tree_delete(tree);
+    if (!scan_condition_node(node, snippet, builtins, names, stack))
       return std::nullopt;
-    }
   }
-  ts_tree_delete(tree);
   return names;
 }
 
@@ -3709,19 +3697,14 @@ class PythonRuleProvider final : public ILanguageRuleProvider {
     const LineIndex index(source);
     const LanguageInfo* info = language_info(Language::Python);
     if (info == nullptr) return results;
-    TSParser* parser = ts_parser_new();
-    if (parser == nullptr) return results;
-    if (!ts_parser_set_language(parser, info->grammar("a.py"))) {
-      ts_parser_delete(parser);
+    TsParser parser(ts_parser_new());
+    if (!parser) return results;
+    if (!ts_parser_set_language(parser.get(), info->grammar("a.py")))
       return results;
-    }
-    TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
-                                          static_cast<uint32_t>(source.size()));
-    if (tree == nullptr) {
-      ts_parser_delete(parser);
-      return results;
-    }
-    TSNode root = ts_tree_root_node(tree);
+    TsTree tree(ts_parser_parse_string(parser.get(), nullptr, source.data(),
+                                       static_cast<uint32_t>(source.size())));
+    if (!tree) return results;
+    TSNode root = ts_tree_root_node(tree.get());
     std::map<unsigned int, FunctionContext> contexts;
     const uint32_t top_count = ts_node_named_child_count(root);
     collect_top_level_contexts(root, top_count, source, index, contexts);
@@ -3731,13 +3714,11 @@ class PythonRuleProvider final : public ILanguageRuleProvider {
     for (size_t target_index = 0; target_index < request.functions.size();
          ++target_index) {
       const RuleFunctionTarget& target = request.functions[target_index];
-      auto result = analyze_rule_target(request, target_index, target, active,
-                                        root, top_count, source, index, parser,
-                                        contexts, def_names, module_bindings);
+      auto result = analyze_rule_target(
+        request, target_index, target, active, root, top_count, source, index,
+        parser.get(), contexts, def_names, module_bindings);
       if (result.has_value()) results.push_back(std::move(*result));
     }
-    ts_tree_delete(tree);
-    ts_parser_delete(parser);
     return results;
   }
 };

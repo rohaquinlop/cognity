@@ -9,6 +9,7 @@
 
 #include "../include/languages.h"
 #include "../include/rules/python_rules.h"
+#include "../include/ts_handles.h"
 
 namespace {
 
@@ -275,20 +276,13 @@ const RuleRegistry& default_rule_registry() {
 bool source_parses(std::string_view source, Language language) {
   const LanguageInfo* info = language_info(language);
   if (info == nullptr) return false;
-  TSParser* parser = ts_parser_new();
-  if (parser == nullptr) return false;
-  if (!ts_parser_set_language(parser, info->grammar("source"))) {
-    ts_parser_delete(parser);
+  TsParser parser(ts_parser_new());
+  if (!parser) return false;
+  if (!ts_parser_set_language(parser.get(), info->grammar("source")))
     return false;
-  }
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
-                                        static_cast<uint32_t>(source.size()));
-  bool ok = tree != nullptr;
-  if (tree != nullptr) {
-    TSNode root = ts_tree_root_node(tree);
-    ok = !ts_node_is_error(root) && !ts_node_has_error(root);
-    ts_tree_delete(tree);
-  }
-  ts_parser_delete(parser);
-  return ok;
+  TsTree tree(ts_parser_parse_string(parser.get(), nullptr, source.data(),
+                                     static_cast<uint32_t>(source.size())));
+  if (!tree) return false;
+  TSNode root = ts_tree_root_node(tree.get());
+  return !ts_node_is_error(root) && !ts_node_has_error(root);
 }

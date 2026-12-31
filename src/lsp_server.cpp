@@ -24,6 +24,7 @@
 #include "../include/file_operations.h"
 #include "../include/languages.h"
 #include "../include/sourcing.h"
+#include "../include/ts_handles.h"
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -813,20 +814,20 @@ class Server {
     if (info == nullptr) return diagnostics;
     const unsigned int threshold = static_cast<unsigned int>(
       std::max(0, config.args.max_complexity_allowed));
-    TSParser* parser = ts_parser_new();
-    if (parser == nullptr) {
+    TsParser parser(ts_parser_new());
+    if (!parser) {
       std::cerr << kServerName << ": cannot create a parser\n";
       return diagnostics;
     }
-    if (!ts_parser_set_language(parser, info->grammar(path))) {
+    if (!ts_parser_set_language(parser.get(), info->grammar(path))) {
       std::cerr << kServerName << ": cannot load the language grammar for "
                 << path << '\n';
-      ts_parser_delete(parser);
       return diagnostics;
     }
     try {
-      const FileAnalysis analysis = analyze_file_complexity(
-        source, parser, lang, false, config.args.no_ignore, false, threshold);
+      const FileAnalysis analysis =
+        analyze_file_complexity(source, parser.get(), lang, false,
+                                config.args.no_ignore, false, threshold);
       const SourceLines lines(source);
       for (const auto& function : analysis.functions) {
         if (function.complexity <= threshold) continue;
@@ -846,7 +847,6 @@ class Server {
     } catch (const std::runtime_error& e) {
       std::cerr << kServerName << ": " << path << ": " << e.what() << '\n';
     }
-    ts_parser_delete(parser);
     return diagnostics;
   }
 
