@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../../include/builders/javascript_gsg_builder.h"
+#include "../../include/builders/ts_node_helpers.h"
 #include "../../include/recursion.h"
 
 namespace {
@@ -40,11 +41,8 @@ struct Call {
   TSNode node;
 };
 
-string_view type_of(TSNode n) { return ts_node_type(n); }
-
-TSNode field(TSNode n, string_view name) {
-  return ts_node_child_by_field_name(n, name.data(), name.size());
-}
+using ts_node::field;
+using ts_node::type_of;
 
 bool is_function(string_view t) {
   return t == "function_declaration" || t == "generator_function_declaration" ||
@@ -106,10 +104,7 @@ class Resolver {
   std::vector<Call> calls_;
   std::vector<std::pair<int, string>> assigned_;
 
-  [[nodiscard]] string text(TSNode n) const {
-    const uint32_t a = ts_node_start_byte(n);
-    return src_.substr(a, ts_node_end_byte(n) - a);
-  }
+  [[nodiscard]] string text(TSNode n) const { return ts_node::text(src_, n); }
 
   void bind_identifier(TSNode p, int scope, bool assign) {
     if (assign)
