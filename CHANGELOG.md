@@ -14,13 +14,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Speed up analysis on large repositories with parallel file analysis, faster
   ignore matching, requested-entry cache parsing, and cheaper console report
-  setup. (#207, #231, #270, #271, #272, #273)
+  rendering. (#207, #231, #270, #271, #272, #273)
 - Frame the home page and README as a multi-language tool. (#162, #166)
-- Keep console rows grouped by file and print plain `--top` output in
-  descending order with stable ties; `--top` selects the N highest scores.
-  (#165)
-- Replace the default console table with a file-grouped console report in a
-  complexipy-style layout. (#161)
+- Keep `--top` console rows grouped by file instead of interleaving them,
+  and print plain `--top` output in descending score order. (#165)
+- Replace the default console table with a file-grouped console report. (#161)
 - Exclude the Windows npm package from releases. (#150)
 
 ### Fixed
@@ -43,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and fix pipeline, Complexipy 9.0.0 configuration compatibility, PyPI wheels,
   npm packages, curl installer, and the Cognity language server.
 
-See the [v0.1.0 release](https://github.com/rohaquinlop/cognity/releases/tag/v0.1.0) for the full list of changes.
+See the [v0.1.0 release][0.1.0] for the full list of changes.
 
 [Unreleased]: https://github.com/rohaquinlop/cognity/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/rohaquinlop/cognity/releases/tag/v0.1.0
