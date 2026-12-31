@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -276,6 +277,7 @@ const RuleRegistry& default_rule_registry() {
 bool source_parses(std::string_view source, Language language) {
   const LanguageInfo* info = language_info(language);
   if (info == nullptr) return false;
+  if (source.size() > UINT32_MAX) return false;
   TsParser parser(ts_parser_new());
   if (!parser) return false;
   if (!ts_parser_set_language(parser.get(), info->grammar("source")))
