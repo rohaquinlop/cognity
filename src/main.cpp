@@ -461,10 +461,9 @@ void refresh_fix_target(FixContext& ctx, FixTarget& target) {
       throw std::runtime_error("cannot load the language grammar");
     SourceDecoding decoding = decode_source_pair(target.text, target.lang);
     const std::string& decoded_text = decoding.normalized;
-    FileAnalysis fresh = analyze_file_complexity(
-      analysis_source_for(decoded_text, target.lang), ctx.parser, target.lang,
-      ctx.cli_args.check_script, ctx.cli_args.no_ignore, false,
-      ctx.max_allowed);
+    FileAnalysis fresh = analyze_decoded_complexity(
+      decoded_text, ctx.parser, target.lang, ctx.cli_args.check_script,
+      ctx.cli_args.no_ignore, false, ctx.max_allowed);
     attach_plans_to_functions(target.lang, target.display, decoded_text,
                               fresh.functions, ctx.rule_set);
     target.plans = plans_above_threshold(fresh.functions, ctx.max_allowed);
@@ -526,10 +525,9 @@ void update_written_state(FixContext& ctx, FixTarget& target) {
     if (!ts_parser_set_language(ctx.parser,
                                 language_info(state.lang)->grammar(state.path)))
       throw std::runtime_error("cannot load the language grammar");
-    FileAnalysis fresh = analyze_file_complexity(
-      analysis_source_for(state.decoded, state.lang), ctx.parser, state.lang,
-      ctx.cli_args.check_script, ctx.cli_args.no_ignore, ctx.collect_ignores,
-      ctx.max_allowed);
+    FileAnalysis fresh = analyze_decoded_complexity(
+      state.decoded, ctx.parser, state.lang, ctx.cli_args.check_script,
+      ctx.cli_args.no_ignore, ctx.collect_ignores, ctx.max_allowed);
     if (ctx.cli_args.suggest_refactors)
       attach_plans_to_functions(state.lang, state.path, state.decoded,
                                 fresh.functions, ctx.rule_set);

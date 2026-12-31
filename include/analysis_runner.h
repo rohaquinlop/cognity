@@ -57,8 +57,6 @@ using AnalyzeFileFn = FileAnalyzeResult (*)(const std::string&,
 
 using ErrorReporter = void (*)(const std::string&);
 
-std::string analysis_source_for(const std::string& decoded, Language lang);
-
 void append_ignored_rows(const std::string& path, const FileAnalysis& analysis,
                          std::vector<IgnoredRow>& ignored_rows,
                          std::vector<RemovableRow>& removable_rows);

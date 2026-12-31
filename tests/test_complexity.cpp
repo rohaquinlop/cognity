@@ -26,6 +26,7 @@
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
 #include "../include/diff.h"
+#include "../include/file_operations.h"
 #include "../include/fix_engine.h"
 #include "../include/gitignore.h"
 #include "../include/ignore_stack_cache.h"
@@ -6903,6 +6904,45 @@ int main() {
       std::cerr << "Unpacking comprehension in f-string rejected\n";
       ok = false;
     }
+  }
+
+  {
+    auto same_scores = [&](const std::string& raw, const char* label) {
+      const LanguageInfo* info = language_info(Language::Python);
+      TSParser* parser = ts_parser_new();
+      ts_parser_set_language(parser, info->grammar("same_scores.py"));
+      FileAnalysis via_raw = analyze_file_complexity(
+        raw, parser, Language::Python, false, false, false, 15);
+      SourceDecoding decoding = decode_source_pair(raw, Language::Python);
+      FileAnalysis via_decoded = analyze_decoded_complexity(
+        decoding.normalized, parser, Language::Python, false, false, false, 15);
+      ts_parser_delete(parser);
+      bool same = via_raw.complexity == via_decoded.complexity &&
+                  via_raw.module_complexity == via_decoded.module_complexity &&
+                  via_raw.functions.size() == via_decoded.functions.size();
+      for (size_t i = 0; same && i < via_raw.functions.size(); ++i) {
+        const auto& a = via_raw.functions[i];
+        const auto& b = via_decoded.functions[i];
+        same = a.name == b.name && a.complexity == b.complexity &&
+               a.row == b.row && a.end_row == b.end_row &&
+               a.start_col == b.start_col && a.end_col == b.end_col;
+      }
+      if (!same) {
+        std::cerr << "Decoded entry point diverged from raw analysis: " << label
+                  << "\n";
+        ok = false;
+      }
+    };
+    same_scores("def f(x):\n    if x:\n        return 1\n", "plain python");
+    same_scores("lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+                "lazy import normalization");
+    same_scores(
+      "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
+      "f-string unpacking normalization");
+    std::string latin_cookie = "# -*- coding: latin-1 -*-\ndef caf";
+    latin_cookie.push_back(static_cast<char>(0xE9));
+    latin_cookie += "():\n    if a:\n        return 1\n";
+    same_scores(latin_cookie, "latin-1 coding cookie");
   }
 
   if (!run_config_tests()) ok = false;
