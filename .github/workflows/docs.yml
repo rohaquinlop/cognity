@@ -3,6 +3,7 @@ name: Docs
 on:
   pull_request:
     paths:
+      - CHANGELOG.md
       - docs/**
       - zensical.toml
       - requirements-docs.txt
@@ -10,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - CHANGELOG.md
       - docs/**
       - zensical.toml
       - requirements-docs.txt

@@ -42,6 +42,7 @@ nav = [
   { "Develop" = [
       { "Contribute" = "develop/contribute.md" },
   ]},
+  { "Changelog" = "changelog.md" },
 ]
 
 [project.theme]
@@ -120,3 +121,6 @@ pymdownx.inlinehilite = {}
 pymdownx.superfences = {}
 toc.permalink = true
 toc.toc_depth = 3
+
+[project.markdown_extensions.pymdownx.snippets]
+base_path = ["."]
