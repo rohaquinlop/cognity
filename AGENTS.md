@@ -78,12 +78,17 @@ cannot run, report exit code `3` and the cause.
    a builder only when the language emits different GSG nodes.
 5. Add or update tests. Never edit a fixture to make a test pass. Never format
    fixtures under `tests/src/`.
-6. Run `scripts/check.sh all`. Fix failures before reporting done.
-7. Do not commit or push unless the user asks. Leave the diff clean and
+6. Update `CHANGELOG.md` under `Unreleased` for user-visible changes. Match
+   the existing `### Added`, `### Changed`, and `### Fixed` subsections and end
+   each entry with a `(#<issue>, ...)` reference group for linked issues; omit
+   the reference group when there is no linked issue. Skip internal-only
+   changes. The lead owns this edit unless the lead hands it to one writer.
+7. Run `scripts/check.sh all`. Fix failures before reporting done.
+8. Do not commit or push unless the user asks. Leave the diff clean and
    reviewable.
-8. Before any push or pull request, complete the pre-push review gate below.
-9. End with a compact report: changed files, validation results, residual
-   risks. Keep the same headings in every report.
+9. Before any push or pull request, complete the pre-push review gate below.
+10. End with a compact report: changed files, validation results, residual
+    risks. Keep the same headings in every report.
 
 If a task needs a product decision, ask one short question. Do not choose a
 user-facing default or scoring rule without agreement.
@@ -191,7 +196,7 @@ Rules for delegation:
 - Run read-only roles in parallel. Keep one writer per shared file.
 - Do not send two writers to `src/cognitive_complexity.cpp`,
   `src/builders/gsg_builder_base.*`, `tests/test_complexity.cpp`,
-  `src/languages.cpp`, or `CMakeLists.txt` at the same time.
+  `src/languages.cpp`, `CMakeLists.txt`, or `CHANGELOG.md` at the same time.
 - Give every agent a brief with the issue or contract, goal, scope, allowed
   paths, context files to read, constraints, verification, and return format.
 - Require evidence. A handoff must list files changed, commands run, results,

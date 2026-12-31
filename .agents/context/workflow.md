@@ -14,6 +14,8 @@ integration, and the final report.
 - Give each agent a brief with enough context to work without the chat.
 - Keep one writer per shared file.
 - Review every handoff and inspect the resulting diff.
+- Update `CHANGELOG.md` under `Unreleased` for user-visible changes during
+  integration; the lead owns it unless handing it to one writer.
 - Run `scripts/check.sh all` on the integrated tree before reporting done.
 - Do not commit, push, or edit issues unless the user asks.
 - Follow the pre-push review gate in `AGENTS.md`.
@@ -74,6 +76,7 @@ unless the lead hands one to a single agent:
 - `tests/test_complexity.cpp`
 - `src/languages.cpp`
 - `CMakeLists.txt`
+- `CHANGELOG.md`
 
 Read-only scouts and reviewers can run in parallel with one writer. Parallel
 writers must own disjoint file sets.

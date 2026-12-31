@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           docs_only() {
             case "$1" in
-              CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
+              AGENTS.md|CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
                 return 0
                 ;;
             esac
