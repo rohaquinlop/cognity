@@ -85,17 +85,7 @@ nesting without knowing the source language.
 - Do not change ignore matching or path normalization without reading issue
   #46 and the current tests.
 
-## Known gap clusters
+## Open work
 
 Run `gh issue list --state open` before planning work. Issue state changes.
-The current gap clusters are:
-
-- Core scoring and Python parity: #40 module and class scopes, #41 inline
-  ignores, #42 parse errors and encodings, #43 `except*`, #47 output schema.
-- Language builders: #34 C/C++ SEH, #35 case labels, #36 JavaScript
-  declarative outer functions, #44 preprocessor scope, #45 C++ constructor
-  initializers and function-try-blocks.
-- Tests and tooling: #37 coverage gate beyond statements, #38 dogfooding,
-  #39 CLI parity, #46 path discovery, #48 config, #49 language server.
-- Read settled decisions in the issue bodies before implementing. Decisions
-  in #40, #41, #44, and #47 constrain implementation.
+Read settled decisions in the issue bodies before implementing.
