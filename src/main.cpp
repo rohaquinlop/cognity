@@ -122,6 +122,12 @@ std::string normalize_report_path(const std::string& path) {
   return relative.generic_string();
 }
 
+void normalize_report_paths(std::vector<std::string>& files,
+                            const std::vector<std::string>& original_files) {
+  for (size_t i = 0; i < files.size(); ++i)
+    files[i] = normalize_report_path(original_files[i]);
+}
+
 void print_ignored_report(const std::vector<IgnoredRow>& ignored,
                           const SourcingReport& sourcing_report, bool no_ignore,
                           bool print_summary) {
@@ -1073,10 +1079,13 @@ int main(int argc, char** argv) {
     return 1;
 
   std::vector<std::string> original_files = files;
-  for (size_t i = 0; i < files.size(); ++i)
-    files[i] = normalize_report_path(original_files[i]);
+  normalize_report_paths(files, original_files);
 
   TSParser* parser = ts_parser_new();
+  if (parser == nullptr) {
+    cli_helpers::print_error("Failed to create a tree-sitter parser");
+    return 1;
+  }
   std::vector<FileState> file_states;
   std::vector<IgnoredRow> ignored_rows;
   std::vector<RemovableRow> removable_rows;
