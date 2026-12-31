@@ -386,11 +386,3 @@ FileAnalysis analyze_decoded_complexity(const std::string& source,
 
   return analysis;
 }
-
-std::vector<FunctionComplexity> functions_complexity_file(
-  const std::string& source_code, TSParser* parser, Language lang,
-  bool check_script, bool no_ignore) {
-  return analyze_file_complexity(source_code, parser, lang, check_script,
-                                 no_ignore)
-    .functions;
-}
