@@ -99,4 +99,5 @@ Follow `.agents/context/docs.md` for voice and structure rules.
 - Use a Conventional Commits title such as `feat(cli): add an option` or
   `fix(scoring): correct a nested switch score`.
 - Describe what changed and why.
+- Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes.
 - Confirm `scripts/check.sh all` passes.
