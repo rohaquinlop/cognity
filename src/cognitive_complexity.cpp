@@ -1,8 +1,8 @@
 #include "../include/cognitive_complexity.h"
-#include "../include/compatibility.h"
 #include "../include/file_operations.h"
 #include "../include/gsg.h"
 #include "../include/languages.h"
+#include "../include/markers.h"
 #include "../include/ts_handles.h"
 
 #include <algorithm>
@@ -16,32 +16,6 @@
 #include <utility>
 
 namespace {
-
-bool marker_ident(char c) {
-  const auto u = static_cast<unsigned char>(c);
-  return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
-         (u >= '0' && u <= '9') || u == '_' || u >= 0x80;
-}
-
-bool ascii_ieq(std::string_view text, size_t pos, std::string_view word) {
-  if (pos + word.size() > text.size()) return false;
-  for (size_t i = 0; i < word.size(); ++i) {
-    const auto a = static_cast<unsigned char>(text[pos + i]);
-    const auto b = static_cast<unsigned char>(word[i]);
-    if (std::tolower(a) != std::tolower(b)) return false;
-  }
-  return true;
-}
-
-bool has_marker_keyword(std::string_view source) {
-  for (const std::string_view word :
-       {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
-        compatibility::kNoqaMarker}) {
-    for (size_t i = 0; i + word.size() <= source.size(); ++i)
-      if (ascii_ieq(source, i, word)) return true;
-  }
-  return false;
-}
 
 struct CommentNode {
   uint32_t start_byte{0};
@@ -89,31 +63,12 @@ unsigned int row_for_byte(const std::vector<size_t>& starts, size_t byte) {
   return static_cast<unsigned int>(it - starts.begin() - 1);
 }
 
-bool marker_word_at(std::string_view source, size_t pos, size_t end) {
-  for (const std::string_view word :
-       {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
-        compatibility::kNoqaMarker}) {
-    const size_t word_end = pos + word.size();
-    if (word_end > end || !ascii_ieq(source, pos, word)) continue;
-    if (word_end < end && marker_ident(source[word_end])) continue;
-    return true;
-  }
-  return false;
-}
-
-void sanitize_comment(std::string& out, const std::string& source,
-                      const CommentNode& comment) {
-  const size_t end = std::min<size_t>(comment.end_byte, source.size());
-  for (size_t i = comment.start_byte; i < end; ++i) {
-    if (i > comment.start_byte && marker_ident(source[i - 1])) continue;
-    if (marker_word_at(source, i, end)) out[i] = 'x';
-  }
-}
-
 std::string sanitize_marker_comments(const std::string& source,
                                      const std::vector<CommentNode>& comments) {
   std::string out = source;
-  for (const auto& comment : comments) sanitize_comment(out, source, comment);
+  for (const auto& comment : comments)
+    markers::neutralize_comment(out, source, comment.start_byte,
+                                comment.end_byte);
   return out;
 }
 
@@ -334,7 +289,7 @@ std::vector<CommentNode> inspect_source_comments(
   TSNode root_node, const std::string& source, bool no_ignore,
   bool collect_ignores, std::span<const std::string_view> comment_types) {
   std::vector<CommentNode> comments;
-  if ((no_ignore || collect_ignores) && has_marker_keyword(source))
+  if ((no_ignore || collect_ignores) && markers::has_keyword(source))
     collect_comments(root_node, comments, comment_types);
   return comments;
 }

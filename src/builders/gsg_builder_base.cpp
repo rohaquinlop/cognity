@@ -10,135 +10,12 @@
 #include <utility>
 #include <vector>
 
-#include "../../include/compatibility.h"
+#include "../../include/markers.h"
 
 using std::string;
 using std::string_view;
 
 namespace {
-
-bool marker_ident(char c) {
-  const auto u = static_cast<unsigned char>(c);
-  return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
-         (u >= '0' && u <= '9') || u == '_' || u >= 0x80;
-}
-
-bool ascii_ieq(std::string_view text, size_t pos, std::string_view word) {
-  if (pos + word.size() > text.size()) return false;
-  for (size_t i = 0; i < word.size(); ++i) {
-    const auto a = static_cast<unsigned char>(text[pos + i]);
-    const auto b = static_cast<unsigned char>(word[i]);
-    if (std::tolower(a) != std::tolower(b)) return false;
-  }
-  return true;
-}
-
-size_t skip_hspace(std::string_view text, size_t pos) {
-  while (pos < text.size() &&
-         (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r'))
-    ++pos;
-  return pos;
-}
-
-bool match_word(std::string_view text, size_t& pos, std::string_view word) {
-  if (!ascii_ieq(text, pos, word)) return false;
-  const size_t end = pos + word.size();
-  if (end < text.size() && marker_ident(text[end])) return false;
-  if (pos > 0 && marker_ident(text[pos - 1])) return false;
-  pos = end;
-  return true;
-}
-
-bool is_rule_space(char c) { return c == ' ' || c == '\t'; }
-
-std::string_view trim_rule_space(std::string_view tok) {
-  while (!tok.empty() && is_rule_space(tok.front())) tok.remove_prefix(1);
-  while (!tok.empty() && is_rule_space(tok.back())) tok.remove_suffix(1);
-  return tok;
-}
-
-bool parse_rule_token(std::string_view tok, std::vector<std::string>& rules) {
-  tok = trim_rule_space(tok);
-  if (tok.empty()) return false;
-  const bool alpha =
-    (tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z');
-  if (!alpha || tok.size() < 2) return false;
-  for (size_t i = 1; i < tok.size(); ++i)
-    if (tok[i] < '0' || tok[i] > '9') return false;
-  std::string upper;
-  upper.reserve(tok.size());
-  for (char c : tok)
-    upper.push_back(
-      static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-  rules.push_back(std::move(upper));
-  return true;
-}
-
-bool parse_rule_entries(std::string_view inside,
-                        std::vector<std::string>& rules) {
-  size_t start = 0;
-  while (start <= inside.size()) {
-    const size_t comma = inside.find(',', start);
-    const std::string_view tok = inside.substr(
-      start,
-      comma == std::string_view::npos ? std::string_view::npos : comma - start);
-    if (!parse_rule_token(tok, rules)) return false;
-    if (comma == std::string_view::npos) break;
-    start = comma + 1;
-  }
-  return true;
-}
-
-bool parse_rule_list(std::string_view text, size_t& pos,
-                     std::vector<std::string>& rules) {
-  const size_t j = skip_hspace(text, pos);
-  if (j >= text.size() || text[j] != '[') return false;
-  const size_t close = text.find(']', j + 1);
-  if (close == std::string_view::npos) return false;
-  const std::string_view inside = text.substr(j + 1, close - j - 1);
-  rules.clear();
-  if (!inside.empty() && !parse_rule_entries(inside, rules)) return false;
-  pos = close + 1;
-  return true;
-}
-
-struct MarkerMatch {
-  std::string_view first;
-  std::vector<std::string> rules;
-  bool has_rule_list{false};
-};
-
-bool match_marker_head(std::string_view text, size_t i, std::string_view word,
-                       size_t& pos) {
-  size_t p = i;
-  if (!match_word(text, p, word)) return false;
-  p = skip_hspace(text, p);
-  if (p >= text.size() || text[p] != ':') return false;
-  pos = skip_hspace(text, p + 1);
-  return true;
-}
-
-bool parse_marker_at(std::string_view text, size_t i, MarkerMatch& out) {
-  for (std::string_view first :
-       {compatibility::kNoqaMarker, compatibility::kCognityMarker,
-        compatibility::kIgnoreMarker}) {
-    size_t pos = 0;
-    if (!match_marker_head(text, i, first, pos)) continue;
-    const std::string_view second =
-      first == compatibility::kNoqaMarker
-        ? std::string_view(compatibility::kIgnoreMarker)
-        : std::string_view("ignore");
-    if (!match_word(text, pos, second)) continue;
-    std::vector<std::string> parsed_rules;
-    size_t after = pos;
-    const bool list = parse_rule_list(text, after, parsed_rules);
-    out.first = first;
-    out.has_rule_list = list;
-    out.rules = list ? std::move(parsed_rules) : std::vector<std::string>{};
-    return true;
-  }
-  return false;
-}
 
 unsigned count_newlines(std::string_view text, size_t end) {
   unsigned rows = 0;
@@ -152,59 +29,6 @@ uint32_t trim_comment_end(const std::string& source, uint32_t start,
   while (end > start && (source[end - 1] == '\n' || source[end - 1] == '\r'))
     --end;
   return end;
-}
-
-std::optional<unsigned> marker_row(std::string_view text,
-                                   unsigned comment_start_row,
-                                   std::string_view& first_word,
-                                   std::vector<std::string>& rules,
-                                   bool& has_rule_list) {
-  for (size_t i = 0; i < text.size(); ++i) {
-    if (i > 0 && marker_ident(text[i - 1])) continue;
-    MarkerMatch match;
-    if (!parse_marker_at(text, i, match)) continue;
-    rules = std::move(match.rules);
-    has_rule_list = match.has_rule_list;
-    first_word = match.first;
-    return comment_start_row + count_newlines(text, i);
-  }
-  return std::nullopt;
-}
-
-std::string marker_text(std::string_view raw, std::string_view first,
-                        const std::vector<std::string>& rules,
-                        bool has_rule_list) {
-  std::string marker;
-  if (first == compatibility::kNoqaMarker)
-    marker = std::string(compatibility::kNoqaMarker) + ": " +
-             compatibility::kIgnoreMarker;
-  else if (first == compatibility::kCognityMarker)
-    marker = std::string(compatibility::kCognityMarker) + ": ignore";
-  else
-    marker = std::string(compatibility::kIgnoreMarker) + ": ignore";
-  if (has_rule_list) {
-    marker.push_back('[');
-    for (size_t i = 0; i < rules.size(); ++i) {
-      if (i > 0) marker.push_back(',');
-      marker += rules[i];
-    }
-    marker.push_back(']');
-  }
-  if (raw.starts_with("//")) return "// " + marker;
-  if (raw.starts_with("/*")) return "/* " + marker + " */";
-  if (raw.starts_with('#')) return "# " + marker;
-  return marker;
-}
-
-bool has_marker_keyword(std::string_view source) {
-  for (size_t i = 0; i < source.size(); ++i) {
-    if (i > 0 && marker_ident(source[i - 1])) continue;
-    for (std::string_view word :
-         {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
-          compatibility::kNoqaMarker})
-      if (ascii_ieq(source, i, word)) return true;
-  }
-  return false;
 }
 
 bool line_indent_char(char c) {
@@ -255,7 +79,7 @@ bool has_duplicate_hit(const std::vector<Hit>& hits, uint32_t def_byte,
 IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source,
                              std::span<const std::string_view> comment_types)
     : source_(&source), comment_types_(comment_types) {
-  if (!has_marker_keyword(source)) return;
+  if (!markers::has_keyword(source)) return;
   std::vector<TSNode> stack{root};
   while (!stack.empty()) {
     TSNode node = stack.back();
@@ -267,20 +91,21 @@ IgnoreScanner::IgnoreScanner(TSNode root, const std::string& source,
       const std::string_view raw(source.data() + a, b - a);
       const std::string_view text(source.data() + a, b - a);
       const unsigned start_row = ts_node_start_point(node).row;
-      std::string_view first;
-      std::vector<std::string> rules;
-      bool has_rule_list = false;
-      auto row = marker_row(text, start_row, first, rules, has_rule_list);
-      if (row.has_value())
+      markers::Match match;
+      auto row = markers::find_row(text, start_row, match);
+      if (row.has_value()) {
+        const std::string text_for_marker =
+          markers::text_for(raw, match.first, match.rules, match.has_rule_list);
         comments_.push_back(MarkerComment{
           .start_byte = a,
           .end_byte = b,
           .end_row = start_row + count_newlines(text, text.size()),
           .marker_row = *row,
-          .text = marker_text(raw, first, rules, has_rule_list),
-          .rules =
-            has_rule_list ? std::move(rules) : std::vector<std::string>{},
-          .whole_function = !has_rule_list});
+          .text = text_for_marker,
+          .rules = match.has_rule_list ? std::move(match.rules)
+                                       : std::vector<std::string>{},
+          .whole_function = !match.has_rule_list});
+      }
       continue;
     }
     const uint32_t m = ts_node_named_child_count(node);

@@ -38,12 +38,12 @@
 #include <csignal>
 #endif
 
-#include "../include/compatibility.h"
 #include "../include/file_operations.h"
 #include "../include/function_identity.h"
 #include "../include/gitignore.h"
 #include "../include/ignore_stack_cache.h"
 #include "../include/languages.h"
+#include "../include/markers.h"
 #include "../include/output.h"
 #include "../include/ts_handles.h"
 
@@ -1618,147 +1618,10 @@ std::optional<std::string> read_file_string(const fs::path& path) {
                      std::istreambuf_iterator<char>());
 }
 
-bool ci_starts_with(std::string_view text, std::size_t pos,
-                    std::string_view word) {
-  if (pos + word.size() > text.size()) return false;
-  for (std::size_t i = 0; i < word.size(); ++i) {
-    const auto a = static_cast<unsigned char>(text[pos + i]);
-    const auto b = static_cast<unsigned char>(word[i]);
-    if (std::tolower(a) != std::tolower(b)) return false;
-  }
-  return true;
-}
-
-bool marker_word_char(char c) {
-  const auto u = static_cast<unsigned char>(c);
-  return (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') ||
-         (u >= 'a' && u <= 'z') || u == '_' || u >= 0x80;
-}
-
-bool source_has_marker_text(const std::string& source) {
-  for (std::size_t i = 0; i + 4 <= source.size(); ++i) {
-    if (ci_starts_with(source, i, "ignore") ||
-        ci_starts_with(source, i, "noqa"))
-      return true;
-  }
-  return false;
-}
-
 std::string trim_end_whitespace(std::string value) {
   while (!value.empty() && static_cast<unsigned char>(value.back()) <= 0x20u)
     value.pop_back();
   return value;
-}
-
-void skip_marker_horizontal(const std::string& line, std::size_t& pos) {
-  while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
-}
-
-bool marker_end_ok(const std::string& line, std::size_t pos) {
-  return pos >= line.size() || !marker_word_char(line[pos]);
-}
-
-std::optional<std::size_t> parse_marker_after_hash(const std::string& line,
-                                                   std::size_t start,
-                                                   std::string_view first,
-                                                   std::string_view second) {
-  if (!ci_starts_with(line, start, first)) return std::nullopt;
-  std::size_t pos = start + first.size();
-  skip_marker_horizontal(line, pos);
-  if (pos >= line.size() || line[pos] != ':') return std::nullopt;
-  ++pos;
-  skip_marker_horizontal(line, pos);
-  if (!ci_starts_with(line, pos, second)) return std::nullopt;
-  pos += second.size();
-  if (!marker_end_ok(line, pos)) return std::nullopt;
-  return pos;
-}
-
-std::optional<std::size_t> marker_end(const std::string& line,
-                                      std::size_t start) {
-  std::size_t base = start + 1;
-  skip_marker_horizontal(line, base);
-  auto pos =
-    parse_marker_after_hash(line, base, compatibility::kIgnoreMarker, "ignore");
-  if (!pos.has_value())
-    pos = parse_marker_after_hash(line, base, compatibility::kNoqaMarker,
-                                  compatibility::kIgnoreMarker);
-  if (!pos.has_value())
-    pos = parse_marker_after_hash(line, base, compatibility::kCognityMarker,
-                                  "ignore");
-  if (!pos.has_value()) return std::nullopt;
-  std::size_t end = *pos;
-  skip_marker_horizontal(line, end);
-  if (end < line.size() && line[end] == '[') {
-    const std::size_t close = line.find(']', end + 1);
-    if (close != std::string::npos) end = close + 1;
-  }
-  return end;
-}
-
-std::string strip_markers_from_line(const std::string& line) {
-  std::string out;
-  out.reserve(line.size());
-  std::size_t i = 0;
-  while (i < line.size()) {
-    if (line[i] != '#') {
-      out.push_back(line[i++]);
-      continue;
-    }
-    const std::size_t start = i;
-    const auto end = marker_end(line, start);
-    if (end.has_value()) {
-      i = *end;
-      continue;
-    }
-    out.push_back(line[start]);
-    i = start + 1;
-  }
-  return trim_end_whitespace(std::move(out));
-}
-
-bool match_canonical_marker_word(std::string_view text, std::size_t& pos,
-                                 std::string_view word) {
-  if (!ci_starts_with(text, pos, word)) return false;
-  const std::size_t end = pos + word.size();
-  if (end < text.size() && marker_word_char(text[end])) return false;
-  if (pos > 0 && marker_word_char(text[pos - 1])) return false;
-  pos = end;
-  return true;
-}
-
-bool is_comment_marker_space(char c) {
-  return c == ' ' || c == '\t' || c == '\r';
-}
-
-void skip_comment_marker_spaces(std::string_view text, std::size_t& pos) {
-  while (pos < text.size() && is_comment_marker_space(text[pos])) ++pos;
-}
-
-bool comment_marker_at(std::string_view text, std::size_t pos,
-                       std::string_view first) {
-  if (!match_canonical_marker_word(text, pos, first)) return false;
-  skip_comment_marker_spaces(text, pos);
-  if (pos >= text.size() || text[pos] != ':') return false;
-  ++pos;
-  skip_comment_marker_spaces(text, pos);
-  const std::string_view second =
-    first == compatibility::kNoqaMarker
-      ? std::string_view(compatibility::kIgnoreMarker)
-      : std::string_view("ignore");
-  return match_canonical_marker_word(text, pos, second);
-}
-
-bool comment_has_marker(std::string_view text) {
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    if (i > 0 && marker_word_char(text[i - 1])) continue;
-    for (const std::string_view first :
-         {compatibility::kNoqaMarker, compatibility::kCognityMarker,
-          compatibility::kIgnoreMarker}) {
-      if (comment_marker_at(text, i, first)) return true;
-    }
-  }
-  return false;
 }
 
 struct CommentRange {
@@ -1804,7 +1667,7 @@ void mark_marker_comments(const std::string& content,
     const std::size_t end = std::min<std::size_t>(range.end, content.size());
     if (start >= end) continue;
     const std::string_view text(content.data() + start, end - start);
-    if (!comment_has_marker(text)) continue;
+    if (!markers::comment_has_marker(text)) continue;
     for (std::size_t i = start; i < end; ++i) skip[i] = true;
   }
 }
@@ -1885,7 +1748,7 @@ struct MarkedFunctions {
 MarkedFunctions marked_functions(const std::string& content, Language lang,
                                  const std::string& language_path) {
   MarkedFunctions result;
-  if (!source_has_marker_text(content)) return result;
+  if (!markers::has_keyword(content)) return result;
   auto unmarked = analyze_content(content, lang, language_path, true);
   auto marked = analyze_content(content, lang, language_path, false);
   if (!unmarked.parsed || !marked.parsed) return result;
@@ -1897,7 +1760,7 @@ MarkedFunctions marked_functions(const std::string& content, Language lang,
   for (const auto& fn : marked.functions) shown.insert({fn.name, fn.row});
   std::vector<std::string> lines = split_source_lines(content);
   if (lang == Language::Python) {
-    for (auto& line : lines) line = strip_markers_from_line(line);
+    for (auto& line : lines) line = markers::strip_from_line(line);
   } else {
     lines = strip_language_markers(content, lang, language_path);
   }
@@ -2068,7 +1931,7 @@ std::vector<IgnoredByChange> compute_ignored_by_change(
   const std::string& language_path) {
   std::vector<IgnoredByChange> result;
   if (!new_content.has_value()) return result;
-  if (!source_has_marker_text(*new_content)) return result;
+  if (!markers::has_keyword(*new_content)) return result;
   MarkedFunctions at_ref;
   if (old_content.has_value())
     at_ref = marked_functions(*old_content, lang, language_path);
