@@ -104,5 +104,6 @@ for voice and structure rules.
 - Describe what changed and why.
 - Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes,
   matching the `### Added`/`### Changed`/`### Fixed` subsections and ending
-  each entry with `(#<issue>, ...)` references.
+  each entry with `(#<issue>, ...)` references; omit the reference when there
+  is no linked issue.
 - Confirm `scripts/check.sh all` passes.
