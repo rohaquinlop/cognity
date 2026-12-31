@@ -30,6 +30,8 @@ The site uses Zensical with the `modern` variant. Configuration is
 - `docs/integrate/` — CI, editors, Complexipy parity
 - `docs/reference/` — scoring model
 - `docs/develop/` — contribution guide
+- `docs/changelog.md` — changelog page; includes repo-root `CHANGELOG.md`
+  through `pymdownx.snippets`
 
 When you move or rename a page, add a redirect in
 `[project.plugins.redirects.redirect_maps]` in `zensical.toml`. Keep
@@ -52,7 +54,8 @@ When you move or rename a page, add a redirect in
 
 ## Build
 
-Python 3.11 or newer is required.
+Python 3.11 or newer is required. Run the docs commands from the repository
+root.
 
 ```bash
 uvx --with-requirements requirements-docs.txt zensical serve

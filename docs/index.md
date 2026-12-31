@@ -57,6 +57,7 @@ arguments.
 - [Complexipy parity](integrate/complexipy.md) — the 9.0.0 compatibility contract
 - [Scoring model](reference/scoring.md) — increments, nesting, and exceptions
 - [Contribute](develop/contribute.md) — build, tests, and checks
+- [Changelog](changelog.md) — released versions and unreleased changes
 
 cognity implements the Cognitive Complexity metric defined by G. Ann Campbell.
 The Python score reference is Complexipy 9.0.0. cognity is an independent

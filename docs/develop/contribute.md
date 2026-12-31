@@ -80,7 +80,8 @@ file -> sourcing (language, ignore files, excludes)
 ## Documentation site
 
 The site uses Zensical with the `modern` theme variant. The configuration is
-`zensical.toml`. Python 3.11 or newer is required.
+`zensical.toml`. Python 3.11 or newer is required. Run the docs commands from
+the repository root.
 
 ```bash
 # Local preview
@@ -90,9 +91,11 @@ uvx --with-requirements requirements-docs.txt zensical serve
 uvx --with-requirements requirements-docs.txt zensical build --strict
 ```
 
-Pages live under `docs/`. GitHub Pages deploys on pushes to `main`. When you
-move a page, add a redirect in `[project.plugins.redirects.redirect_maps]`.
-Follow `.agents/context/docs.md` for voice and structure rules.
+Pages live under `docs/`. `docs/changelog.md` includes the repo-root
+`CHANGELOG.md` with `--8<--`; edit `CHANGELOG.md`, not the stub. GitHub Pages
+deploys on pushes to `main`. When you move a page, add a redirect in
+`[project.plugins.redirects.redirect_maps]`. Follow `.agents/context/docs.md`
+for voice and structure rules.
 
 ## Pull requests
 

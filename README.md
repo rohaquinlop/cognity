@@ -181,6 +181,7 @@ and the [scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/
 - [Complexipy parity](https://rohaquinlop.github.io/cognity/integrate/complexipy/) — the 9.0.0 compatibility contract
 - [Scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/) — increments, nesting, and exceptions
 - [Contribute](https://rohaquinlop.github.io/cognity/develop/contribute/) — build, tests, and checks
+- [Changelog](https://rohaquinlop.github.io/cognity/changelog/) — released versions and unreleased changes
 
 ## Build and test
 
