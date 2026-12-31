@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fix README links and license metadata for the npm page. (#157)
 - Set the wheel OS classifier from the platform tag. (#156)
 - Report an error when the parser cannot load a language grammar. (#154)
+- Report an error when the parser cannot be created. (#305)
 - Include `README.md` in the main npm package. (#148)
 
 ## [0.1.0] - 2026-12-29
