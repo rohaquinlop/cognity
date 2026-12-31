@@ -78,7 +78,7 @@ nesting without knowing the source language.
     `node-types.json`. Add clause and expression cases to `construct_cases()`.
   - Add tokens, extensions, and comment types to the registry tests.
 - New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
-  it. `cognity_tests` omits `main.cpp`, `output.cpp`, and `sourcing.cpp`.
+  it. `cognity_tests` omits `main.cpp` and `sourcing.cpp`.
 - Includes use relative paths such as `"../include/x.h"`.
 - CI targets Linux, macOS, and Windows (MSVC). Avoid POSIX-only APIs and
   compiler-specific extensions.

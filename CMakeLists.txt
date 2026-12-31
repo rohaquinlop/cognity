@@ -226,6 +226,7 @@ set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 add_executable(cognity_tests
   ${COGNITY_CORE_SOURCES}
   tests/test_complexity.cpp
+  src/output.cpp
   src/fix_engine.cpp
   src/diff.cpp
   src/snapshot.cpp
