@@ -75,10 +75,6 @@ FileAnalysis analyze_decoded_complexity(
   bool no_ignore = false, bool collect_ignores = false,
   unsigned int max_complexity_allowed = 15);
 
-std::vector<FunctionComplexity> functions_complexity_file(
-  const std::string&, TSParser*, Language, bool check_script = false,
-  bool no_ignore = false);
-
 std::pair<unsigned int, std::vector<LineComplexity>>
 compute_cognitive_complexity_gsg(const GSGNode&, int);
 
