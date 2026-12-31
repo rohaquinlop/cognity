@@ -80,8 +80,9 @@ cannot run, report exit code `3` and the cause.
    fixtures under `tests/src/`.
 6. Update `CHANGELOG.md` under `Unreleased` for user-visible changes. Match
    the existing `### Added`, `### Changed`, and `### Fixed` subsections and end
-   each entry with `(#<issue>)`. Skip internal-only changes. The lead owns
-   this edit; subagents leave it to the lead.
+   each entry with a `(#<issue>, ...)` reference group for linked issues. Skip
+   internal-only changes. The lead owns this edit; subagents leave it to the
+   lead.
 7. Run `scripts/check.sh all`. Fix failures before reporting done.
 8. Do not commit or push unless the user asks. Leave the diff clean and
    reviewable.
