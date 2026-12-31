@@ -40,6 +40,14 @@ jobs:
           CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -euo pipefail
+          docs_only() {
+            case "$1" in
+              CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
+                return 0
+                ;;
+            esac
+            return 1
+          }
           code=true
           if [ "$CI_SKIP" = "true" ]; then
             code=false
@@ -51,14 +59,10 @@ jobs:
             code=false
             while IFS= read -r file; do
               [ -z "$file" ] && continue
-              case "$file" in
-                CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
-                  ;;
-                *)
-                  code=true
-                  break
-                  ;;
-              esac
+              if ! docs_only "$file"; then
+                code=true
+                break
+              fi
             done <<< "$files"
           elif [ "$EVENT_NAME" = "push" ]; then
             if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
@@ -66,14 +70,10 @@ jobs:
               code=false
               while IFS= read -r file; do
                 [ -z "$file" ] && continue
-                case "$file" in
-                  CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
-                    ;;
-                  *)
-                    code=true
-                    break
-                    ;;
-                esac
+                if ! docs_only "$file"; then
+                  code=true
+                  break
+                fi
               done <<< "$files"
             fi
           fi

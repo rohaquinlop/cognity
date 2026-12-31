@@ -124,3 +124,4 @@ toc.toc_depth = 3
 
 [project.markdown_extensions.pymdownx.snippets]
 base_path = ["."]
+check_paths = true

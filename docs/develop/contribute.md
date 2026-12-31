@@ -80,7 +80,8 @@ file -> sourcing (language, ignore files, excludes)
 ## Documentation site
 
 The site uses Zensical with the `modern` theme variant. The configuration is
-`zensical.toml`. Python 3.11 or newer is required.
+`zensical.toml`. Python 3.11 or newer is required. Run the docs commands from
+the repository root.
 
 ```bash
 # Local preview

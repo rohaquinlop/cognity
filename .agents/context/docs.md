@@ -54,7 +54,8 @@ When you move or rename a page, add a redirect in
 
 ## Build
 
-Python 3.11 or newer is required.
+Python 3.11 or newer is required. Run the docs commands from the repository
+root.
 
 ```bash
 uvx --with-requirements requirements-docs.txt zensical serve
