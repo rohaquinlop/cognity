@@ -131,22 +131,14 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 
-# Executable
-set(SOURCES
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/analysis_runner.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
+# Sources shared by every target. Add a new shared source here once.
+set(COGNITY_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/snapshot.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/refactor_rules.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/fix_engine.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/rules/python_rules.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/languages.cpp"
@@ -161,10 +153,21 @@ set(SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/markers.cpp"
+)
+
+set(COGNITY_CLI_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/analysis_runner.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/snapshot.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/fix_engine.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
 )
 
-add_executable(cognity ${SOURCES})
+add_executable(cognity ${COGNITY_CORE_SOURCES} ${COGNITY_CLI_SOURCES})
 target_link_libraries(cognity PRIVATE
   ts_python
   ts_javascript
@@ -181,30 +184,11 @@ target_link_libraries(cognity PRIVATE
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 
 add_executable(cognity_lsp
+  ${COGNITY_CORE_SOURCES}
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/refactor_rules.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/rules/python_rules.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/languages.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/gsg_builder_base.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/python_gsg_builder.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/python_recursion.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/javascript_gsg_builder.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/javascript_recursion.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_gsg_builder.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/c_recursion.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_gsg_builder.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/markers.cpp"
 )
 target_link_libraries(cognity_lsp PRIVATE
   ts_python
@@ -222,28 +206,9 @@ set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 
 # Test runner for Python compatibility fixtures
 add_executable(cognity_tests
+  ${COGNITY_CORE_SOURCES}
   tests/test_complexity.cpp
-  src/cognitive_complexity.cpp
-  src/refactor_rules.cpp
   src/fix_engine.cpp
-  src/rules/python_rules.cpp
-  src/recursion.cpp
-  src/languages.cpp
-  src/builders/gsg_builder_base.cpp
-  src/builders/python_gsg_builder.cpp
-  src/builders/python_recursion.cpp
-  src/builders/javascript_gsg_builder.cpp
-  src/builders/javascript_recursion.cpp
-  src/builders/c_gsg_builder.cpp
-  src/builders/c_recursion.cpp
-  src/builders/rust_gsg_builder.cpp
-  src/builders/rust_recursion.cpp
-  src/gitignore.cpp
-  src/markers.cpp
-  src/console.cpp
-  src/file_operations.cpp
-  src/cli_arguments.cpp
-  src/config.cpp
   src/diff.cpp
   src/snapshot.cpp
   src/cache.cpp
