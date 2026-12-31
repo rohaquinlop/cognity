@@ -82,7 +82,7 @@ cannot run, report exit code `3` and the cause.
    the existing `### Added`, `### Changed`, and `### Fixed` subsections and end
    each entry with a `(#<issue>, ...)` reference group for linked issues; omit
    the reference when there is no linked issue. Skip internal-only changes. The
-   lead owns this edit; subagents leave it to the lead.
+   lead owns this edit unless the lead hands it to one writer.
 7. Run `scripts/check.sh all`. Fix failures before reporting done.
 8. Do not commit or push unless the user asks. Leave the diff clean and
    reviewable.

@@ -15,7 +15,7 @@ integration, and the final report.
 - Keep one writer per shared file.
 - Review every handoff and inspect the resulting diff.
 - Update `CHANGELOG.md` under `Unreleased` for user-visible changes during
-  integration; subagents leave it to the lead.
+  integration; the lead owns it unless handing it to one writer.
 - Run `scripts/check.sh all` on the integrated tree before reporting done.
 - Do not commit, push, or edit issues unless the user asks.
 - Follow the pre-push review gate in `AGENTS.md`.
