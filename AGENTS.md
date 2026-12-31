@@ -162,8 +162,7 @@ check which other roles or agents own it.
   checks clause and expression fixture scores. The gate does not prove the
   builder scores the node correctly.
 - A new `.cpp` file goes in every CMake target that compiles it. `cognity`
-  lists all sources; `cognity_tests` excludes `main.cpp`, `output.cpp`, and
-  `sourcing.cpp`.
+  lists all sources; `cognity_tests` excludes `main.cpp` and `sourcing.cpp`.
 - Use relative includes (`"../include/x.h"`).
 - CI builds and tests on Linux, macOS, and Windows with MSVC. Avoid POSIX-only
   APIs and compiler-specific extensions.

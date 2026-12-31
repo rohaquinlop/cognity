@@ -224,7 +224,7 @@ cmd_lint() {
   local pids=() i=0 next=0 fail=0
   for f in "${tus[@]}"; do
     clang_tidy -p "$BUILD_DIR" --quiet --warnings-as-errors='*' \
-      --line-filter="$filter" "$f" >"$tmp/$i.log" 2>&1 &
+      --extra-arg=-Wno-error --line-filter="$filter" "$f" >"$tmp/$i.log" 2>&1 &
     pids+=($!)
     i=$((i + 1))
     if [ $((i - next)) -ge "$JOBS" ]; then
