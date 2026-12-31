@@ -45,6 +45,7 @@
 #include "../include/ignore_stack_cache.h"
 #include "../include/languages.h"
 #include "../include/output.h"
+#include "../include/ts_handles.h"
 
 namespace {
 
@@ -1250,21 +1251,17 @@ ContentAnalysis analyze_content(const std::string& content, Language lang,
   ContentAnalysis result;
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) return result;
-  TSParser* parser = ts_parser_new();
-  if (parser == nullptr) return result;
-  if (!ts_parser_set_language(parser, info->grammar(path))) {
-    ts_parser_delete(parser);
-    return result;
-  }
+  TsParser parser(ts_parser_new());
+  if (!parser) return result;
+  if (!ts_parser_set_language(parser.get(), info->grammar(path))) return result;
   try {
-    auto analysis = analyze_file_complexity(content, parser, lang, false,
+    auto analysis = analyze_file_complexity(content, parser.get(), lang, false,
                                             no_ignore, false, 15);
     result.functions = std::move(analysis.functions);
     result.parsed = true;
   } catch (const std::runtime_error&) {
     result.parsed = false;
   }
-  ts_parser_delete(parser);
   return result;
 }
 
@@ -1389,24 +1386,14 @@ BodyMap extract_body_tokens(const std::string& content, Language lang,
   } catch (const std::runtime_error&) {
     return result;
   }
-  TSParser* parser = ts_parser_new();
-  if (parser == nullptr) return result;
-  if (!ts_parser_set_language(parser, info->grammar(path))) {
-    ts_parser_delete(parser);
-    return result;
-  }
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
-                                        static_cast<uint32_t>(source.size()));
-  if (tree == nullptr) {
-    ts_parser_delete(parser);
-    return result;
-  }
-  const TSNode root = ts_tree_root_node(tree);
-  if (ts_node_is_error(root) || ts_node_has_error(root)) {
-    ts_tree_delete(tree);
-    ts_parser_delete(parser);
-    return result;
-  }
+  TsParser parser(ts_parser_new());
+  if (!parser) return result;
+  if (!ts_parser_set_language(parser.get(), info->grammar(path))) return result;
+  TsTree tree(ts_parser_parse_string(parser.get(), nullptr, source.data(),
+                                     static_cast<uint32_t>(source.size())));
+  if (!tree) return result;
+  const TSNode root = ts_tree_root_node(tree.get());
+  if (ts_node_is_error(root) || ts_node_has_error(root)) return result;
   std::vector<BodyCandidate> candidates;
   collect_body_candidates(root, source, candidates,
                           language_comment_types(lang));
@@ -1415,8 +1402,6 @@ BodyMap extract_body_tokens(const std::string& content, Language lang,
       best_body_candidate(candidates, fn.row, fn.end_row);
     if (best != nullptr) result[{fn.name, fn.row}] = best->token;
   }
-  ts_tree_delete(tree);
-  ts_parser_delete(parser);
   return result;
 }
 
@@ -1786,21 +1771,15 @@ std::vector<CommentRange> collect_comment_ranges(const std::string& content,
                                                  const std::string& path) {
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr || content.size() > UINT32_MAX) return {};
-  TSParser* parser = ts_parser_new();
-  if (parser == nullptr) return {};
-  if (!ts_parser_set_language(parser, info->grammar(path))) {
-    ts_parser_delete(parser);
-    return {};
-  }
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(),
-                                        static_cast<uint32_t>(content.size()));
-  if (tree == nullptr) {
-    ts_parser_delete(parser);
-    return {};
-  }
+  TsParser parser(ts_parser_new());
+  if (!parser) return {};
+  if (!ts_parser_set_language(parser.get(), info->grammar(path))) return {};
+  TsTree tree(ts_parser_parse_string(parser.get(), nullptr, content.data(),
+                                     static_cast<uint32_t>(content.size())));
+  if (!tree) return {};
   std::vector<CommentRange> ranges;
   const auto comment_types = language_comment_types(lang);
-  std::vector<TSNode> stack{ts_tree_root_node(tree)};
+  std::vector<TSNode> stack{ts_tree_root_node(tree.get())};
   while (!stack.empty()) {
     const TSNode node = stack.back();
     stack.pop_back();
@@ -1813,8 +1792,6 @@ std::vector<CommentRange> collect_comment_ranges(const std::string& content,
     for (uint32_t i = 0; i < count; ++i)
       stack.push_back(ts_node_named_child(node, i));
   }
-  ts_tree_delete(tree);
-  ts_parser_delete(parser);
   return ranges;
 }
 

@@ -3,6 +3,7 @@
 #include "../include/file_operations.h"
 #include "../include/gsg.h"
 #include "../include/languages.h"
+#include "../include/ts_handles.h"
 
 #include <algorithm>
 #include <cctype>
@@ -320,12 +321,12 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
   return scored;
 }
 
-TSTree* parse_source_tree(const std::string& source, TSParser* parser) {
+TsTree parse_source_tree(const std::string& source, TSParser* parser) {
   if (source.size() > UINT32_MAX)
     throw std::runtime_error("Failed to parse code: source is too large");
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, source.data(),
-                                        static_cast<uint32_t>(source.size()));
-  if (tree == nullptr) throw std::runtime_error("Failed to parse code");
+  TsTree tree(ts_parser_parse_string(parser, nullptr, source.data(),
+                                     static_cast<uint32_t>(source.size())));
+  if (!tree) throw std::runtime_error("Failed to parse code");
   return tree;
 }
 
@@ -392,18 +393,13 @@ FileAnalysis analyze_decoded_complexity(const std::string& source,
                                         unsigned int max_complexity_allowed) {
   FileAnalysis analysis;
 
-  TSTree* tree = parse_source_tree(source, parser);
-  TSNode root_node = ts_tree_root_node(tree);
-  if (ts_node_is_error(root_node) || ts_node_has_error(root_node)) {
-    ts_tree_delete(tree);
+  TsTree tree = parse_source_tree(source, parser);
+  TSNode root_node = ts_tree_root_node(tree.get());
+  if (ts_node_is_error(root_node) || ts_node_has_error(root_node))
     throw std::runtime_error("Failed to parse code");
-  }
 
   const LanguageInfo* info = language_info(lang);
-  if (info == nullptr) {
-    ts_tree_delete(tree);
-    return analysis;
-  }
+  if (info == nullptr) return analysis;
 
   const std::vector<CommentNode> comments =
     inspect_source_comments(root_node, source, no_ignore, collect_ignores,
@@ -433,7 +429,6 @@ FileAnalysis analyze_decoded_complexity(const std::string& source,
   analysis.module_complexity = scored.module_complexity;
   analysis.complexity = scored.complexity;
 
-  ts_tree_delete(tree);
   return analysis;
 }
 

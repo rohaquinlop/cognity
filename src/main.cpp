@@ -36,6 +36,7 @@
 #include "../include/refactor_rules.h"
 #include "../include/snapshot.h"
 #include "../include/sourcing.h"
+#include "../include/ts_handles.h"
 
 static unsigned int count_source_lines(const std::string& code) {
   unsigned int lines = 0;
@@ -1081,8 +1082,8 @@ int main(int argc, char** argv) {
   std::vector<std::string> original_files = files;
   normalize_report_paths(files, original_files);
 
-  TSParser* parser = ts_parser_new();
-  if (parser == nullptr) {
+  TsParser parser(ts_parser_new());
+  if (!parser) {
     cli_helpers::print_error("Failed to create a tree-sitter parser");
     return 1;
   }
@@ -1092,21 +1093,18 @@ int main(int argc, char** argv) {
   const unsigned int max_allowed =
     static_cast<unsigned int>(std::max(0, cli_args.max_complexity_allowed));
 
-  if (!analyze_source_files(files, original_files, parser, cli_args,
-                            output_mode.collect_ignores,
-                            cli_args.suggest_refactors || do_fix, rule_set,
-                            max_allowed, had_failure, file_states, ignored_rows,
-                            removable_rows, [](const std::string& message) {
-                              cli_helpers::print_error(message);
-                            })) {
-    ts_parser_delete(parser);
+  if (!analyze_source_files(
+        files, original_files, parser.get(), cli_args,
+        output_mode.collect_ignores, cli_args.suggest_refactors || do_fix,
+        rule_set, max_allowed, had_failure, file_states, ignored_rows,
+        removable_rows,
+        [](const std::string& message) { cli_helpers::print_error(message); }))
     return 1;
-  }
 
   std::string fix_console;
-  run_fix_phase(parser, cli_args, output_mode.collect_ignores, max_allowed,
-                rule_set, rule_registry, had_failure, file_states, ignored_rows,
-                removable_rows, fix_console);
+  run_fix_phase(parser.get(), cli_args, output_mode.collect_ignores,
+                max_allowed, rule_set, rule_registry, had_failure, file_states,
+                ignored_rows, removable_rows, fix_console);
 
   std::vector<report::Row> all_rows;
   std::vector<FileComplexity> file_entries;
@@ -1122,7 +1120,6 @@ int main(int argc, char** argv) {
     snapshot_path, max_allowed, file_entries);
   if (!snap.error.empty()) {
     cli_helpers::print_error(snap.error);
-    ts_parser_delete(parser);
     return 1;
   }
 
@@ -1153,10 +1150,7 @@ int main(int argc, char** argv) {
 
   if (!emit_reports(all_rows, cli_args, output_mode, baseline_ptr, show_plans,
                     fix_console, ignored_rows, removable_rows, sourcing_report,
-                    snap, snapshot_path, diff_phase)) {
-    ts_parser_delete(parser);
+                    snap, snapshot_path, diff_phase))
     return 1;
-  }
-  ts_parser_delete(parser);
   return exit_code;
 }

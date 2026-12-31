@@ -36,6 +36,7 @@
 #include "../include/recursion.h"
 #include "../include/rules/python_rules.h"
 #include "../include/sourcing.h"
+#include "../include/ts_handles.h"
 
 static std::string read_file(const std::filesystem::path& p) {
   std::ifstream ifs(p, std::ios::binary);
@@ -50,12 +51,9 @@ static FileAnalysis analyze_source_full(const std::string& src, Language lang,
                                         bool check_script = false) {
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) return {};
-  TSParser* parser = ts_parser_new();
-  ts_parser_set_language(parser, info->grammar(path));
-  FileAnalysis result =
-    analyze_file_complexity(src, parser, lang, check_script);
-  ts_parser_delete(parser);
-  return result;
+  TsParser parser(ts_parser_new());
+  ts_parser_set_language(parser.get(), info->grammar(path));
+  return analyze_file_complexity(src, parser.get(), lang, check_script);
 }
 
 static std::vector<FunctionComplexity> analyze_source(
@@ -79,12 +77,10 @@ static FileAnalysis analyze_file_full(const std::filesystem::path& rel,
                                       bool check_script = false) {
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) return {};
-  TSParser* parser = ts_parser_new();
-  ts_parser_set_language(parser, info->grammar(rel.string()));
-  FileAnalysis result = analyze_file_complexity(read_file(project_root() / rel),
-                                                parser, lang, check_script);
-  ts_parser_delete(parser);
-  return result;
+  TsParser parser(ts_parser_new());
+  ts_parser_set_language(parser.get(), info->grammar(rel.string()));
+  return analyze_file_complexity(read_file(project_root() / rel), parser.get(),
+                                 lang, check_script);
 }
 
 static unsigned int total(const std::vector<FunctionComplexity>& fns) {
@@ -710,28 +706,29 @@ static bool test_sourcing() {
     const RuleSet rules;
     std::vector<std::string> files{"a.py", "b.py"};
     const std::vector<std::string> originals = files;
-    TSParser* parser = ts_parser_new();
+    TsParser parser(ts_parser_new());
     bool had_failure = false;
     std::vector<FileState> states;
     std::vector<IgnoredRow> ignored;
     std::vector<RemovableRow> removable;
     last_worker_error.clear();
-    const bool ok_run = analyze_source_files(
-      files, originals, parser, args, false, false, rules, 15, had_failure,
-      states, ignored, removable, capture_worker_error, throw_worker_error);
+    const bool ok_run =
+      analyze_source_files(files, originals, parser.get(), args, false, false,
+                           rules, 15, had_failure, states, ignored, removable,
+                           capture_worker_error, throw_worker_error);
     check(!ok_run && had_failure && states.empty() && ignored.empty() &&
             removable.empty() &&
             last_worker_error == "Analysis failed: worker boom",
           "worker exception should fail analysis without merging rows");
     had_failure = false;
     last_worker_error.clear();
-    const bool unknown_run = analyze_source_files(
-      files, originals, parser, args, false, false, rules, 15, had_failure,
-      states, ignored, removable, capture_worker_error, throw_worker_nonstd);
+    const bool unknown_run =
+      analyze_source_files(files, originals, parser.get(), args, false, false,
+                           rules, 15, had_failure, states, ignored, removable,
+                           capture_worker_error, throw_worker_nonstd);
     check(!unknown_run && had_failure && states.empty() &&
             last_worker_error == "Analysis failed with an unknown error",
           "unknown worker exception should fail analysis");
-    ts_parser_delete(parser);
   }
 
   {
@@ -4840,12 +4837,10 @@ static bool run_cli_tests() {
                            const char* path, bool no_ignore, bool collect,
                            unsigned int max_allowed) {
       const LanguageInfo* info = language_info(lang);
-      TSParser* parser = ts_parser_new();
-      ts_parser_set_language(parser, info->grammar(path));
-      auto result = analyze_file_complexity(code, parser, lang, false,
-                                            no_ignore, collect, max_allowed);
-      ts_parser_delete(parser);
-      return result;
+      TsParser parser(ts_parser_new());
+      ts_parser_set_language(parser.get(), info->grammar(path));
+      return analyze_file_complexity(code, parser.get(), lang, false, no_ignore,
+                                     collect, max_allowed);
     };
     auto analyze_opts = [&](const std::string& code, bool no_ignore,
                             bool collect, unsigned int max_allowed) {
@@ -5794,19 +5789,17 @@ int main() {
     deep += "a\n    return f(a)";
     for (int i = 0; i < 20000; ++i) deep += "+a";
     deep += '\n';
-    TSParser* parser = ts_parser_new();
-    ts_parser_set_language(parser,
+    TsParser parser(ts_parser_new());
+    ts_parser_set_language(parser.get(),
                            language_info(Language::Python)->grammar(""));
-    TSTree* tree = ts_parser_parse_string(parser, nullptr, deep.c_str(),
-                                          static_cast<uint32_t>(deep.size()));
+    TsTree tree(ts_parser_parse_string(parser.get(), nullptr, deep.c_str(),
+                                       static_cast<uint32_t>(deep.size())));
     if (PythonGSGBuilder()
-          .recursive_defs(ts_tree_root_node(tree), deep)
+          .recursive_defs(ts_tree_root_node(tree.get()), deep)
           .size() != 1) {
       std::cerr << "Recursion: call under a deep python expression missed\n";
       ok = false;
     }
-    ts_tree_delete(tree);
-    ts_parser_delete(parser);
   }
 
   {
@@ -5814,19 +5807,17 @@ int main() {
                        std::string(200000, ']') + ") {\n  return f(a)";
     for (int i = 0; i < 20000; ++i) deep += "+a";
     deep += ";\n}\n";
-    TSParser* parser = ts_parser_new();
-    ts_parser_set_language(parser,
+    TsParser parser(ts_parser_new());
+    ts_parser_set_language(parser.get(),
                            language_info(Language::JavaScript)->grammar(""));
-    TSTree* tree = ts_parser_parse_string(parser, nullptr, deep.c_str(),
-                                          static_cast<uint32_t>(deep.size()));
+    TsTree tree(ts_parser_parse_string(parser.get(), nullptr, deep.c_str(),
+                                       static_cast<uint32_t>(deep.size())));
     if (JavaScriptGSGBuilder()
-          .recursive_defs(ts_tree_root_node(tree), deep)
+          .recursive_defs(ts_tree_root_node(tree.get()), deep)
           .size() != 1) {
       std::cerr << "Recursion: call under a deep js expression missed\n";
       ok = false;
     }
-    ts_tree_delete(tree);
-    ts_parser_delete(parser);
   }
 
   {
@@ -6909,14 +6900,14 @@ int main() {
   {
     auto same_scores = [&](const std::string& raw, const char* label) {
       const LanguageInfo* info = language_info(Language::Python);
-      TSParser* parser = ts_parser_new();
-      ts_parser_set_language(parser, info->grammar("same_scores.py"));
+      TsParser parser(ts_parser_new());
+      ts_parser_set_language(parser.get(), info->grammar("same_scores.py"));
       FileAnalysis via_raw = analyze_file_complexity(
-        raw, parser, Language::Python, false, false, false, 15);
+        raw, parser.get(), Language::Python, false, false, false, 15);
       SourceDecoding decoding = decode_source_pair(raw, Language::Python);
-      FileAnalysis via_decoded = analyze_decoded_complexity(
-        decoding.normalized, parser, Language::Python, false, false, false, 15);
-      ts_parser_delete(parser);
+      FileAnalysis via_decoded =
+        analyze_decoded_complexity(decoding.normalized, parser.get(),
+                                   Language::Python, false, false, false, 15);
       bool same = via_raw.complexity == via_decoded.complexity &&
                   via_raw.module_complexity == via_decoded.module_complexity &&
                   via_raw.functions.size() == via_decoded.functions.size();

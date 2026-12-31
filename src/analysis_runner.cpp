@@ -9,6 +9,7 @@
 
 #include "../include/file_operations.h"
 #include "../include/languages.h"
+#include "../include/ts_handles.h"
 
 void attach_plans_to_functions(Language lang, const std::string& path,
                                const std::string& source,
@@ -174,19 +175,14 @@ bool analyze_source_files(
   const unsigned int hardware = std::thread::hardware_concurrency();
   const std::size_t wanted =
     hardware == 0 ? 1 : std::min<std::size_t>(hardware, count);
+  std::vector<TsParser> owned_parsers;
   std::vector<TSParser*> extra_parsers;
   for (std::size_t i = 1; i < wanted; ++i) {
-    TSParser* extra = ts_parser_new();
-    if (extra == nullptr) break;
-    extra_parsers.push_back(extra);
+    TsParser extra(ts_parser_new());
+    if (!extra) break;
+    extra_parsers.push_back(extra.get());
+    owned_parsers.push_back(std::move(extra));
   }
-  struct ExtraParserCleanup {
-    std::vector<TSParser*>& parsers;
-    ~ExtraParserCleanup() {
-      for (TSParser* extra : parsers) ts_parser_delete(extra);
-    }
-  };
-  const ExtraParserCleanup cleanup{extra_parsers};
   try {
     run_indexed_workers(count, parser, extra_parsers,
                         [&](std::size_t index, TSParser* thread_parser) {
