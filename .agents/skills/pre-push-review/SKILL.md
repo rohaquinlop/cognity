@@ -84,7 +84,7 @@ Also check:
 
 ## 4. Classify findings
 
-Label every finding as `BLOCKING` or `NON-BLOCKING` using the definitions in the pre-push review gate in `AGENTS.md`. The lead makes the final triage. A non-blocking finding does not block the push unless the user promotes it. Record non-blocking findings in the deferred list.
+Label every finding as `BLOCKING` or `NON-BLOCKING` using the definitions in the global pre-push review gate. The lead makes the final triage. A non-blocking finding does not block the push unless the user promotes it. Record non-blocking findings in the deferred list.
 
 ## 5. Independence from prior claims
 
