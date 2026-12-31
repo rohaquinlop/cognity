@@ -78,8 +78,10 @@ cannot run, report exit code `3` and the cause.
    a builder only when the language emits different GSG nodes.
 5. Add or update tests. Never edit a fixture to make a test pass. Never format
    fixtures under `tests/src/`.
-6. Update `CHANGELOG.md` under `Unreleased` for user-visible changes. Skip
-   internal-only changes.
+6. Update `CHANGELOG.md` under `Unreleased` for user-visible changes. Match
+   the existing `### Added`, `### Changed`, and `### Fixed` subsections and end
+   each entry with `(#<issue>)`. Skip internal-only changes. The lead owns
+   this edit; subagents leave it to the lead.
 7. Run `scripts/check.sh all`. Fix failures before reporting done.
 8. Do not commit or push unless the user asks. Leave the diff clean and
    reviewable.
@@ -193,7 +195,7 @@ Rules for delegation:
 - Run read-only roles in parallel. Keep one writer per shared file.
 - Do not send two writers to `src/cognitive_complexity.cpp`,
   `src/builders/gsg_builder_base.*`, `tests/test_complexity.cpp`,
-  `src/languages.cpp`, or `CMakeLists.txt` at the same time.
+  `src/languages.cpp`, `CMakeLists.txt`, or `CHANGELOG.md` at the same time.
 - Give every agent a brief with the issue or contract, goal, scope, allowed
   paths, context files to read, constraints, verification, and return format.
 - Require evidence. A handoff must list files changed, commands run, results,
