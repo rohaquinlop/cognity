@@ -90,9 +90,11 @@ uvx --with-requirements requirements-docs.txt zensical serve
 uvx --with-requirements requirements-docs.txt zensical build --strict
 ```
 
-Pages live under `docs/`. GitHub Pages deploys on pushes to `main`. When you
-move a page, add a redirect in `[project.plugins.redirects.redirect_maps]`.
-Follow `.agents/context/docs.md` for voice and structure rules.
+Pages live under `docs/`. `docs/changelog.md` includes the repo-root
+`CHANGELOG.md` with `--8<--`; edit `CHANGELOG.md`, not the stub. GitHub Pages
+deploys on pushes to `main`. When you move a page, add a redirect in
+`[project.plugins.redirects.redirect_maps]`. Follow `.agents/context/docs.md`
+for voice and structure rules.
 
 ## Pull requests
 

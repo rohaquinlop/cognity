@@ -52,7 +52,7 @@ jobs:
             while IFS= read -r file; do
               [ -z "$file" ] && continue
               case "$file" in
-                docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
+                CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
                   ;;
                 *)
                   code=true
@@ -67,7 +67,7 @@ jobs:
               while IFS= read -r file; do
                 [ -z "$file" ] && continue
                 case "$file" in
-                  docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
+                  CHANGELOG.md|docs/*|README.md|LICENSE|NEXT_STEPS.md|zensical.toml|requirements-docs.txt|.agents/*|.github/workflows/docs.yml|.github/workflows/pr-title.yml)
                     ;;
                   *)
                     code=true

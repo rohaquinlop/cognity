@@ -30,6 +30,8 @@ The site uses Zensical with the `modern` variant. Configuration is
 - `docs/integrate/` — CI, editors, Complexipy parity
 - `docs/reference/` — scoring model
 - `docs/develop/` — contribution guide
+- `docs/changelog.md` — changelog page; includes repo-root `CHANGELOG.md`
+  through `pymdownx.snippets`
 
 When you move or rename a page, add a redirect in
 `[project.plugins.redirects.redirect_maps]` in `zensical.toml`. Keep
