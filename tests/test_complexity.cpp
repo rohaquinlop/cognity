@@ -3895,6 +3895,12 @@ static bool run_config_tests() {
   return ok;
 }
 
+static const nlohmann::json* entries_of(const nlohmann::json& root) {
+  const auto it = root.find("entries");
+  if (it == root.end() || !it->is_object()) return nullptr;
+  return &(*it);
+}
+
 static bool run_cache_tests() {
   bool ok = true;
   auto check = [&](bool condition, const std::string& message) {
@@ -4021,8 +4027,8 @@ static bool run_cache_tests() {
     std::size_t entry_count = 0;
     try {
       const auto parsed = nlohmann::json::parse(updated);
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object()) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr) {
         parsed_store = true;
         entry_count = entries->size();
         for (const auto& item : *entries) {
@@ -4130,9 +4136,12 @@ static bool run_cache_tests() {
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
       meta_ok = parsed.value("meta", 0) == 2;
-      const auto& entries = parsed["entries"];
-      dup_ok = entries.size() == 2 && entries.contains("k") &&
-               entries["k"]["updated_at"] == 2;
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && entries->size() == 2) {
+        const auto k = entries->find("k");
+        dup_ok = k != entries->end() && k->is_object() &&
+                 k->value("updated_at", 0) == 2;
+      }
       parsed_ok = true;
     } catch (...) {
       parsed_ok = false;
@@ -4161,7 +4170,8 @@ static bool run_cache_tests() {
     bool target_ok = false;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      count_ok = parsed["entries"].size() == 64;
+      const auto* entries = entries_of(parsed);
+      count_ok = entries != nullptr && entries->size() == 64;
       target_ok =
         read_file(store).find("\"complexity\":2") != std::string::npos;
     } catch (...) {
@@ -4221,13 +4231,18 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() && !entries->empty())
-        key = entries->begin().key();
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && !entries->empty()) key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
     check(!key.empty(), "field preservation setup reads its cache key");
+    std::error_code canonical_error;
+    const auto canonical_target =
+      std::filesystem::canonical(dir.path / "mod.py", canonical_error);
+    const std::string expected_target =
+      canonical_error ? std::string() : canonical_target.generic_string();
+    check(!canonical_error, "fast-path setup resolves its target path");
     bool compact = false;
     bool field_ok = false;
     bool entry_ok = false;
@@ -4247,9 +4262,8 @@ static bool run_cache_tests() {
       compact = updated.find('\n') == std::string::npos;
       field_ok = updated.find(R"("pad":"keep")") != std::string::npos;
       const auto parsed = nlohmann::json::parse(updated);
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() &&
-          entries->size() == 1) {
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && entries->size() == 1) {
         const auto stored = entries->find(key);
         if (stored != entries->end() && stored->is_object()) {
           const auto functions = stored->find("functions");
@@ -4257,10 +4271,9 @@ static bool run_cache_tests() {
           if (functions != stored->end() && functions->is_array() &&
               functions->size() == 1 && targets != stored->end() &&
               targets->is_array() && targets->size() == 1 &&
-              (*targets)[0] == std::filesystem::canonical(dir.path / "mod.py")
-                                 .generic_string()) {
+              (*targets)[0] == expected_target) {
             const auto& function = (*functions)[0];
-            entry_ok = function.is_object() &&
+            entry_ok = function.is_object() && function.size() == 4 &&
                        function.value("path", "") == "mod.py" &&
                        function.value("file_name", "") == "mod.py" &&
                        function.value("function_name", "") == "f" &&
@@ -4287,9 +4300,8 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() && !entries->empty())
-        key = entries->begin().key();
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && !entries->empty()) key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4360,8 +4372,12 @@ static bool run_cache_tests() {
     bool parsed_ok = false;
     std::size_t count = 0;
     try {
-      count = nlohmann::json::parse(updated)["entries"].size();
-      parsed_ok = true;
+      const auto parsed = nlohmann::json::parse(updated);
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr) {
+        count = entries->size();
+        parsed_ok = true;
+      }
     } catch (...) {
       parsed_ok = false;
     }
@@ -4379,9 +4395,8 @@ static bool run_cache_tests() {
     std::string key;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto entries = parsed.find("entries");
-      if (entries != parsed.end() && entries->is_object() && !entries->empty())
-        key = entries->begin().key();
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr && !entries->empty()) key = entries->begin().key();
     } catch (...) {
       key.clear();
     }
@@ -4404,10 +4419,20 @@ static bool run_cache_tests() {
     bool count_ok = false;
     try {
       const auto parsed = nlohmann::json::parse(read_file(store));
-      const auto& entries = parsed["entries"];
-      count_ok = entries.size() == 64;
-      keep_ok = entries.contains(key) &&
-                entries[key]["functions"][0]["complexity"] == 5;
+      const auto* entries = entries_of(parsed);
+      if (entries != nullptr) {
+        count_ok = entries->size() == 64;
+        const auto kept = entries->find(key);
+        if (kept != entries->end() && kept->is_object()) {
+          const auto functions = kept->find("functions");
+          if (functions != kept->end() && functions->is_array() &&
+              !functions->empty()) {
+            const auto& function = (*functions)[0];
+            keep_ok =
+              function.is_object() && function.value("complexity", 0) == 5;
+          }
+        }
+      }
     } catch (...) {
       keep_ok = false;
     }
