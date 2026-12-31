@@ -14,6 +14,7 @@ integration, and the final report.
 - Give each agent a brief with enough context to work without the chat.
 - Keep one writer per shared file.
 - Review every handoff and inspect the resulting diff.
+- Ensure user-visible changes update `CHANGELOG.md` under `Unreleased`.
 - Run `scripts/check.sh all` on the integrated tree before reporting done.
 - Do not commit, push, or edit issues unless the user asks.
 - Follow the pre-push review gate in `AGENTS.md`.
@@ -135,6 +136,7 @@ question. Do not let an agent choose a scoring rule or user-facing default.
 - Read the linked issue with `gh issue view <n>` before implementing.
 - Check the full issue body and settled decisions. Earlier chat may be
   compacted.
+- Update `CHANGELOG.md` under `Unreleased` for user-visible changes.
 - Use the `git-commit` skill before committing. Commit only when asked.
 - Before any push or PR, complete the pre-push review gate in `AGENTS.md`.
 - Use the `create-pr` skill when asked to open a pull request. Include the
