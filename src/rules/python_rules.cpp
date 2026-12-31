@@ -3342,52 +3342,6 @@ void collect_plans(const std::vector<PyRegion>& regions, const string& source,
   }
 }
 
-size_t line_end_byte(const string& text, size_t pos) {
-  size_t end = pos;
-  while (end < text.size() && text[end] != '\n' && text[end] != '\r') ++end;
-  return end;
-}
-
-size_t skip_comment_indent(const string& text, size_t pos, size_t end) {
-  size_t p = pos;
-  while (p < end && (text[p] == ' ' || text[p] == '\t' || text[p] == '\f')) ++p;
-  return p;
-}
-
-bool coding_cookie_has_separator(const string& text, size_t q, size_t end) {
-  while (q < end && (text[q] == ' ' || text[q] == '\t')) ++q;
-  return q < end && (text[q] == ':' || text[q] == '=');
-}
-
-void neutralize_coding_cookie(string& out, size_t comment_start, size_t end) {
-  for (size_t i = comment_start + 1; i + 6 <= end; ++i) {
-    if (out.compare(i, 6, "coding") != 0) continue;
-    if (coding_cookie_has_separator(out, i + 6, end)) {
-      out[i] = 'x';
-      break;
-    }
-  }
-}
-
-size_t next_line_position(const string& text, size_t end) {
-  if (text[end] == '\r' && end + 1 < text.size() && text[end + 1] == '\n')
-    return end + 2;
-  return end + 1;
-}
-
-std::string analysis_source_for_measurement(const string& decoded) {
-  string out = decoded;
-  size_t pos = out.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
-  for (int line_no = 0; line_no < 2 && pos < out.size(); ++line_no) {
-    const size_t end = line_end_byte(out, pos);
-    const size_t p = skip_comment_indent(out, pos, end);
-    if (p < end && out[p] == '#') neutralize_coding_cookie(out, p, end);
-    if (end >= out.size()) break;
-    pos = next_line_position(out, end);
-  }
-  return out;
-}
-
 size_t count_crlf_pairs(string_view source) {
   size_t count = 0;
   for (size_t i = 0; i + 1 < source.size(); ++i)
@@ -3479,9 +3433,8 @@ std::optional<unsigned int> measure_spliced_reduction(
   const string& spliced, TSParser* parser, const RuleFunctionTarget& target,
   unsigned int target_line, unsigned int current_complexity) {
   try {
-    FileAnalysis analysis = analyze_file_complexity(
-      analysis_source_for_measurement(spliced), parser, Language::Python,
-      target.is_module, true, false, 0);
+    FileAnalysis analysis = analyze_decoded_complexity(
+      spliced, parser, Language::Python, target.is_module, true, false, 0);
     if (target.is_module)
       return module_complexity_reduction(analysis, current_complexity);
     const FunctionComplexity* containing =
