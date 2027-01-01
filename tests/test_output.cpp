@@ -2,6 +2,24 @@
 
 #include <sstream>
 
+namespace {
+
+class CerrSilencer {
+ public:
+  explicit CerrSilencer(std::ostream& sink)
+      : previous_(std::cerr.rdbuf(sink.rdbuf())) {}
+
+  ~CerrSilencer() { std::cerr.rdbuf(previous_); }
+
+  CerrSilencer(const CerrSilencer&) = delete;
+  CerrSilencer& operator=(const CerrSilencer&) = delete;
+
+ private:
+  std::streambuf* previous_;
+};
+
+}  // namespace
+
 bool test_output() {
   bool ok = true;
 
@@ -70,9 +88,11 @@ bool test_output() {
     const bool parser_ok =
       parser && cli_helpers::ensure_parser_created(parser.get());
     std::ostringstream ignored;
-    auto* old_cerr = std::cerr.rdbuf(ignored.rdbuf());
-    const bool null_ok = cli_helpers::ensure_parser_created(nullptr);
-    std::cerr.rdbuf(old_cerr);
+    bool null_ok = false;
+    {
+      CerrSilencer silence(ignored);
+      null_ok = cli_helpers::ensure_parser_created(nullptr);
+    }
     if (!parser_ok || null_ok) {
       std::cerr << "Parser creation guard mismatch\n";
       ok = false;
