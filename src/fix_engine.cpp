@@ -257,6 +257,7 @@ struct Edit {
 
 std::string render_edits(const std::string& source,
                          const std::vector<Edit>& edits) {
+  constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
   std::vector<const Edit*> ordered;
   ordered.reserve(edits.size());
   for (const auto& edit : edits) ordered.push_back(&edit);
@@ -274,6 +275,8 @@ std::string render_edits(const std::string& source,
     cursor = edit->end;
   }
   rendered.append(source, cursor, source.size() - cursor);
+  if (source.starts_with(kUtf8Bom) && !rendered.starts_with(kUtf8Bom))
+    rendered.insert(0, kUtf8Bom);
   return rendered;
 }
 
