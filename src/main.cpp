@@ -28,7 +28,6 @@
 #include "../include/config.h"
 #include "../include/diff.h"
 #include "../include/file_operations.h"
-#include "../include/fix_engine.h"
 #include "../include/function_identity.h"
 #include "../include/languages.h"
 #include "../include/lsp_server.h"

@@ -6,6 +6,7 @@
 
 #include "./analysis_runner.h"
 #include "./cli_arguments.h"
+#include "./fix_engine.h"
 #include "./refactor_rules.h"
 #include "./ts_handles.h"
 

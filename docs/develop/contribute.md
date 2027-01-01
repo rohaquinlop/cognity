@@ -21,10 +21,8 @@ cmake --build build -j
 `build/cognity <paths> [-l py,js] [-mx N]`.
 
 `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
-compiler warnings fail the build. Configure manually with
-`-DCOGNITY_WERROR=OFF` to build with warnings only. GCC disables
-`-Wmissing-field-initializers`; MSVC compiles with `/utf-8` and
-`_CRT_SECURE_NO_WARNINGS`.
+compiler warnings fail the build. See `AGENTS.md` for the manual override
+and the per-compiler warning flags.
 
 Use one entrypoint for local checks and CI:
 
@@ -64,7 +62,8 @@ file -> sourcing (language, ignore files, excludes)
 - `src/cognitive_complexity.cpp` holds the shared scoring rules.
 - `src/languages.cpp` is the single language registry.
 - `src/sourcing.cpp`, `src/gitignore.cpp`, `src/config.cpp`,
-  `src/cli_arguments.cpp`, `src/output.cpp`, and `src/console.cpp` own file
+  `src/config_toml.cpp`, `src/cli_arguments.cpp`, `src/main.cpp`,
+  `src/main_fix.cpp`, `src/output.cpp`, and `src/console.cpp` own file
   discovery, config, CLI, and output.
 
 ## Rules for changes

@@ -15,18 +15,6 @@
 
 namespace diff_detail {
 
-std::optional<fs::path> git_root(const fs::path& directory) {
-  const auto out =
-    run_git_in(directory, {"rev-parse", "--show-toplevel"}, kGitRootTimeout);
-  if (!out.started || !out.success) return std::nullopt;
-  const std::string value = trim_value(out.output);
-  if (value.empty()) return std::nullopt;
-  std::error_code ec;
-  fs::path root = fs::canonical(fs::path(value), ec);
-  if (ec) root = fs::path(value);
-  return root;
-}
-
 std::optional<std::string> commit_id(const fs::path& root,
                                      const std::string& ref) {
   const auto out = run_git(
@@ -39,6 +27,7 @@ std::optional<std::string> commit_id(const fs::path& root,
   return commit;
 }
 
+namespace {
 std::vector<std::string> split_gitlink_fields(const std::string& prefix) {
   std::vector<std::string> fields;
   std::size_t pos = 0;
@@ -74,6 +63,7 @@ std::vector<std::string> gitlink_fields(const std::string& output,
   }
   return {};
 }
+}  // namespace
 
 std::optional<std::string> pinned_commit(const std::string& commit,
                                          const std::string& path,
@@ -86,6 +76,7 @@ std::optional<std::string> pinned_commit(const std::string& commit,
   return fields[2];
 }
 
+namespace {
 bool has_control_char(const std::string& value) {
   for (const unsigned char c : value) {
     if (c < 0x20u || c == 0x7fu) return true;
@@ -154,6 +145,7 @@ bool valid_utf8(const std::string& value) {
   }
   return true;
 }
+}  // namespace
 
 std::optional<std::string> git_blob(const fs::path& root,
                                     const std::string& spec) {
@@ -165,6 +157,7 @@ std::optional<std::string> git_blob(const fs::path& root,
   return out.output;
 }
 
+namespace {
 bool is_regular_mode(const std::string& mode) {
   return mode == "100644" || mode == "100755";
 }
@@ -259,6 +252,7 @@ std::vector<Change> parse_raw(const std::string& output) {
   }
   return changes;
 }
+}  // namespace
 
 std::vector<Change> changed_files(const std::string& ref, const fs::path& root,
                                   bool staged, bool& ok) {

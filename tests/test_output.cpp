@@ -1,5 +1,7 @@
 #include "test_harness.h"
 
+#include <sstream>
+
 bool test_output() {
   bool ok = true;
 
@@ -42,6 +44,11 @@ bool test_output() {
     std::cerr << "Invalid UTF-8 should pass through unchanged\n";
     ok = false;
   }
+  if (report::escape_controls("\x80\x1b") != "\x80\\u{1b}" ||
+      report::escape_controls("\xFF\xE2\x80\xAE") != "\xFF\\u{202e}") {
+    std::cerr << "Invalid UTF-8 before a control character was not preserved\n";
+    ok = false;
+  }
   if (category_icon(RuleCategory::Complexity) != "\xE2\x96\xB2" ||
       category_icon(RuleCategory::Readability) != "\xE2\x97\x86" ||
       category_icon_ascii(RuleCategory::Complexity) != "^" ||
@@ -49,10 +56,24 @@ bool test_output() {
     std::cerr << "Category icons mismatch\n";
     ok = false;
   }
+  if (report::plan_category_glyph(true, RuleCategory::Complexity) !=
+        "\xE2\x96\xB2" ||
+      report::plan_category_glyph(false, RuleCategory::Complexity) != "^" ||
+      report::plan_category_glyph(true, RuleCategory::Readability) !=
+        "\xE2\x97\x86" ||
+      report::plan_category_glyph(false, RuleCategory::Readability) != "*") {
+    std::cerr << "Plan category glyph mismatch\n";
+    ok = false;
+  }
   {
     TsParser parser(ts_parser_new());
-    if (!parser || !cli_helpers::ensure_parser_created(parser.get()) ||
-        cli_helpers::ensure_parser_created(nullptr)) {
+    const bool parser_ok =
+      parser && cli_helpers::ensure_parser_created(parser.get());
+    std::ostringstream ignored;
+    auto* old_cerr = std::cerr.rdbuf(ignored.rdbuf());
+    const bool null_ok = cli_helpers::ensure_parser_created(nullptr);
+    std::cerr.rdbuf(old_cerr);
+    if (!parser_ok || null_ok) {
       std::cerr << "Parser creation guard mismatch\n";
       ok = false;
     }

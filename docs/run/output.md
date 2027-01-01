@@ -17,7 +17,8 @@ function above the threshold is allowed print `No functions fail the active
 gate.` A closing rule prints `Analysis completed`. The console report never
 uses emoji. On Windows, a console whose code page is not UTF-8 prints `-`
 instead of `─` for console and diff report rules, `delta` instead of `Δ` in
-delta notes, and `->` instead of `→` in diff reports. `--ignore-complexity`
+delta notes, `->` instead of `→` in diff reports, and `^`/`*` instead of
+the refactor plan category icons. `--ignore-complexity`
 suppresses the summary line; rows still show their status.
 
 `--plain` prints `path:line function complexity` lines. It suppresses the

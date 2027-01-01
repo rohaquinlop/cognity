@@ -2,8 +2,11 @@
 #define FILE_OPERATIONS_H
 
 #include <string>
+#include <string_view>
 
 #include "./gsg.h"
+
+inline constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
 
 std::string load_file_content(std::string&);
 

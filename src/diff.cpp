@@ -1,41 +1,17 @@
 #include "../include/diff.h"
 
 #include <algorithm>
-#include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <functional>
 #include <map>
 #include <optional>
 #include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <poll.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include <cerrno>
-#include <csignal>
-#endif
 
 #include "../include/file_operations.h"
 #include "../include/function_identity.h"
@@ -50,9 +26,27 @@
 
 namespace {
 
-namespace fs = std::filesystem;
-
-using namespace diff_detail;
+using diff_detail::analyze_new_visible;
+using diff_detail::analyze_old_visible;
+using diff_detail::append_entries_for_file;
+using diff_detail::canonical_or_lexical;
+using diff_detail::Change;
+using diff_detail::changed_files;
+using diff_detail::ComparedFile;
+using diff_detail::compute_bodies;
+using diff_detail::compute_ignored_by_change;
+using diff_detail::Coverage;
+using diff_detail::drop_marked_for_content;
+using diff_detail::git_blob;
+using diff_detail::keyed_complexities;
+using diff_detail::query_git_root;
+using diff_detail::read_file_string;
+using diff_detail::RepositoryLocator;
+using diff_detail::selected_language;
+using diff_detail::slashed;
+using diff_detail::to_slashes;
+using diff_detail::Unresolved;
+using diff_detail::UnresolvedKind;
 
 std::string selection_name(const std::map<std::string, std::string>& current,
                            const fs::path& root,
@@ -281,7 +275,7 @@ DiffResult compute_staged_diff(const std::vector<FileComplexity>& files,
   result.git_ref = options.git_ref;
   result.enforce = options.enforce;
   result.label = options.git_ref + " (staged)";
-  const auto root_opt = git_root(invocation);
+  const auto root_opt = diff_detail::query_git_root(invocation);
   if (!root_opt.has_value()) {
     result.staged_unavailable = true;
     return result;

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "./builders/ts_node_helpers.h"
@@ -140,9 +141,6 @@ struct HeaderParts {
 string trim_copy(string_view value);
 std::pair<TsTree, TSNode> parse_if_condition(TSParser* parser,
                                              const string& text);
-inline string trim_copy(const string& value) {
-  return trim_copy(string_view(value));
-}
 int bracket_delta(char c);
 string comment_suffix(const string& comment);
 string combine_conditions_chain(const std::vector<string>& conditions);

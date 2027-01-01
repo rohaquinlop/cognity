@@ -17,12 +17,13 @@
 
 #include "./cognitive_complexity.h"
 #include "./diff.h"
+#include "./gitignore.h"
 #include "./ignore_stack_cache.h"
 #include "./languages.h"
 
-namespace diff_detail {
-
 namespace fs = std::filesystem;
+
+namespace diff_detail {
 
 enum class UnresolvedKind : std::uint8_t {
   Outside,
@@ -85,7 +86,6 @@ ProcessOutput run_git_in(const fs::path& directory,
                          const std::vector<std::string>& args,
                          std::chrono::milliseconds timeout = kGitTimeout);
 
-std::optional<fs::path> git_root(const fs::path& directory);
 std::optional<std::string> commit_id(const fs::path& root,
                                      const std::string& ref);
 std::optional<std::string> pinned_commit(const std::string& commit,

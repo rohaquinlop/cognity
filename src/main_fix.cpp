@@ -1,46 +1,25 @@
+#include "../include/main_internal.h"
+
 #include <algorithm>
-#include <cstdint>
-#include <exception>
-#include <filesystem>
-#include <fstream>
-#include <map>
+#include <cstddef>
 #include <optional>
 #include <ranges>
 #include <set>
-#include <stdexcept>
 #include <string>
-#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#endif
+#include <filesystem>
 
-#include "../include/analysis_runner.h"
-#include "../include/cache.h"
-#include "../include/cli_arguments.h"
 #include "../include/cli_helpers.h"
-#include "../include/cognitive_complexity.h"
-#include "../include/compatibility.h"
-#include "../include/config.h"
-#include "../include/diff.h"
 #include "../include/file_operations.h"
-#include "../include/fix_engine.h"
-#include "../include/function_identity.h"
 #include "../include/languages.h"
-#include "../include/lsp_server.h"
-#include "../include/main_internal.h"
 #include "../include/output.h"
-#include "../include/refactor_rules.h"
-#include "../include/snapshot.h"
-#include "../include/sourcing.h"
-#include "../include/ts_handles.h"
 
 namespace main_detail {
 
+namespace {
 struct FixTarget {
   size_t state_index{0};
   std::string display;
@@ -309,6 +288,7 @@ void update_written_files(FixContext& ctx) {
     update_written_state(ctx, target);
   }
 }
+}  // namespace
 
 void run_fix_phase(TSParser* parser, const CLI_ARGUMENTS& cli_args,
                    bool collect_ignores, unsigned int max_allowed,

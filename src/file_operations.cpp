@@ -12,8 +12,6 @@
 
 namespace {
 
-constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
-
 size_t skip_bom(std::string_view s) {
   return s.starts_with(kUtf8Bom) ? kUtf8Bom.size() : 0;
 }
