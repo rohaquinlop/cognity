@@ -155,7 +155,8 @@ check which other roles or agents own it.
   C/C++ edits.
 - Pi loads `AGENTS.md`. Pi discovers skills from `.agents/skills/`. The Pi
   `subagent` extension loads project roles from `.agents/agents/`. Keep those
-  paths canonical; do not add duplicate copies of agent resources.
+  paths canonical; do not add duplicate copies of agent resources, except the
+  three skills that mirror `~/.pi/agent/skills` (see Skills).
 
 ## Delegation
 
