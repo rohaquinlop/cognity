@@ -66,7 +66,7 @@ function(ts_add_grammar LANG GRAMMAR_DIR)
   endif()
 
   add_library(ts_${LANG} STATIC ${srcs})
-  target_include_directories(ts_${LANG} PUBLIC
+  target_include_directories(ts_${LANG} SYSTEM PUBLIC
     ${GRAMMAR_DIR}/src
   )
   target_link_libraries(ts_${LANG} PUBLIC tree_sitter)
@@ -107,7 +107,7 @@ ts_populate_grammar(ts_core_repo https://github.com/tree-sitter/tree-sitter ${TS
 add_library(tree_sitter STATIC
   "${ts_core_repo_SOURCE_DIR}/lib/src/lib.c"
 )
-target_include_directories(tree_sitter PUBLIC
+target_include_directories(tree_sitter SYSTEM PUBLIC
   "${ts_core_repo_SOURCE_DIR}/lib/include"
   # Needed for vendored ICU unicode headers (unicode/*.h)
   "${ts_core_repo_SOURCE_DIR}/lib/src"
@@ -136,6 +136,7 @@ endforeach()
 
 # JSON reader for the test coverage gate (test target only)
 set(NLOHMANN_JSON_VERSION "v3.12.0")
+set(JSON_SystemInclude ON CACHE BOOL "Include nlohmann/json as system headers")
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
