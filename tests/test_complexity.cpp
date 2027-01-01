@@ -5390,6 +5390,33 @@ static bool run_fix_file_tests() {
           "measured summary should omit the estimate qualifier");
   }
 
+  {
+    std::string raw = "\xEF\xBB\xBF";
+    raw += "lazy import os\ndef f(x):\n    if x:\n        return 1\n";
+    SourceDecoding decoding = decode_source_pair(raw, Language::Python);
+    check(decoding.decoded.size() == decoding.normalized.size(),
+          "BOM source keeps decoded and normalized lengths aligned");
+    RefactorPlan plan;
+    plan.rule_id = "C007";
+    plan.title = "Test";
+    plan.applicability = Applicability::MachineApplicable;
+    plan.line_start = 1;
+    plan.line_end = 1;
+    plan.column_start = 1;
+    CodeSuggestion suggestion;
+    suggestion.applicability = Applicability::MachineApplicable;
+    suggestion.spliceable = true;
+    suggestion.replacement = "pass;import os";
+    plan.suggestion = suggestion;
+    const FixReport report = apply_fixes_to_raw_source(
+      raw, decoding.decoded, decoding.normalized, Language::Python, {plan},
+      [](const std::string&) { return true; });
+    check(report.applied.size() == 1, "BOM lazy fix should apply");
+    check(text_has(report.patched, "lazy import os") &&
+            !text_has(report.patched, "pass;"),
+          "BOM lazy fix should restore the raw line");
+  }
+
   return ok;
 }
 
@@ -6961,6 +6988,10 @@ int main() {
       FileAnalysis via_raw = analyze_file_complexity(
         raw, parser.get(), Language::Python, false, false, false, 15);
       SourceDecoding decoding = decode_source_pair(raw, Language::Python);
+      if (decoding.decoded.size() != decoding.normalized.size()) {
+        std::cerr << "Decoded and normalized sizes diverge: " << label << "\n";
+        ok = false;
+      }
       FileAnalysis via_decoded =
         analyze_decoded_complexity(decoding.normalized, parser.get(),
                                    Language::Python, false, false, false, 15);
@@ -6991,6 +7022,10 @@ int main() {
     latin_cookie.push_back(static_cast<char>(0xE9));
     latin_cookie += "():\n    if a:\n        return 1\n";
     same_scores(latin_cookie, "latin-1 coding cookie");
+    same_scores(
+      "\xEF\xBB\xBF"
+      "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+      "utf-8 bom python");
   }
 
   if (!test_markers()) ok = false;
