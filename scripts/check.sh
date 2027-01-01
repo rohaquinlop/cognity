@@ -65,7 +65,8 @@ cmd_configure() {
   if [ "${FETCHCONTENT_CACHE_HIT:-}" = "true" ]; then
     args+=(-DFETCHCONTENT_FULLY_DISCONNECTED=ON)
   else
-    args+=(-DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
+    args+=(-DFETCHCONTENT_FULLY_DISCONNECTED=OFF
+      -DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
   fi
   if ! cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     "${args[@]}" >"$BUILD_DIR/configure.log" 2>&1; then

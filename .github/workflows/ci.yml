@@ -171,14 +171,14 @@ jobs:
           FETCHCONTENT_CACHE_HIT: ${{ steps.fetchcontent-cache.outputs.cache-hit }}
         run: |
           if [ "$FETCHCONTENT_CACHE_HIT" = "true" ]; then
-            fetch_mode=-DFETCHCONTENT_FULLY_DISCONNECTED=ON
+            fetch_mode=(-DFETCHCONTENT_FULLY_DISCONNECTED=ON)
           else
-            fetch_mode=-DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+            fetch_mode=(-DFETCHCONTENT_FULLY_DISCONNECTED=OFF -DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
           fi
           cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
             -DCOGNITY_WERROR=ON \
             -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
-            "$fetch_mode" \
+            "${fetch_mode[@]}" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
@@ -191,7 +191,7 @@ jobs:
           if ("$env:FETCHCONTENT_CACHE_HIT" -eq "true") {
             $fetchMode = "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
           } else {
-            $fetchMode = "-DFETCHCONTENT_UPDATES_DISCONNECTED=ON"
+            $fetchMode = @("-DFETCHCONTENT_FULLY_DISCONNECTED=OFF", "-DFETCHCONTENT_UPDATES_DISCONNECTED=ON")
           }
           cmake -S . -B "$env:BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCOGNITY_WERROR=ON `
