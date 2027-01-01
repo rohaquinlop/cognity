@@ -238,7 +238,17 @@ set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 # Test runner for Python compatibility fixtures
 add_executable(cognity_tests
   ${COGNITY_CORE_SOURCES}
+  tests/test_cache.cpp
+  tests/test_config.cpp
+  tests/test_cli.cpp
   tests/test_complexity.cpp
+  tests/test_fix.cpp
+  tests/test_harness.cpp
+  tests/test_misc.cpp
+  tests/test_output.cpp
+  tests/test_recursion.cpp
+  tests/test_rules.cpp
+  tests/test_sourcing.cpp
   src/output.cpp
   src/fix_engine.cpp
   src/diff.cpp
