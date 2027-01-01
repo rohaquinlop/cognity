@@ -18,7 +18,7 @@ If the user only asks for a description (e.g. "summarize the branch changes", "w
 Before generating anything, check for repo-local rules:
 
 - root `AGENTS.md` or `CONTRIBUTING.md`
-- `.github/pull_request_template.md` (or another PR template)
+- the repo's PR template, whatever its path and case (for example `.github/PULL_REQUEST_TEMPLATE.md`)
 - repo-local PR workflow skills (for example `pushing-commits-to-the-repo`)
 
 If the repo defines a PR workflow, title convention, template, label rules, or required sections, follow those instead of the generic template below. Do not double-run conflicting steps from a repo skill. Use the generic template only as a fallback.
@@ -42,7 +42,7 @@ Examples:
 
 ## Preconditions
 
-Follow the pre-push review gate in the repo's instruction files before creating a PR.
+Follow the global pre-push review gate before creating a PR.
 
 ## PR Description Format
 
@@ -63,7 +63,7 @@ Output requirements:
 
 The file has a title block and a body block. The title is the first non-empty line after `## Title suggestion`. The body is everything after `## Body`.
 
-If the repo has its own PR template or conventions, use those structure rules instead of the headings below. Whatever the template, keep the pre-push review line and the deferred findings line in its validation section (add a `## Validation` section if the template has none). In particular, follow the repo's title convention (for example an imperative sentence with no `fix:`/`feat:` prefix, wrapping code identifiers in backticks) and its issue-link placement. Never invent an issue reference: only add `Closes #<N>` when the branch actually resolves an issue (found in the user's request, branch name, commit messages, or an existing PR/issue link).
+If the repo has its own PR template or conventions, use those structure rules instead of the headings below. Whatever the template, keep the pre-push review line and the deferred findings line in its validation section (add a `## Validation` section if the template has none). In particular, follow the repo's title convention (for example `type(scope): description` when the repo uses Conventional Commits, or an imperative sentence otherwise; wrap code identifiers in backticks) and its issue-link placement. Never invent an issue reference: only add `Closes #<N>` when the branch actually resolves an issue (found in the user's request, branch name, commit messages, or an existing PR/issue link).
 
 ```markdown
 ## Title suggestion
@@ -130,7 +130,7 @@ If something like that seems worth saying, raise it with the user directly in co
 1. **Generate the PR description** following the format above — run `git diff <target-branch>...HEAD`, then create `PR_DESCRIPTION_PATH` with the title and body.
 2. **Determine target branch**: if user specified a branch, use that; otherwise `main`.
 3. **Check the pre-push review before creating the PR**:
-   - Follow the pre-push review gate in the repo's instruction files.
+   - Follow the global pre-push review gate.
    - Compare the reviewed SHA/tree with `git rev-parse HEAD` and `git rev-parse 'HEAD^{tree}'`.
    - Confirm the reviewed SHA/tree, result, and deferred findings are in the template's validation section (`## Validation` in the fallback). If missing or stale, update that section in `PR_DESCRIPTION_PATH` before creating the PR.
 4. **Read `PR_DESCRIPTION_PATH`** to extract title and body:
@@ -169,7 +169,7 @@ If something like that seems worth saying, raise it with the user directly in co
 | Unpushed branch | Offer to push before creating PR |
 | `gh` not installed | Report error, suggest `brew install gh` |
 | `gh` not authenticated | Report error, suggest `gh auth login` |
-| Review missing or stale for current `HEAD` | Follow the pre-push review gate in the repo's instruction files; do not create the PR until it is clean |
+| Review missing or stale for current `HEAD` | Follow the global pre-push review gate; do not create the PR until it is clean |
 
 ## Parameter Detection
 

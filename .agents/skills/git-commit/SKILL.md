@@ -110,7 +110,7 @@ git commit -m "feat(api): apply rate limiter to incoming requests"
 
 - Never use `git add .` or `git add -A`
 - If a file genuinely touches multiple concerns, prefer the dominant one as the scope
-- `pyproject.toml` and `uv.lock` always go together in a single `chore(deps)` commit
+- Lock files go with their manifest in a single `chore(deps)` commit (for example `pyproject.toml` and `uv.lock`)
 - Never add AI co-author or assistant trailer lines unless the repo explicitly requires them
 - Never push changes — only commit when asked
 
