@@ -22,7 +22,9 @@ cmake --build build -j
 
 `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
 compiler warnings fail the build. Configure manually with
-`-DCOGNITY_WERROR=OFF` to build with warnings only.
+`-DCOGNITY_WERROR=OFF` to build with warnings only. GCC disables
+`-Wmissing-field-initializers`; MSVC compiles with `/utf-8` and
+`_CRT_SECURE_NO_WARNINGS`.
 
 Use one entrypoint for local checks and CI:
 

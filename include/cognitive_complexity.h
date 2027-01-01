@@ -70,7 +70,7 @@ FileAnalysis analyze_file_complexity(const std::string&, TSParser*, Language,
 
 // Analyze parse-ready normalized text. `analyze_file_complexity` decodes bytes
 // and delegates here; callers that already hold normalized text use this.
-FileAnalysis analyze_decoded_complexity(
+FileAnalysis analyze_normalized_complexity(
   const std::string&, TSParser*, Language, bool check_script = false,
   bool no_ignore = false, bool collect_ignores = false,
   unsigned int max_complexity_allowed = 15);

@@ -102,6 +102,12 @@ inline void print_error(const std::string& message) {
   std::cerr << '\n';
 }
 
+inline bool ensure_parser_created(TSParser* parser) {
+  if (parser != nullptr) return true;
+  print_error("Failed to create a tree-sitter parser");
+  return false;
+}
+
 inline CLI_ARGUMENTS merge_cli_and_config(const LoadedConfig& file_cfg,
                                           const CLI_PARSE_RESULT& parsed) {
   CLI_ARGUMENTS cli_args;  // start with defaults

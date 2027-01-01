@@ -22,7 +22,8 @@ struct SourceDecoding {
 std::string decode_source(const std::string& bytes, Language lang);
 
 // Decode source bytes and keep both the unnormalized text and the parse-ready
-// text. Throws std::runtime_error on failure.
+// text. Both strings have the same byte length and line boundaries. Throws
+// std::runtime_error on failure.
 SourceDecoding decode_source_pair(const std::string& bytes, Language lang);
 
 // Apply grammar-only normalization to text that is already decoded.

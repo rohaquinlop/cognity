@@ -468,7 +468,7 @@ void refresh_fix_target(FixContext& ctx, FixTarget& target) {
       throw std::runtime_error("cannot load the language grammar");
     SourceDecoding decoding = decode_source_pair(target.text, target.lang);
     const std::string& decoded_text = decoding.normalized;
-    FileAnalysis fresh = analyze_decoded_complexity(
+    FileAnalysis fresh = analyze_normalized_complexity(
       decoded_text, ctx.parser, target.lang, ctx.cli_args.check_script,
       ctx.cli_args.no_ignore, false, ctx.max_allowed);
     attach_plans_to_functions(target.lang, target.display, decoded_text,
@@ -532,7 +532,7 @@ void update_written_state(FixContext& ctx, FixTarget& target) {
     if (!ts_parser_set_language(ctx.parser,
                                 language_info(state.lang)->grammar(state.path)))
       throw std::runtime_error("cannot load the language grammar");
-    FileAnalysis fresh = analyze_decoded_complexity(
+    FileAnalysis fresh = analyze_normalized_complexity(
       state.decoded, ctx.parser, state.lang, ctx.cli_args.check_script,
       ctx.cli_args.no_ignore, ctx.collect_ignores, ctx.max_allowed);
     if (ctx.cli_args.suggest_refactors)
@@ -1083,10 +1083,7 @@ int main(int argc, char** argv) {
   normalize_report_paths(files, original_files);
 
   TsParser parser(ts_parser_new());
-  if (!parser) {
-    cli_helpers::print_error("Failed to create a tree-sitter parser");
-    return 1;
-  }
+  if (!cli_helpers::ensure_parser_created(parser.get())) return 1;
   std::vector<FileState> file_states;
   std::vector<IgnoredRow> ignored_rows;
   std::vector<RemovableRow> removable_rows;

@@ -81,6 +81,8 @@ nesting without knowing the source language.
   - Add tokens, extensions, and comment types to the registry tests.
 - New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
   it. `cognity_tests` omits `main.cpp`, `sourcing.cpp`, and `lsp_server.cpp`.
+- `include/cli_helpers.h` calls `report::escape_controls`, which lives in
+  `src/output.cpp`; every target that compiles CLI headers must link it.
 - Includes use relative paths such as `"../include/x.h"`.
 - CI targets Linux, macOS, and Windows (MSVC). Avoid POSIX-only APIs and
   compiler-specific extensions.

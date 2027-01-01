@@ -90,18 +90,10 @@ struct DiffBaseline {
 
   [[nodiscard]] std::string_view state(std::string_view path,
                                        std::string_view key,
-                                       unsigned int complexity) const {
-    const auto it = complexities.find({std::string(path), std::string(key)});
-    if (it == complexities.end()) return "unchanged";
-    if (!it->second.has_value()) return "new";
-    return *it->second != complexity ? "updated" : "unchanged";
-  }
+                                       unsigned int complexity) const;
 
   [[nodiscard]] std::optional<bool> fails(std::string_view path,
-                                          std::string_view key) const {
-    if (!failing.has_value()) return std::nullopt;
-    return failing->contains({std::string(path), std::string(key)});
-  }
+                                          std::string_view key) const;
 };
 
 [[nodiscard]] unsigned int row_line_start(const Row& row);

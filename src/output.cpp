@@ -12,7 +12,6 @@
 #include <map>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -120,6 +119,21 @@ void Painter::init(bool json_mode, bool csv_mode, ColorMode color, bool plain) {
 }  // namespace term
 
 namespace report {
+
+std::string_view DiffBaseline::state(std::string_view path,
+                                     std::string_view key,
+                                     unsigned int complexity) const {
+  const auto it = complexities.find({std::string(path), std::string(key)});
+  if (it == complexities.end()) return "unchanged";
+  if (!it->second.has_value()) return "new";
+  return *it->second != complexity ? "updated" : "unchanged";
+}
+
+std::optional<bool> DiffBaseline::fails(std::string_view path,
+                                        std::string_view key) const {
+  if (!failing.has_value()) return std::nullopt;
+  return failing->contains({std::string(path), std::string(key)});
+}
 
 bool console_uses_unicode(bool is_tty, unsigned int code_page) {
   return console_uses_unicode_via(is_tty, [code_page] { return code_page; });
@@ -824,8 +838,11 @@ static void print_plan_source_excerpt(
 }
 
 static void print_plan_details(const RefactorPlan& plan) {
-  std::cout << "          Category: " << category_icon(plan.category) << ' '
-            << rule_category_name(plan.category)
+  std::cout << "          Category: "
+            << console_glyph(console_uses_unicode(),
+                             category_icon(plan.category),
+                             category_icon_ascii(plan.category))
+            << ' ' << rule_category_name(plan.category)
             << " | Applicability: " << applicability_icon(plan.applicability)
             << ' ' << applicability_name(plan.applicability) << '\n';
   std::cout << "          Lines " << plan.line_start << '-' << plan.line_end
