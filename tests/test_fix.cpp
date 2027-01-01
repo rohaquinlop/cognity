@@ -1,7 +1,5 @@
 #include "test_harness.h"
 
-#include "../include/file_operations.h"
-
 bool run_fix_file_tests() {
   bool ok = true;
   auto check = [&](bool condition, const std::string& message) {
