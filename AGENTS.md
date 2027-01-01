@@ -34,7 +34,7 @@ focused question. Do not list assumptions.
 
 ## Prerequisites
 
-- CMake ≥ 3.16, a C++23 compiler, git
+- CMake ≥ 3.20, a C++23 compiler, git
 - `uv` — runs the pinned clang tools (`uvx clang-format@23.1.5`,
   `uvx clang-tidy@23.1.4`, see `scripts/lib/tools.sh`)
 - `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so

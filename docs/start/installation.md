@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/rohaquinlop/cognity/main/scripts/in
 
 ## Build from source
 
-You need CMake 3.16 or newer, a C++23 compiler, and Git.
+You need CMake 3.20 or newer, a C++23 compiler, and Git.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
