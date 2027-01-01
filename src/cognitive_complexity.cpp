@@ -6,9 +6,7 @@
 #include "../include/ts_handles.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -277,7 +275,7 @@ ScoredFile score_file_once(TSNode root_node, const LanguageInfo* info,
 }
 
 TsTree parse_source_tree(const std::string& source, TSParser* parser) {
-  if (source.size() > UINT32_MAX)
+  if (!source_fits_parser(source.size()))
     throw std::runtime_error("Failed to parse code: source is too large");
   TsTree tree(ts_parser_parse_string(parser, nullptr, source.data(),
                                      static_cast<uint32_t>(source.size())));

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -1246,8 +1245,10 @@ struct ContentAnalysis {
   std::vector<FunctionComplexity> functions;
 };
 
-ContentAnalysis analyze_content(const std::string& content, Language lang,
-                                const std::string& path, bool no_ignore) {
+ContentAnalysis analyze_normalized_content(const std::string& source,
+                                           Language lang,
+                                           const std::string& path,
+                                           bool no_ignore) {
   ContentAnalysis result;
   const LanguageInfo* info = language_info(lang);
   if (info == nullptr) return result;
@@ -1255,14 +1256,26 @@ ContentAnalysis analyze_content(const std::string& content, Language lang,
   if (!parser) return result;
   if (!ts_parser_set_language(parser.get(), info->grammar(path))) return result;
   try {
-    auto analysis = analyze_file_complexity(content, parser.get(), lang, false,
-                                            no_ignore, false, 15);
+    auto analysis = analyze_decoded_complexity(source, parser.get(), lang,
+                                               false, no_ignore, false, 15);
     result.functions = std::move(analysis.functions);
     result.parsed = true;
   } catch (const std::runtime_error&) {
     result.parsed = false;
   }
   return result;
+}
+
+ContentAnalysis analyze_content(const std::string& content, Language lang,
+                                const std::string& path, bool no_ignore) {
+  if (language_info(lang) == nullptr) return ContentAnalysis{};
+  std::string source;
+  try {
+    source = decode_source(content, lang);
+  } catch (const std::runtime_error&) {
+    return ContentAnalysis{};
+  }
+  return analyze_normalized_content(source, lang, path, no_ignore);
 }
 
 std::map<std::string, unsigned int> keyed_complexities(
@@ -1374,18 +1387,12 @@ const BodyCandidate* best_body_candidate(
   return best;
 }
 
-BodyMap extract_body_tokens(const std::string& content, Language lang,
+BodyMap extract_body_tokens(const std::string& source, Language lang,
                             const std::string& path,
                             const std::vector<FunctionComplexity>& functions) {
   BodyMap result;
   const LanguageInfo* info = language_info(lang);
-  if (info == nullptr) return result;
-  std::string source;
-  try {
-    source = decode_source(content, lang);
-  } catch (const std::runtime_error&) {
-    return result;
-  }
+  if (info == nullptr || !source_fits_parser(source.size())) return result;
   TsParser parser(ts_parser_new());
   if (!parser) return result;
   if (!ts_parser_set_language(parser.get(), info->grammar(path))) return result;
@@ -1633,7 +1640,7 @@ std::vector<CommentRange> collect_comment_ranges(const std::string& content,
                                                  Language lang,
                                                  const std::string& path) {
   const LanguageInfo* info = language_info(lang);
-  if (info == nullptr || content.size() > UINT32_MAX) return {};
+  if (info == nullptr || !source_fits_parser(content.size())) return {};
   TsParser parser(ts_parser_new());
   if (!parser) return {};
   if (!ts_parser_set_language(parser.get(), info->grammar(path))) return {};
@@ -2092,9 +2099,17 @@ std::optional<BodyMap> analyzed_side_bodies(const std::string& content,
                                             const std::string& language_path,
                                             ContentAnalysis& analysis) {
   const Language lang = language_from_path(language_path);
-  analysis = analyze_content(content, lang, language_path, true);
+  if (language_info(lang) == nullptr) return std::nullopt;
+  std::string source;
+  try {
+    source = decode_source(content, lang);
+  } catch (const std::runtime_error&) {
+    analysis = ContentAnalysis{};
+    return std::nullopt;
+  }
+  analysis = analyze_normalized_content(source, lang, language_path, true);
   if (!analysis.parsed) return std::nullopt;
-  return extract_body_tokens(content, lang, language_path, analysis.functions);
+  return extract_body_tokens(source, lang, language_path, analysis.functions);
 }
 
 void touch_side_bodies(BodyData& data, int repo_id, const BodyMap& bodies,
