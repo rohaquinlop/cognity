@@ -151,11 +151,21 @@ std::string_view applicability_icon(Applicability applicability) {
 std::string_view category_icon(RuleCategory category) {
   switch (category) {
     case RuleCategory::Complexity:
-      return "\u25b2";
+      return "\xE2\x96\xB2";
     case RuleCategory::Readability:
-      return "\u25c6";
+      return "\xE2\x97\x86";
   }
-  return "\u25b2";
+  return "\xE2\x96\xB2";
+}
+
+std::string_view category_icon_ascii(RuleCategory category) {
+  switch (category) {
+    case RuleCategory::Complexity:
+      return "^";
+    case RuleCategory::Readability:
+      return "*";
+  }
+  return "^";
 }
 
 std::pair<RuleSet, std::vector<std::string>> RuleSet::resolve(

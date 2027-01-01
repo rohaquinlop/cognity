@@ -30,6 +30,7 @@ enum class Applicability : std::uint8_t {
   Applicability applicability);
 [[nodiscard]] std::string_view applicability_icon(Applicability applicability);
 [[nodiscard]] std::string_view category_icon(RuleCategory category);
+[[nodiscard]] std::string_view category_icon_ascii(RuleCategory category);
 
 struct RuleMetadata {
   std::string id;
