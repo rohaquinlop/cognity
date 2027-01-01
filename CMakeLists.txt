@@ -43,8 +43,10 @@ find_package(Threads REQUIRED)
 # Pinned tree-sitter core version
 set(TS_CORE_TAG        "v0.27.3")
 
-# Pinned grammar versions (tags). The fetch clones shallowly, so a commit SHA
-# pin needs a full clone: drop GIT_SHALLOW in ts_populate_grammar.
+# Pinned grammar versions (tags). ts_populate_grammar clones shallowly; a commit
+# SHA pin needs a full clone, so add a parameter to that helper and pass
+# GIT_SHALLOW OFF for that repository. A tag bump needs a clean build directory
+# or a fresh FETCHCONTENT_BASE_DIR: a disconnected configure keeps the checkout.
 # To update, edit these values directly.
 set(TS_PYTHON_TAG      "v0.25.0")
 set(TS_JAVASCRIPT_TAG  "v0.23.0")
@@ -123,7 +125,8 @@ ts_fetch_grammar(C https://github.com/tree-sitter/tree-sitter-c ${TS_C_TAG})
 ts_fetch_grammar(CPP https://github.com/tree-sitter/tree-sitter-cpp ${TS_CPP_TAG})
 ts_fetch_grammar(RUST https://github.com/tree-sitter/tree-sitter-rust ${TS_RUST_TAG})
 
-# Grammar node-types.json files, read by the test coverage gate
+# Grammar node-types.json files, read by the test coverage gate.
+# Each row is lang:repo:subdir; repo names the ts_<repo>_repo FetchContent entry.
 set(COGNITY_NODE_TYPES_DEFS)
 foreach(PAIR python:python:src javascript:javascript:src typescript:typescript:typescript/src tsx:typescript:tsx/src c:c:src cpp:cpp:src rust:rust:src)
   string(REPLACE ":" ";" PAIR "${PAIR}")
@@ -136,7 +139,7 @@ foreach(PAIR python:python:src javascript:javascript:src typescript:typescript:t
   list(APPEND COGNITY_NODE_TYPES_DEFS "COGNITY_NODE_TYPES_${NT_UPPER}=\"${NT_PATH}\"")
 endforeach()
 
-# JSON reader for the test coverage gate (test target only)
+# JSON reader for caches, snapshots, the language server, and the test gate
 set(NLOHMANN_JSON_VERSION "v3.12.0")
 set(JSON_SystemInclude ON CACHE BOOL "Include nlohmann/json as system headers")
 if(POLICY CMP0135)
@@ -175,14 +178,14 @@ set(COGNITY_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/rust_recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/gitignore.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/markers.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
 )
 
 set(COGNITY_CLI_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main_fix.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/analysis_runner.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_bodies.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_format.cpp"
@@ -206,29 +209,24 @@ target_link_libraries(cognity_core PUBLIC
   ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
+  Threads::Threads
 )
+# include/compatibility.h rejects a translation unit without COGNITY_VERSION, so
+# the executables that compile their own sources define it as well.
 target_compile_definitions(cognity_core PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 
 add_executable(cognity ${COGNITY_CLI_SOURCES})
 cognity_set_warnings(cognity)
-target_link_libraries(cognity PRIVATE
-  cognity_core
-  Threads::Threads
-)
+target_link_libraries(cognity PRIVATE cognity_core)
 
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 
 add_executable(cognity_lsp
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
 )
 cognity_set_warnings(cognity_lsp)
-target_link_libraries(cognity_lsp PRIVATE
-  cognity_core
-  nlohmann_json::nlohmann_json
-)
+target_link_libraries(cognity_lsp PRIVATE cognity_core)
 target_compile_definitions(cognity_lsp PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 
@@ -245,7 +243,6 @@ add_executable(cognity_tests
   tests/test_recursion.cpp
   tests/test_rules.cpp
   tests/test_sourcing.cpp
-  src/output.cpp
   src/fix_engine.cpp
   src/diff.cpp
   src/diff_bodies.cpp
@@ -257,11 +254,7 @@ add_executable(cognity_tests
   src/analysis_runner.cpp
 )
 cognity_set_warnings(cognity_tests)
-target_link_libraries(cognity_tests PRIVATE
-  cognity_core
-  nlohmann_json::nlohmann_json
-  Threads::Threads
-)
+target_link_libraries(cognity_tests PRIVATE cognity_core)
 target_compile_definitions(cognity_tests PRIVATE ${COGNITY_NODE_TYPES_DEFS}
   COGNITY_VERSION="${PROJECT_VERSION}")
 

@@ -161,9 +161,10 @@ check which other roles or agents own it.
   statement type plus extra clause and preprocessor types. `construct_cases()`
   checks clause and expression fixture scores. The gate does not prove the
   builder scores the node correctly.
-- A new `.cpp` file goes in every CMake target that compiles it. `cognity`
-  lists all sources except `lsp_main.cpp`; `cognity_tests` excludes `main.cpp`,
-  `main_fix.cpp`, `sourcing.cpp`, `lsp_server.cpp`, and `lsp_main.cpp`.
+- A new `.cpp` file the three targets need goes in `COGNITY_CORE_SOURCES` in
+  `CMakeLists.txt`. That list compiles once as the `cognity_core` object library
+  and links into `cognity`, `cognity_lsp`, and `cognity_tests`. A file that only
+  some targets need goes in their own source lists.
 - Use relative includes (`"../include/x.h"`).
 - CI builds and tests on Linux, macOS, and Windows with MSVC. Avoid POSIX-only
   APIs and compiler-specific extensions.

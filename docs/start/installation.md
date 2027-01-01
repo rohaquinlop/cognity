@@ -56,7 +56,8 @@ curl -fsSL https://raw.githubusercontent.com/rohaquinlop/cognity/main/scripts/in
 
 ## Build from source
 
-You need CMake 3.20 or newer, a C++23 compiler, and Git.
+You need CMake 3.20 or newer, a C++23 compiler, and Git. If your system CMake
+is older, install a newer one, for example with `uv tool install cmake`.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -66,7 +67,10 @@ cmake --install build --prefix "$HOME/.local"
 
 The built binaries are also at `build/cognity` and `build/cognity-lsp`. The
 first configure downloads the Tree-sitter grammars, so it needs network access.
-`bash scripts/build.sh` runs the same build.
+`bash scripts/build.sh` runs the same build and adds
+`-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`, clearing a cached
+`FETCHCONTENT_FULLY_DISCONNECTED`; pass `--fetch off` for a fully disconnected
+configure.
 
 ## Git for change gates
 

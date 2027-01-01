@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- CMake 3.20 or newer
+- CMake 3.20 or newer (`uv tool install cmake` if your system CMake is older)
 - A C++23 compiler
 - Git
 - `uv` for the pinned clang-format and clang-tidy tools
@@ -17,8 +17,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-`bash scripts/build.sh` runs the same build. Run the binary with
-`build/cognity <paths> [-l py,js] [-mx N]`.
+`bash scripts/build.sh` runs the same build and adds
+`-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`, clearing a cached
+`FETCHCONTENT_FULLY_DISCONNECTED`; pass `--fetch off` for a fully disconnected
+configure. Run the binary with `build/cognity <paths> [-l py,js] [-mx N]`.
 
 `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
 compiler warnings fail the build. See `AGENTS.md` for the manual override

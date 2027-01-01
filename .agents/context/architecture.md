@@ -86,11 +86,12 @@ nesting without knowing the source language.
     `statement` supertypes plus `extra_types` and `extra_prefixes` from
     `node-types.json`. Add clause and expression cases to `construct_cases()`.
   - Add tokens, extensions, and comment types to the registry tests.
-- New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
-  it. `cognity` omits `lsp_main.cpp`; `cognity_tests` omits `main.cpp`,
-  `main_fix.cpp`, `sourcing.cpp`, `lsp_server.cpp`, and `lsp_main.cpp`.
+- New `.cpp` file the three targets need: add it to `COGNITY_CORE_SOURCES`.
+  That list compiles once as the `cognity_core` object library and links into
+  `cognity`, `cognity_lsp`, and `cognity_tests`. A file that only some targets
+  need goes in their own source lists.
 - `include/cli_helpers.h` calls `report::escape_controls`, which lives in
-  `src/output.cpp`; every target that compiles CLI headers must link it.
+  `src/output.cpp`, a member of `COGNITY_CORE_SOURCES`.
 - Includes use relative paths such as `"../include/x.h"`.
 - CI targets Linux, macOS, and Windows (MSVC). Avoid POSIX-only APIs and
   compiler-specific extensions.
