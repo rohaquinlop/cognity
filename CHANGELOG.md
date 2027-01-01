@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Keep a leading UTF-8 BOM when a fix rewrites line 1 of a file. (#337)
+- Fall back to ASCII category icons on legacy Windows consoles. (#337)
 - Normalize LSP document text without re-decoding bytes, so a coding cookie in
   an open buffer cannot trigger a second decode or fail. (#330)
 - Add ASCII fallbacks for the diff arrow, delta note glyph, and diff rules on

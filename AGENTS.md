@@ -39,7 +39,9 @@ focused question. Do not list assumptions.
   `uvx clang-tidy@23.1.4`, see `scripts/lib/tools.sh`)
 - `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
   compiler warnings fail the build; configure manually with
-  `-DCOGNITY_WERROR=OFF` to build without `-Werror`
+  `-DCOGNITY_WERROR=OFF` to build without `-Werror`. GCC disables
+  `-Wmissing-field-initializers`; MSVC compiles with `/utf-8` and
+  `_CRT_SECURE_NO_WARNINGS`
 - `complexipy` 9.0.0 for Python parity checks. Check `complexipy --version`.
   Use `uvx complexipy@9.0.0 ...` when no matching binary is on `PATH`.
 
