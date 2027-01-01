@@ -47,7 +47,7 @@ nesting without knowing the source language.
 | Analysis runner | `src/analysis_runner.cpp`, `include/analysis_runner.h` | Worker pool, per-file analysis, error reporting |
 | Cache | `src/cache.cpp`, `include/cache.h`, `include/cache_store.h` | Function cache store and prune limits |
 | Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV, SARIF, GitLab; escaping and sorting |
-| Compatibility contract | `include/compatibility.h` | Complexipy 9.0.0 identifiers for compatible workflows |
+| Compatibility contract | `include/compatibility.h` | Complexipy 9.0.0 identifiers, cognity-native names, and the build version guard |
 | Function identity | `include/function_identity.h` | Per-function keys for diff and cache matching |
 | Diff | `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`, `src/diff_bodies.cpp`, `src/diff_format.cpp`, `include/diff.h`, `include/diff_internal.h` | Process runs, git parsing and coverage, marker matching, diff verdicts, reports |
 | Python rules | `src/rules/python_rules.cpp`, `src/rules/python_text.cpp`, `include/rules/python_rules.h`, `include/python_text_internal.h` | Python refactor plans, region metadata, condition text helpers |

@@ -111,7 +111,7 @@ file → sourcing.cpp (language by extension, ignore files, excludes)
      → tree-sitter parse
      → per-language builder (src/builders/*) → GSG (include/gsg.h)
      → compute_cognitive_complexity_gsg (src/cognitive_complexity.cpp) → score per function
-     → output.cpp (text / JSON / CSV)
+     → output.cpp (text / JSON / CSV / SARIF / GitLab)
 ```
 
 - `include/gsg.h`: `GSGNodeKind`, `GSGNode` (`kind`, `name`, `loc`,
