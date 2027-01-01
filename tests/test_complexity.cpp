@@ -5440,6 +5440,23 @@ static bool run_fix_file_tests() {
           "BOM lazy fix should restore the raw line");
     check(report.patched == raw,
           "BOM lazy fix should keep the BOM and raw line");
+    RefactorPlan insert_plan = plan;
+    insert_plan.line_start = 2;
+    insert_plan.line_end = 2;
+    CodeSuggestion insertion_suggestion;
+    insertion_suggestion.applicability = Applicability::MachineApplicable;
+    insertion_suggestion.spliceable = true;
+    insertion_suggestion.replacement = "    if x:\n        return 1";
+    insertion_suggestion.insertions.push_back(
+      CodeInsertion{.before_line = 1, .text = "import os"});
+    insert_plan.suggestion = insertion_suggestion;
+    const FixReport insert_report = apply_fixes_to_raw_source(
+      raw, decoding.decoded, decoding.normalized, Language::Python,
+      {insert_plan}, [](const std::string&) { return true; });
+    check(insert_report.applied.size() == 1, "BOM insertion fix should apply");
+    check(insert_report.patched.starts_with("\xEF\xBB\xBF") &&
+            insert_report.patched.find("\xEF\xBB\xBF", 3) == std::string::npos,
+          "BOM insertion fix should keep a single leading BOM");
   }
 
   return ok;

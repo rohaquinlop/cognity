@@ -51,8 +51,10 @@ std::string normalized_newlines(const std::string& text) {
 
 struct LineIndex {
   std::vector<size_t> starts;
+  size_t first_line_start{0};
 
   explicit LineIndex(const std::string& code) {
+    if (code.starts_with("\xEF\xBB\xBF")) first_line_start = 3;
     for (size_t i = 0; i < code.size(); ++i) {
       if (code[i] == '\n') {
         starts.push_back(i + 1);
@@ -65,7 +67,7 @@ struct LineIndex {
 
   [[nodiscard]] std::optional<size_t> byte_of_line(unsigned int line) const {
     if (line == 0) return std::nullopt;
-    if (line == 1) return 0;
+    if (line == 1) return first_line_start;
     const auto index = static_cast<size_t>(line - 2);
     if (index >= starts.size()) return std::nullopt;
     return starts[index];
@@ -257,7 +259,6 @@ struct Edit {
 
 std::string render_edits(const std::string& source,
                          const std::vector<Edit>& edits) {
-  constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
   std::vector<const Edit*> ordered;
   ordered.reserve(edits.size());
   for (const auto& edit : edits) ordered.push_back(&edit);
@@ -275,8 +276,6 @@ std::string render_edits(const std::string& source,
     cursor = edit->end;
   }
   rendered.append(source, cursor, source.size() - cursor);
-  if (source.starts_with(kUtf8Bom) && !rendered.starts_with(kUtf8Bom))
-    rendered.insert(0, kUtf8Bom);
   return rendered;
 }
 
