@@ -29,6 +29,12 @@ std::size_t skip_hspace(std::string_view text, std::size_t pos) {
   return pos;
 }
 
+bool is_word_char(char c) {
+  const auto u = static_cast<unsigned char>(c);
+  return (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') ||
+         (u >= 'a' && u <= 'z') || u == '_' || u >= 0x80;
+}
+
 void skip_horizontal(const std::string& text, std::size_t& pos) {
   while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
 }
@@ -119,13 +125,19 @@ std::string trim_end_whitespace(std::string value) {
   return value;
 }
 
-}  // namespace
-
-bool is_word_char(char c) {
-  const auto u = static_cast<unsigned char>(c);
-  return (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') ||
-         (u >= 'a' && u <= 'z') || u == '_' || u >= 0x80;
+bool keyword_at(std::string_view text, std::size_t pos, std::size_t end) {
+  for (const std::string_view word :
+       {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
+        compatibility::kNoqaMarker}) {
+    const std::size_t word_end = pos + word.size();
+    if (word_end > end || !ascii_ieq(text, pos, word)) continue;
+    if (word_end < end && is_word_char(text[word_end])) continue;
+    return true;
+  }
+  return false;
 }
+
+}  // namespace
 
 bool has_keyword(std::string_view source) {
   for (std::size_t i = 0; i < source.size(); ++i) {
@@ -226,18 +238,6 @@ std::string strip_from_line(const std::string& line) {
     i = end;
   }
   return trim_end_whitespace(std::move(out));
-}
-
-bool keyword_at(std::string_view text, std::size_t pos, std::size_t end) {
-  for (const std::string_view word :
-       {compatibility::kCognityMarker, compatibility::kIgnoreMarker,
-        compatibility::kNoqaMarker}) {
-    const std::size_t word_end = pos + word.size();
-    if (word_end > end || !ascii_ieq(text, pos, word)) continue;
-    if (word_end < end && is_word_char(text[word_end])) continue;
-    return true;
-  }
-  return false;
 }
 
 void neutralize_comment(std::string& out, std::string_view source,

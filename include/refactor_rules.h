@@ -116,6 +116,7 @@ struct RuleFunctionTarget {
 struct RuleFileRequest {
   Language language{Language::Unknown};
   std::string path;
+  // Decoded, normalized source text; null when the file could not be decoded.
   const std::string* source{nullptr};
   std::vector<RuleFunctionTarget> functions;
 };

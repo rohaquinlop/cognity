@@ -16,16 +16,16 @@ struct Match {
   std::string_view first;
   std::vector<std::string> rules;
   bool has_rule_list{false};
+  // Byte offset just past the marker head; a rule list is not included.
   std::size_t end{0};
 };
 
-bool is_word_char(char c);
-
-// True when `text` may contain a marker keyword. A fast pre-filter.
+// True when `text` may contain a marker keyword. A fast pre-filter; it does
+// not check word boundaries around the keyword.
 bool has_keyword(std::string_view text);
 
 // Match a marker that starts at `pos`. `out.end` is the byte after the
-// marker head.
+// marker head, before any rule list.
 bool parse_at(std::string_view text, std::size_t pos, Match& out);
 
 // Find the first marker in `text` and return its row offset.
@@ -39,8 +39,6 @@ bool comment_has_marker(std::string_view text);
 
 // Remove marker comments from one source line.
 std::string strip_from_line(const std::string& line);
-
-bool keyword_at(std::string_view text, std::size_t pos, std::size_t end);
 
 // Replace the first byte of each marker keyword in a comment range.
 void neutralize_comment(std::string& out, std::string_view source,

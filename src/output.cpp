@@ -8,9 +8,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <optional>
-#include <ostream>
 #include <ranges>
 #include <set>
 #include <string>
@@ -65,10 +65,8 @@ static inline void enable_win_vt_if_possible(ColorConfig& cfg, bool for_stdout,
 #endif
 }
 
-static inline bool stream_supports_color(std::ostream& os, bool is_stderr,
-                                         const ColorConfig& cfg) {
-  (void)os;
-  (void)cfg;
+static inline bool stream_supports_color(
+  bool is_stderr, [[maybe_unused]] const ColorConfig& cfg) {
   if (env_no_color()) return false;
   FILE* f = is_stderr ? stderr : stdout;
   if (!ISATTY(FILENO(f))) return false;
@@ -115,8 +113,8 @@ void Painter::init(bool json_mode, bool csv_mode, ColorMode color, bool plain) {
     err_enabled = true;
     return;
   }
-  out_enabled = stream_supports_color(std::cout, false, cfg);
-  err_enabled = stream_supports_color(std::cerr, true, cfg);
+  out_enabled = stream_supports_color(false, cfg);
+  err_enabled = stream_supports_color(true, cfg);
 }
 
 }  // namespace term
