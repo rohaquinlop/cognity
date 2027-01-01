@@ -47,6 +47,7 @@ nesting without knowing the source language.
 | Analysis runner | `src/analysis_runner.cpp`, `include/analysis_runner.h` | Worker pool, per-file analysis, error reporting |
 | Cache | `src/cache.cpp`, `include/cache.h`, `include/cache_store.h` | Function cache store and prune limits |
 | Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
+| Diff | `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`, `src/diff_bodies.cpp`, `src/diff_format.cpp`, `include/diff.h`, `include/diff_internal.h` | Process runs, git parsing and coverage, marker matching, diff verdicts, reports |
 | Tests | `tests/test_complexity.cpp`, `tests/src/<lang>/` | Fixture totals, rule maps, coverage gate |
 | Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
 
