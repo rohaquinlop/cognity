@@ -129,9 +129,20 @@ file → sourcing.cpp (language by extension, ignore files, excludes)
   needs one complete entry. A `static_assert` fails the build otherwise.
 - `src/builders/*_recursion.cpp` and `src/recursion.cpp` resolve recursion
   cycles per language and find strongly connected components.
-- `src/sourcing.cpp`, `src/gitignore.cpp`, `src/config.cpp`,
-  `src/cli_arguments.cpp`, `src/output.cpp`, and `src/console.cpp` own file
-  discovery, config, CLI, and output.
+- `src/sourcing.cpp`, `src/gitignore.cpp`, and `src/markers.cpp` own file
+  discovery, ignores, and markers.
+- `src/analysis_runner.cpp` runs per-file analysis on a worker pool.
+- `src/config.cpp`, `src/config_toml.cpp`, `src/cli_arguments.cpp`,
+  `src/main.cpp`, and `src/main_fix.cpp` own config, CLI, and the fix session.
+- `src/rules/python_rules.cpp`, `src/rules/python_text.cpp`, and
+  `src/refactor_rules.cpp` own refactor plans and Python rule helpers.
+- `src/fix_engine.cpp`, `src/file_operations.cpp`, `src/snapshot.cpp`, and
+  `src/cache.cpp` own fix application, file writes, snapshots, and the cache.
+- `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`,
+  `src/diff_bodies.cpp`, and `src/diff_format.cpp` own diff mode.
+- `src/output.cpp` and `src/console.cpp` own output formatting.
+- `src/lsp_server.cpp` and `src/lsp_main.cpp` own the language server.
+- `.agents/context/architecture.md` holds the full file ownership table.
 
 Before editing a shared file, read `.agents/context/architecture.md` and
 check which other roles or agents own it.
