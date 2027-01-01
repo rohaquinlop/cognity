@@ -150,7 +150,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 
-# Sources shared by every target. Add a new shared source here once.
+# Sources shared by every target, compiled once as an object library.
+# Add a new shared source here once.
 set(COGNITY_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
@@ -193,9 +194,9 @@ set(COGNITY_CLI_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
 )
 
-add_executable(cognity ${COGNITY_CORE_SOURCES} ${COGNITY_CLI_SOURCES})
-cognity_set_warnings(cognity)
-target_link_libraries(cognity PRIVATE
+add_library(cognity_core OBJECT ${COGNITY_CORE_SOURCES})
+cognity_set_warnings(cognity_core)
+target_link_libraries(cognity_core PUBLIC
   ts_python
   ts_javascript
   ts_typescript
@@ -205,13 +206,19 @@ target_link_libraries(cognity PRIVATE
   ts_rust
   tree_sitter
   nlohmann_json::nlohmann_json
+)
+target_compile_definitions(cognity_core PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
+
+add_executable(cognity ${COGNITY_CLI_SOURCES})
+cognity_set_warnings(cognity)
+target_link_libraries(cognity PRIVATE
+  cognity_core
   Threads::Threads
 )
 
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 
 add_executable(cognity_lsp
-  ${COGNITY_CORE_SOURCES}
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
@@ -219,14 +226,7 @@ add_executable(cognity_lsp
 )
 cognity_set_warnings(cognity_lsp)
 target_link_libraries(cognity_lsp PRIVATE
-  ts_python
-  ts_javascript
-  ts_typescript
-  ts_tsx
-  ts_c
-  ts_cpp
-  ts_rust
-  tree_sitter
+  cognity_core
   nlohmann_json::nlohmann_json
 )
 target_compile_definitions(cognity_lsp PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
@@ -234,7 +234,6 @@ set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 
 # Test runner for Python compatibility fixtures
 add_executable(cognity_tests
-  ${COGNITY_CORE_SOURCES}
   tests/test_cache.cpp
   tests/test_config.cpp
   tests/test_cli.cpp
@@ -259,14 +258,7 @@ add_executable(cognity_tests
 )
 cognity_set_warnings(cognity_tests)
 target_link_libraries(cognity_tests PRIVATE
-  ts_python
-  ts_javascript
-  ts_typescript
-  ts_tsx
-  ts_c
-  ts_cpp
-  ts_rust
-  tree_sitter
+  cognity_core
   nlohmann_json::nlohmann_json
   Threads::Threads
 )
