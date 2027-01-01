@@ -153,8 +153,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 
-# Sources shared by every target, compiled once as an object library.
-# Add a new shared source here once.
+# Sources the three executables need, compiled once as an object library.
+# Add a source needed by all three here once.
 set(COGNITY_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"

@@ -21,8 +21,8 @@ Options:
 
 Notes:
   - Grammars are always fetched from upstream (no vendored copies kept).
-  - \`--fetch off\` configures without network access and needs an existing
-    build directory.
+  - \`--fetch off\` configures without network access, needs an existing build
+    directory, and cannot be combined with \`--clean\`.
 
 Examples:
   $0 --fetch on --type Debug -j 8
