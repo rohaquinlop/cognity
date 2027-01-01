@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   plain `--top` output stays in descending score order. (#165)
 - Replace the default console table with a file-grouped console report. (#161)
 - Exclude the Windows npm package from releases. (#150)
+- Raise the minimum CMake version for source builds to 3.20. (#346)
 
 ### Fixed
 

@@ -58,7 +58,7 @@ Every channel installs `cognity` and `cognity-lsp`. Platform support:
 - **Curl installer**: Linux and macOS on x86_64 and aarch64. Binaries go to
   `$HOME/.local/bin`. Use `sh -s -- --version v0.1.0` to pin a version and
   `sh -s -- --prefix /path` to choose a prefix.
-- **From source**: CMake 3.16 or newer and a C++23 compiler. The first
+- **From source**: CMake 3.20 or newer and a C++23 compiler. The first
   configure fetches the Tree-sitter grammars from GitHub.
 
 `--diff`, `--diff-only`, and `--staged` invoke Git. Plain analysis does not.
@@ -185,7 +185,7 @@ and the [scoring model](https://rohaquinlop.github.io/cognity/reference/scoring/
 
 ## Build and test
 
-Requirements: CMake 3.16 or newer, a C++23 compiler, Git, and `uv`.
+Requirements: CMake 3.20 or newer, a C++23 compiler, Git, and `uv`.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

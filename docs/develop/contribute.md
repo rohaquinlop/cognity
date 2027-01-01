@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- CMake 3.16 or newer
+- CMake 3.20 or newer
 - A C++23 compiler
 - Git
 - `uv` for the pinned clang-format and clang-tidy tools
