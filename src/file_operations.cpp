@@ -1426,10 +1426,16 @@ std::string load_file_content(std::string& path) {
   return buffer.str();
 }
 
+std::string normalize_decoded_source(const std::string& decoded,
+                                     Language lang) {
+  if (lang != Language::Python) return decoded;
+  return normalize_python_source(decoded);
+}
+
 SourceDecoding decode_source_pair(const std::string& bytes, Language lang) {
   if (lang == Language::Python) {
     std::string decoded = decode_python_source(bytes);
-    std::string normalized = normalize_python_source(decoded);
+    std::string normalized = normalize_decoded_source(decoded, lang);
     return SourceDecoding{.decoded = std::move(decoded),
                           .normalized = std::move(normalized)};
   }

@@ -25,6 +25,9 @@ std::string decode_source(const std::string& bytes, Language lang);
 // text. Throws std::runtime_error on failure.
 SourceDecoding decode_source_pair(const std::string& bytes, Language lang);
 
+// Apply grammar-only normalization to text that is already decoded.
+std::string normalize_decoded_source(const std::string& decoded, Language lang);
+
 // Encode UTF-8 text into the encoding declared by `raw_reference`, preserving
 // the raw file encoding for fix replacements. Python honors PEP 263 cookies and
 // a UTF-8 BOM; other languages encode UTF-8 as-is. Throws std::runtime_error
