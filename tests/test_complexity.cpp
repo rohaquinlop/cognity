@@ -1,9 +1,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -5460,6 +5462,59 @@ static bool test_path_utils() {
   return ok;
 }
 
+static bool test_markers() {
+  bool ok = true;
+  auto check = [&](bool condition, const std::string& message) {
+    if (condition) return;
+    std::cerr << "Marker test: " << message << "\n";
+    ok = false;
+  };
+  markers::Match match;
+  const std::string_view canonical = "# cognity: ignore";
+  check(markers::parse_at(canonical, 2, match) && match.first == "cognity" &&
+          !match.has_rule_list && match.end == canonical.size(),
+        "canonical marker parse");
+  const std::string_view rule_list = "# complexipy: ignore[C007, c001]";
+  check(markers::parse_at(rule_list, 2, match) && match.has_rule_list &&
+          match.rules.size() == 2 && match.rules[0] == "C007" &&
+          match.rules[1] == "C001",
+        "rule list parse");
+  const std::string_view noqa = "// noqa: complexipy";
+  check(markers::parse_at(noqa, 3, match) && match.first == "noqa",
+        "noqa alias parse");
+  check(!markers::comment_has_marker("noqa without a colon") &&
+          !markers::comment_has_marker("xcognity: ignore"),
+        "invalid marker detection");
+  check(markers::strip_from_line("x = 1  # cognity: ignore") == "x = 1" &&
+          markers::strip_from_line("# complexipy: ignore[C007]") == "",
+        "line stripping");
+  const std::string_view unclosed = "# cognity: ignore[C007";
+  check(markers::parse_at(unclosed, 2, match) && !match.has_rule_list &&
+          match.rules.empty() && match.end == 17,
+        "unclosed bracket is not a rule list");
+  check(markers::text_for("# cognity: ignore", "cognity", {}, false) ==
+            "# cognity: ignore" &&
+          markers::text_for("// noqa: complexipy", "noqa", {"C007", "C001"},
+                            true) == "// noqa: complexipy[C007,C001]" &&
+          markers::text_for("/* complexipy: ignore */", "complexipy", {},
+                            false) == "/* complexipy: ignore */" &&
+          markers::text_for("plain", "cognity", {}, false) == "cognity: ignore",
+        "text_for comment styles");
+  markers::Match found;
+  const std::string_view multi = "// note\n// cognity: ignore[C007]\n";
+  const auto row = markers::find_row(multi, 10, found);
+  check(row.has_value() && *row == 11 && found.first == "cognity" &&
+          found.rules.size() == 1 && found.rules[0] == "C007",
+        "find_row locates the marker row");
+  check(!markers::find_row("xcognity: ignore", 0, found).has_value(),
+        "find_row skips a keyword inside a word");
+  std::string text = "x = 1  # cognity: ignore";
+  markers::neutralize_comment(text, text, 9, text.size());
+  check(text == "x = 1  # xognity: ignore",
+        "neutralize_comment blanks the keyword's first byte");
+  return ok;
+}
+
 int main() {
   const std::vector<std::tuple<std::string, Language, unsigned int>>
     file_totals = {
@@ -6919,7 +6974,8 @@ int main() {
                a.row == b.row && a.end_row == b.end_row &&
                a.start_col == b.start_col && a.end_col == b.end_col;
       }
-      if (!same) {
+      if (!same || via_raw.complexity != 1 || via_raw.functions.size() != 1 ||
+          via_raw.functions[0].complexity != 1) {
         std::cerr << "Decoded entry point diverged from raw analysis: " << label
                   << "\n";
         ok = false;
@@ -6937,36 +6993,13 @@ int main() {
     same_scores(latin_cookie, "latin-1 coding cookie");
   }
 
-  {
-    markers::Match match;
-    const std::string_view canonical = "# cognity: ignore";
-    if (!markers::parse_at(canonical, 2, match) || match.first != "cognity" ||
-        match.has_rule_list || match.end != canonical.size()) {
-      std::cerr << "Marker parse failed for the canonical form\n";
-      ok = false;
-    }
-    const std::string_view rule_list = "# complexipy: ignore[C007, c001]";
-    if (!markers::parse_at(rule_list, 2, match) || !match.has_rule_list ||
-        match.rules.size() != 2 || match.rules[0] != "C007" ||
-        match.rules[1] != "C001") {
-      std::cerr << "Marker parse failed for a rule list\n";
-      ok = false;
-    }
-    const std::string_view noqa = "// noqa: complexipy";
-    if (!markers::parse_at(noqa, 3, match) || match.first != "noqa") {
-      std::cerr << "Marker parse failed for the noqa alias\n";
-      ok = false;
-    }
-    if (markers::comment_has_marker("noqa without a colon") ||
-        markers::comment_has_marker("xcognity: ignore")) {
-      std::cerr << "Marker detection accepted invalid text\n";
-      ok = false;
-    }
-    if (markers::strip_from_line("x = 1  # cognity: ignore") != "x = 1" ||
-        markers::strip_from_line("# complexipy: ignore[C007]") != "") {
-      std::cerr << "Marker line stripping failed\n";
-      ok = false;
-    }
+  if (!test_markers()) ok = false;
+  if (!source_fits_parser(std::numeric_limits<std::uint32_t>::max()) ||
+      source_fits_parser(
+        static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()) +
+        1)) {
+    std::cerr << "Parser size guard is wrong\n";
+    ok = false;
   }
 
   if (!run_config_tests()) ok = false;
