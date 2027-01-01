@@ -203,6 +203,9 @@ resources; read the skill before running its workflow.
 - `pre-push-review` — run the mandatory local review before push or PR.
 - `scoring-change` — implement or fix a scoring rule with fixture proof.
 
+`git-commit`, `create-pr`, and `pre-push-review` mirror the global copies in
+`~/.pi/agent/skills`; keep both copies identical when either changes.
+
 ## Pi setup
 
 - Pi loads this `AGENTS.md` file automatically. It discovers project skills
