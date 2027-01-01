@@ -1437,7 +1437,7 @@ std::string normalize_decoded_source(const std::string& decoded,
 SourceDecoding decode_source_pair(const std::string& bytes, Language lang) {
   if (lang == Language::Python) {
     std::string decoded = decode_python_source(bytes);
-    std::string normalized = normalize_decoded_source(decoded, lang);
+    std::string normalized = normalize_python_source(decoded);
     return SourceDecoding{.decoded = std::move(decoded),
                           .normalized = std::move(normalized)};
   }
