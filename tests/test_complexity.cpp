@@ -743,8 +743,8 @@ int main() {
       "};\n";
     expect_names(cpp_src, Language::Cpp, {"S::n"}, "cpp markers");
     auto bom_ignored = analyze_source_full(
-      "\xEF\xBB\xBF"
-      "# cognity: ignore\ndef f(x):\n    if x:\n        return 1\n",
+      std::string(kUtf8Bom) +
+        "# cognity: ignore\ndef f(x):\n    if x:\n        return 1\n",
       Language::Python);
     if (!bom_ignored.functions.empty()) {
       std::cerr << "Python BOM standalone ignore marker failed\n";
@@ -873,8 +873,7 @@ int main() {
     }
 
     const std::string bom =
-      "\xEF\xBB\xBF"
-      "def bom():\n    if a:\n        return 1\n";
+      std::string(kUtf8Bom) + "def bom():\n    if a:\n        return 1\n";
     auto bom_fns = analyze_source(bom, Language::Python);
     if (bom_fns.size() != 1 || bom_fns[0].name != "bom" ||
         bom_fns[0].complexity != 1) {
@@ -924,10 +923,8 @@ int main() {
     cp1252_bad.push_back(static_cast<char>(0x93));
     cp1252_bad += "'\n";
     rejects(cp1252_bad, Language::Python, "cp1252 non-ASCII byte");
-    rejects(
-      "\xEF\xBB\xBF"
-      "# coding: latin-1\nx = 1\n",
-      Language::Python, "BOM with latin-1 cookie");
+    rejects(std::string(kUtf8Bom) + "# coding: latin-1\nx = 1\n",
+            Language::Python, "BOM with latin-1 cookie");
     try {
       auto ascii_fns = analyze_source(
         "# coding: cp1252\ndef f():\n    if a:\n        return 1\n",
@@ -1149,8 +1146,7 @@ int main() {
       ok = false;
     }
     const std::string c_bom =
-      "\xEF\xBB\xBF"
-      "int f(int x) { if (x) return 1; return 0; }\n";
+      std::string(kUtf8Bom) + "int f(int x) { if (x) return 1; return 0; }\n";
     if (total(analyze_source(c_bom, Language::C)) != 1 ||
         total(analyze_source(c_bom, Language::Cpp)) != 1) {
       std::cerr << "BOM-prefixed C/C++ source was rejected\n";
@@ -1167,8 +1163,8 @@ int main() {
       ok = false;
     }
     auto bom_lazy_fns = analyze_source(
-      "\xEF\xBB\xBF"
-      "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+      std::string(kUtf8Bom) +
+        "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
       Language::Python);
     if (bom_lazy_fns.size() != 1 || bom_lazy_fns[0].name != "f" ||
         bom_lazy_fns[0].complexity != 1 || bom_lazy_fns[0].row != 1) {
@@ -1199,26 +1195,26 @@ int main() {
       std::cerr << "Nested template string source scored wrong\n";
       ok = false;
     }
-    auto bom_tstring_fns = analyze_source(
-      "\xEF\xBB\xBF"
-      "t\"x\"\ndef f(x):\n    if x:\n        return 1\n",
-      Language::Python);
+    auto bom_tstring_fns =
+      analyze_source(std::string(kUtf8Bom) +
+                       "t\"x\"\ndef f(x):\n    if x:\n        return 1\n",
+                     Language::Python);
     if (bom_tstring_fns.size() != 1 || bom_tstring_fns[0].complexity != 1) {
       std::cerr << "BOM template string source scored wrong\n";
       ok = false;
     }
-    auto bom_nested_tstring_fns = analyze_source(
-      "\xEF\xBB\xBF"
-      "f\"{t'x'}\"\ndef f(x):\n    if x:\n        return 1\n",
-      Language::Python);
+    auto bom_nested_tstring_fns =
+      analyze_source(std::string(kUtf8Bom) +
+                       "f\"{t'x'}\"\ndef f(x):\n    if x:\n        return 1\n",
+                     Language::Python);
     if (bom_nested_tstring_fns.size() != 1 ||
         bom_nested_tstring_fns[0].complexity != 1) {
       std::cerr << "BOM nested template string source scored wrong\n";
       ok = false;
     }
     auto bom_fstring_unpack_fns = analyze_source(
-      "\xEF\xBB\xBF"
-      "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
+      std::string(kUtf8Bom) +
+        "def f(xss):\n    if xss:\n        return f\"{[*xs for xs in xss]}\"\n",
       Language::Python);
     if (bom_fstring_unpack_fns.size() != 1 ||
         bom_fstring_unpack_fns[0].complexity != 1) {
@@ -1480,10 +1476,9 @@ int main() {
     latin_cookie.push_back(static_cast<char>(0xE9));
     latin_cookie += "():\n    if a:\n        return 1\n";
     same_scores(latin_cookie, "latin-1 coding cookie");
-    same_scores(
-      "\xEF\xBB\xBF"
-      "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
-      "utf-8 bom python");
+    same_scores(std::string(kUtf8Bom) +
+                  "lazy import os\ndef f(x):\n    if x:\n        return 1\n",
+                "utf-8 bom python");
   }
 
   if (!test_markers()) ok = false;

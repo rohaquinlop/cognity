@@ -136,7 +136,7 @@ bool run_fix_file_tests() {
   }
 
   {
-    std::string raw = "\xEF\xBB\xBF";
+    std::string raw(kUtf8Bom);
     raw += "lazy import os\ndef f(x):\n    if x:\n        return 1\n";
     SourceDecoding decoding = decode_source_pair(raw, Language::Python);
     check(decoding.decoded.size() == decoding.normalized.size(),
