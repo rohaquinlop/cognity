@@ -25,6 +25,7 @@
 #include "../include/builders/python_gsg_builder.h"
 #include "../include/cache.h"
 #include "../include/cache_store.h"
+#include "../include/cli_helpers.h"
 #include "../include/cognitive_complexity.h"
 #include "../include/config.h"
 #include "../include/diff.h"
@@ -179,6 +180,27 @@ static bool test_output() {
       "a\\u{1b}\\u{a}b\t\\u{202e}") {
     std::cerr << "Control escaping mismatch\n";
     ok = false;
+  }
+  if (report::escape_controls("\x80") != "\x80" ||
+      report::escape_controls("\xE2\x80") != "\xE2\x80" ||
+      report::escape_controls("\xE2\x41") != "\xE2\x41") {
+    std::cerr << "Invalid UTF-8 should pass through unchanged\n";
+    ok = false;
+  }
+  if (category_icon(RuleCategory::Complexity) != "\xE2\x96\xB2" ||
+      category_icon(RuleCategory::Readability) != "\xE2\x97\x86" ||
+      category_icon_ascii(RuleCategory::Complexity) != "^" ||
+      category_icon_ascii(RuleCategory::Readability) != "*") {
+    std::cerr << "Category icons mismatch\n";
+    ok = false;
+  }
+  {
+    TsParser parser(ts_parser_new());
+    if (!parser || !cli_helpers::ensure_parser_created(parser.get()) ||
+        cli_helpers::ensure_parser_created(nullptr)) {
+      std::cerr << "Parser creation guard mismatch\n";
+      ok = false;
+    }
   }
 
   // CP437, a legacy Windows console code page.
@@ -5416,6 +5438,8 @@ static bool run_fix_file_tests() {
     check(text_has(report.patched, "lazy import os") &&
             !text_has(report.patched, "pass;"),
           "BOM lazy fix should restore the raw line");
+    check(report.patched == raw,
+          "BOM lazy fix should keep the BOM and raw line");
   }
 
   return ok;
@@ -6993,9 +7017,9 @@ int main() {
         std::cerr << "Decoded and normalized sizes diverge: " << label << "\n";
         ok = false;
       }
-      FileAnalysis via_decoded =
-        analyze_decoded_complexity(decoding.normalized, parser.get(),
-                                   Language::Python, false, false, false, 15);
+      FileAnalysis via_decoded = analyze_normalized_complexity(
+        decoding.normalized, parser.get(), Language::Python, false, false,
+        false, 15);
       bool same = via_raw.complexity == via_decoded.complexity &&
                   via_raw.module_complexity == via_decoded.module_complexity &&
                   via_raw.functions.size() == via_decoded.functions.size();
