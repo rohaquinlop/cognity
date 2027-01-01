@@ -1,179 +1,132 @@
 ---
 name: git-commit
 description: >
-    Generic git commit workflow and commit message conventions. MUST be loaded
+    Commit message conventions and git commit execution rules. Load it
     before running any git commit command. Invoke whenever the user asks to
-    inspect, stage, split, or commit changes - even without an explicit slash
-    command.
+    commit changes, stage files, or create a commit — even without an
+    explicit slash command.
 ---
 
 # Git Commits
 
-Use this skill to create clean, reviewable git commits in any project.
+Use Conventional Commits. Every commit message must follow this format:
 
-## First: Inspect Local Conventions
-
-Before staging or committing:
-
-1. Run `git status --short` to see changed files.
-1. Inspect recent commit style with `git log --oneline -n 10`.
-1. Check project guidance files when present, such as `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, or `.github/` templates.
-1. Follow explicit project conventions over this generic default.
-1. Derive the repo's commit shape from the log - subject-only vs bodies, scoped vs unscoped, bundled vs split - and match it.
-
-If no stronger project convention exists, use Conventional Commits.
-
-______________________________________________________________________
-
-## Default Commit Format
-
-```text
+```
 <type>(<scope>): <short description>
 ```
 
-Scope is optional when the change is broad or no clear module exists:
-
-```text
-<type>: <short description>
-```
-
-______________________________________________________________________
+---
 
 ## Types
 
 | Type       | When to use                                             |
 | ---------- | ------------------------------------------------------- |
-| `feat`     | New user-visible functionality                          |
+| `feat`     | New functionality                                       |
 | `fix`      | Bug fix                                                 |
 | `refactor` | Code change that neither adds a feature nor fixes a bug |
-| `perf`     | Performance improvement                                 |
+| `perf`     | Performance improvement without changing behavior       |
+| `chore`    | Maintenance — dependencies, config, tooling             |
 | `test`     | Adding or updating tests                                |
 | `docs`     | Documentation only                                      |
-| `build`    | Build system, packaging, or dependency changes          |
-| `ci`       | CI/CD configuration                                     |
-| `chore`    | Maintenance that does not affect runtime behavior       |
+| `build`    | Build system or packaging changes                       |
+| `ci`       | CI configuration and workflow changes                   |
+| `style`    | Formatting or whitespace only, no behavior change       |
 | `revert`   | Revert a previous commit                                |
-
-______________________________________________________________________
 
 ## Scope
 
-Choose a short, lowercase scope from the affected area:
+The scope is the part of the codebase affected. Keep it to one word. Derive it from
+this repo's own naming — the actual directory, module, package, or service name the
+change touches (e.g. a top-level folder name, a package name, a service name already
+used in the codebase). Don't impose vocabulary from another project.
 
-- Directory or package: `api`, `web`, `cli`, `server`, `docs`
-- Module or feature: `auth`, `billing`, `search`, `config`
-- Tooling area: `deps`, `ci`, `lint`, `release`
+Before choosing a type or scope, inspect recent history (`git log --oneline -20`) and
+match the repo's actual style. If repo docs or CI enforce a commit convention, that
+convention wins over this table.
 
-Rules:
+Common cross-cutting scopes, when the change doesn't map to one module:
+`deps`, `config`, `ci`, `docs`.
 
-- Keep scope to one short token when possible.
-- Prefer names that already appear in paths, package names, or recent commits.
-- Omit scope for broad repository-wide changes.
+Scope is optional only when the change is truly cross-cutting across multiple modules.
 
-______________________________________________________________________
+---
 
 ## Short Description
 
-- Lowercase unless using a proper noun
-- Imperative mood: `add retry logic`, not `added retry logic`
-- No period at the end
-- Prefer 50 chars or less; hard maximum 72 chars
-- Explain the intent, not the implementation detail
+- Lowercase, no period at the end
+- Imperative mood: "add retry logic" not "added retry logic"
+- Max ~70 characters
+- Enough context to understand the change without reading the diff
 
-______________________________________________________________________
-
-## Body
-
-Add a body only when the subject cannot explain the why, risk, or migration impact.
-
-If recent commits in this repo are subject-only, stay subject-only: write a subject that carries the intent rather than compensating with a body. The exceptions are breaking changes (`BREAKING CHANGE:`) and migration/rollout impact. When the repo merges via PRs with descriptions, the PR description - not the commit body - is where the explanation belongs.
-
-Project override: follow the `## Project status` section in `AGENTS.md` for breaking-change notes and `BREAKING CHANGE:` usage.
-
-Body rules:
-
-- Wrap around 72 characters.
-- Explain why the change exists and notable tradeoffs.
-- Mention breaking changes with `BREAKING CHANGE:` only when applicable and allowed by project rules.
-- Reference issues only when useful and allowed by project convention.
-
-______________________________________________________________________
+---
 
 ## Examples
 
-```text
-feat(auth): add passkey login
-fix(api): handle empty search results
-refactor(cli): split command parsing from execution
-test(billing): cover failed payment retries
-docs(readme): document local setup
-build(deps): update vite
-ci(actions): cache package manager downloads
-chore: remove unused assets
+```
+feat(api): add payload validation on ingestion
+fix(auth): handle expired tokens without crashing
+refactor(worker): extract batch processing into private method
+chore(deps): add pytest-mock as dev dependency
+test(api): add unit tests for json payload loading
+docs(config): document required environment variables
+chore(deps): upgrade requests to 2.32.0
 ```
 
-______________________________________________________________________
+---
 
-## Grouping Changes
+## Grouping and Executing Commits
 
-When multiple files changed, do not blindly commit everything together. Create one commit per logical concern.
+When multiple files have been changed, never commit everything in a single `git add .`.
+Group changes by concern and make one commit per group.
 
-Workflow:
+**How to group:**
 
-1. Run `git status --short`.
-1. Review diffs with `git diff` and, for staged changes, `git diff --staged`.
-1. Identify logical groups. Each group should map to one type and optional scope.
-1. Commit foundational changes before dependent changes.
-1. Stage only files or hunks that belong to the current group.
+1. List all changed files with `git status`
+2. Identify logical groups — each group should map to a single type + scope
+3. Commit each group separately in order from most foundational to most dependent
+   (e.g. shared/lower-level modules before the code that consumes them, deps before
+   code that uses them)
 
-Stage by explicit path. Do not use `git add -p`: it is interactive and hangs in a non-interactive agent session.
+**Execution per group:**
 
 ```bash
-git add <file1> <file2>
+git add <file1> <file2> ...
 git commit -m "<type>(<scope>): <description>"
 ```
 
-Avoid `git add .` and `git add -A` unless the user explicitly asks for a single all-changes commit and the diff has been reviewed.
+**Example — adding a new module and wiring it into an existing one:**
 
-### Dependency and Lockfile Changes
+```bash
+# Group 1: new module
+git add lib/rate_limiter.py
+git commit -m "feat(lib): add rate limiter"
 
-Commit package manifest and lockfile updates together for the same package manager. Examples:
+# Group 2: consumer wired up
+git add api/handler.py
+git commit -m "feat(api): apply rate limiter to incoming requests"
+```
 
-- `package.json` with `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lockb`
-- `pyproject.toml` with `uv.lock` or compatible Python lockfile
-- `Cargo.toml` with `Cargo.lock`
-- `go.mod` with `go.sum`
+**Rules:**
 
-Use `build(deps)` or the project's established dependency commit style.
+- Never use `git add .` or `git add -A`
+- If a file genuinely touches multiple concerns, prefer the dominant one as the scope
+- Lock files go with their manifest in a single `chore(deps)` commit (for example `pyproject.toml` and `uv.lock`)
+- Never add AI co-author or assistant trailer lines unless the repo explicitly requires them
+- Never push changes — only commit when asked
 
-______________________________________________________________________
-
-## Commit Execution Rules
-
-- Only commit when the user asks to commit.
-- Never push unless the user explicitly asks.
-- Never amend, rebase, reset, or discard changes without explicit approval.
-- Preserve unrelated user changes.
-- If staged changes already exist, inspect them before adding more.
-- If hooks fail, report the failure and do not bypass hooks unless the user approves.
-- Do not add AI tool co-author lines or generation footers unless explicitly requested.
-
-______________________________________________________________________
+---
 
 ## What to Avoid
 
-```text
+```
 # Too vague
 fix: bug fix
 chore: changes
 feat: stuff
 
 # Not imperative
-feat(auth): added passkey support
+feat(api): added image download support
 
-# Too much implementation detail
-fix(api): change line 42 to check null before mapping response
-
-# Mixed concerns
-feat(api): add search endpoint and update CI cache
+# Unnecessary detail (that's what the diff is for)
+fix(worker): changed line 42 in worker.py to fix the null check
 ```

@@ -86,7 +86,7 @@ cannot run, report exit code `3` and the cause.
 7. Run `scripts/check.sh all`. Fix failures before reporting done.
 8. Do not commit or push unless the user asks. Leave the diff clean and
    reviewable.
-9. Before any push or pull request, complete the pre-push review gate below.
+9. Before any push or pull request, complete the pre-push review gate.
 10. End with a compact report: changed files, validation results, residual
     risks. Keep the same headings in every report.
 
@@ -95,25 +95,9 @@ user-facing default or scoring rule without agreement.
 
 ## Pre-push review gate
 
-This gate applies before any push or pull request.
-
-- Commit locally before review. The first review covers `HEAD` against the target branch merge base.
-- Run `scripts/check.sh all` and a fresh `reviewer` subagent with the `pre-push-review` skill at the current `HEAD`.
-- The main Pi session calls the `subagent` tool. Subagents do not call subagents.
-- Label each finding as blocking or non-blocking. The lead makes the final triage.
-- A blocking finding is a contract violation, wrong behavior, regression, or shared-path risk.
-- A non-blocking finding is an edge case outside the contract, cleanup, or a pre-existing problem.
-- Fix blocking findings, rerun `scripts/check.sh all`, commit, and rerun a fresh review at the new `HEAD`.
-- If `HEAD` changes for any reason after review, rerun a fresh review at the new `HEAD`.
-- For a follow-up review, pass the last reviewed SHA, prior findings, and target branch.
-- Ask the reviewer to review `<last-reviewed-sha>..HEAD` plus affected callers and invariants.
-- Record new findings outside that follow-up scope as deferred. Blocking findings inside it still block the push.
-- After two finding rounds, check convergence. Escalate if findings do not shrink or scope grows.
-- At escalation, ask the user to continue, split the change, or defer non-blocking findings.
-- If many necessary fixes remain, split the branch or issue. Review each part with its own gate.
-- Stop when no blocking finding remains at the current `HEAD`. Record deferred findings.
-- Do not push or open a pull request while a blocking finding is open at the current `HEAD`.
-- Record the reviewed SHA/tree, scope endpoints, result, and deferred findings in the PR body and final report.
+The global pre-push review gate applies. It adds one rule here: run
+`scripts/check.sh all` at the reviewed `HEAD` and after each fix, and record
+it with the other gate fields in the PR body and final report.
 
 ## Architecture
 
@@ -171,7 +155,8 @@ check which other roles or agents own it.
   C/C++ edits.
 - Pi loads `AGENTS.md`. Pi discovers skills from `.agents/skills/`. The Pi
   `subagent` extension loads project roles from `.agents/agents/`. Keep those
-  paths canonical; do not add duplicate copies of agent resources.
+  paths canonical; do not add duplicate copies of agent resources, except the
+  three skills that mirror `~/.pi/agent/skills` (see Skills).
 
 ## Delegation
 
@@ -218,6 +203,9 @@ resources; read the skill before running its workflow.
 - `delegate-work` — split work across the roles and integrate handoffs.
 - `pre-push-review` — run the mandatory local review before push or PR.
 - `scoring-change` — implement or fix a scoring rule with fixture proof.
+
+`git-commit`, `create-pr`, and `pre-push-review` mirror the global copies in
+`~/.pi/agent/skills`; keep both copies identical when either changes.
 
 ## Pi setup
 
