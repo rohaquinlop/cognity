@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../../include/builders/ts_node_helpers.h"
+#include "../../include/file_operations.h"
 #include "../../include/markers.h"
 
 using std::string;
@@ -122,7 +123,7 @@ bool IgnoreScanner::standalone_before(const MarkerComment& comment,
     const size_t pos = src.find_last_of("\r\n", comment.start_byte - 1);
     if (pos != std::string::npos) line_start = pos + 1;
   }
-  if (line_start == 0 && src.starts_with("\xEF\xBB\xBF")) line_start = 3;
+  if (line_start == 0 && src.starts_with(kUtf8Bom)) line_start = 3;
   return only_indent_before(src, line_start, comment.start_byte) &&
          only_trailing_space(src, comment.end_byte);
 }

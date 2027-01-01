@@ -153,6 +153,12 @@ bool console_uses_unicode(bool is_tty, unsigned int code_page) {
   return console_glyph(use_unicode, kDeltaUnicode, kDeltaAscii);
 }
 
+[[nodiscard]] std::string plan_category_glyph(bool use_unicode,
+                                              RuleCategory category) {
+  return console_glyph(use_unicode, category_icon(category),
+                       category_icon_ascii(category));
+}
+
 [[nodiscard]] unsigned int row_line_start(const Row& row) {
   return row.fn.row + 1;
 }
@@ -839,10 +845,8 @@ static void print_plan_source_excerpt(
 
 static void print_plan_details(const RefactorPlan& plan) {
   std::cout << "          Category: "
-            << console_glyph(console_uses_unicode(),
-                             category_icon(plan.category),
-                             category_icon_ascii(plan.category))
-            << ' ' << rule_category_name(plan.category)
+            << plan_category_glyph(console_uses_unicode(), plan.category) << ' '
+            << rule_category_name(plan.category)
             << " | Applicability: " << applicability_icon(plan.applicability)
             << ' ' << applicability_name(plan.applicability) << '\n';
   std::cout << "          Lines " << plan.line_start << '-' << plan.line_end

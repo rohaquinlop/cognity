@@ -71,6 +71,8 @@ inline constexpr std::string_view kRuleDashAscii = "-";
                                         std::string_view ascii);
 [[nodiscard]] std::string diff_arrow(bool use_unicode);
 [[nodiscard]] std::string delta_glyph(bool use_unicode);
+[[nodiscard]] std::string plan_category_glyph(bool use_unicode,
+                                              RuleCategory category);
 
 [[nodiscard]] std::string escape_controls(const std::string& text);
 
