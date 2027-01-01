@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,12 +25,12 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <cerrno>
 #include <csignal>
 #endif
 
 namespace diff_detail {
 
+namespace {
 void append_pipe_bytes(std::string& target, const char* data, std::size_t bytes,
                        std::size_t limit, bool& overflow) {
   if (target.size() >= limit) {
@@ -644,6 +643,7 @@ ProcessOutput run_process_windows(const std::string& program,
   return result;
 }
 #endif
+}  // namespace
 
 ProcessOutput run_process(const std::string& program,
                           const std::vector<std::string>& args,

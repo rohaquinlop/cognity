@@ -18,6 +18,7 @@ using std::string;
 using std::string_view;
 using ts_node::field;
 
+namespace {
 bool triple_quote_at(string_view text, size_t i, char quote) {
   return i + 2 < text.size() && text[i + 1] == quote && text[i + 2] == quote;
 }
@@ -52,6 +53,7 @@ std::optional<size_t> advance_python_quoted(string_view text, size_t i,
   }
   return advance_inside_python_quote(text, i, quote, triple);
 }
+}  // namespace
 
 bool skip_plain_quoted_char(string_view text, size_t& i,
                             std::optional<char>& quote) {
@@ -74,6 +76,7 @@ int bracket_delta(char c) {
   return 0;
 }
 
+namespace {
 bool skip_quoted_text(string_view text, size_t& i, std::optional<char>& quote,
                       bool& triple) {
   const char c = text[i];
@@ -101,6 +104,7 @@ bool skip_quoted_text(string_view text, size_t& i, std::optional<char>& quote,
   }
   return true;
 }
+}  // namespace
 
 string trim_copy(string_view value) {
   size_t begin = 0;
@@ -131,10 +135,12 @@ string indentation_of(string_view line) {
   return string(line.substr(0, i));
 }
 
+namespace {
 bool is_code_line(string_view line) {
   const string trimmed = trim_copy(line);
   return !trimmed.empty() && trimmed[0] != '#';
 }
+}  // namespace
 
 std::optional<string_view> first_code_line(
   const std::vector<string_view>& lines) {
@@ -143,6 +149,7 @@ std::optional<string_view> first_code_line(
   return std::nullopt;
 }
 
+namespace {
 std::optional<size_t> find_header_colon(string_view trimmed) {
   size_t i = 0;
   int depth = 0;
@@ -173,6 +180,7 @@ std::optional<size_t> find_header_colon(string_view trimmed) {
   }
   return std::nullopt;
 }
+}  // namespace
 
 HeaderParts split_header(string_view line) {
   const string trimmed = trim_copy(line);
@@ -197,6 +205,7 @@ HeaderParts split_header(string_view line) {
   return parts;
 }
 
+namespace {
 std::optional<char> last_code_character(string_view line) {
   size_t i = 0;
   std::optional<char> quote;
@@ -216,6 +225,7 @@ std::optional<char> last_code_character(string_view line) {
   }
   return last_code;
 }
+}  // namespace
 
 bool line_ends_with_statement_colon(string_view line) {
   const auto last = last_code_character(line);
@@ -240,6 +250,7 @@ string comment_suffix(const string& comment) {
   return comment.empty() ? string() : "  " + comment;
 }
 
+namespace {
 size_t advance_triple_state(string_view line, size_t i,
                             std::optional<char>& state) {
   if (!state.has_value()) return i + 1;
@@ -293,6 +304,7 @@ void scan_multiline_line(string_view line, std::optional<char>& state) {
     ++i;
   }
 }
+}  // namespace
 
 bool contains_multiline_string(const std::vector<string_view>& lines) {
   std::optional<char> state;
@@ -349,6 +361,7 @@ std::optional<std::vector<string>> reindented(
 
 // Returns true when `text` contains a top-level operator/token word outside
 // brackets and string literals.
+namespace {
 bool has_top_level_word(string_view text, string_view word) {
   int depth = 0;
   std::optional<char> quote;
@@ -422,6 +435,7 @@ bool is_whole_parenthesized(string_view text) {
   }
   return depth == 0;
 }
+}  // namespace
 
 string without_grouping_parens(string_view raw) {
   string text = trim_copy(raw);
@@ -440,6 +454,7 @@ string parenthesized(string_view text) {
   return "(" + trimmed + ")";
 }
 
+namespace {
 bool needs_parens_for_and(const string& condition) {
   const string trimmed = trim_copy(condition);
   if (trimmed.empty()) return true;
@@ -451,6 +466,7 @@ bool needs_parens_for_and(const string& condition) {
     return true;
   return false;
 }
+}  // namespace
 
 string combine_conditions_chain(const std::vector<string>& conditions) {
   string out;
@@ -490,12 +506,14 @@ std::pair<TsTree, TSNode> parse_if_condition(TSParser* parser,
   return {std::move(tree), condition_node};
 }
 
+namespace {
 bool low_precedence_not_operand(const string& operand_type) {
   return type_is_any(
     operand_type, {"conditional_expression", "lambda", "named_expression",
                    "yield", "expression_list", "list_splat", "dictionary_splat",
                    "starred_expression", "tuple"});
 }
+}  // namespace
 
 string negate_not_operator(const string& core, TSParser* parser) {
   string operand =
@@ -509,6 +527,7 @@ string negate_not_operator(const string& core, TSParser* parser) {
   return low_precedence ? parenthesized(operand) : operand;
 }
 
+namespace {
 std::optional<string> inverse_comparison_operator(const string& op) {
   if (op == "in") return "not in";
   if (op == "notin") return "in";
@@ -531,6 +550,7 @@ string comparison_operator_text(TSNode left, TSNode right, const string& core) {
   }
   return op;
 }
+}  // namespace
 
 string negate_comparison(const string& core, TSNode condition_node) {
   TSNode left = ts_node_named_child(condition_node, 0);
