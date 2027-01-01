@@ -5,21 +5,27 @@ works.
 
 ## Test layout
 
-`tests/test_complexity.cpp` has three test sources:
+The shared harness is `tests/test_harness.h` and `tests/test_harness.cpp`.
+`tests/test_complexity.cpp` holds `main()` and the fixture totals. Area
+test sources are `tests/test_rules.cpp`, `tests/test_recursion.cpp`,
+`tests/test_config.cpp`, `tests/test_cache.cpp`, `tests/test_cli.cpp`,
+`tests/test_fix.cpp`, `tests/test_output.cpp`, `tests/test_sourcing.cpp`,
+and `tests/test_misc.cpp`.
 
-- `file_totals` in `main()`: each fixture's expected total complexity, with
-  its language.
-- `rule_cases()`: the rule fixtures `tests/src/<lang>/test_rules.<ext>`, one
-  function per rule, with the expected score per function. A missing,
-  unexpected, duplicated, or wrongly scored function fails the test.
-- `coverage_cases()`: the grammar coverage gate. For each language it reads
-  `node-types.json`, expands statement supertypes, adds `extra_types`, and
-  expands `extra_prefixes` (for example C/C++ `preproc_`). Every resulting
-  type must be in `mapped` or `no_score`. A type in neither, in both, or
-  absent from the grammar fails.
-- `construct_cases()`: a fixture table for clause and expression rules that
-  the statement gate cannot see. Each entry names a fixture function and its
-  expected complexity.
+- `file_totals` in `tests/test_complexity.cpp` `main()`: each fixture's
+  expected total complexity, with its language.
+- `rule_cases()` in `tests/test_rules.cpp`: the rule fixtures
+  `tests/src/<lang>/test_rules.<ext>`, one function per rule, with the
+  expected score per function. A missing, unexpected, duplicated, or wrongly
+  scored function fails the test.
+- `coverage_cases()` in `tests/test_rules.cpp`: the grammar coverage gate.
+  For each language it reads `node-types.json`, expands statement supertypes,
+  adds `extra_types`, and expands `extra_prefixes` (for example C/C++
+  `preproc_`). Every resulting type must be in `mapped` or `no_score`. A type
+  in neither, in both, or absent from the grammar fails.
+- `construct_cases()` in `tests/test_rules.cpp`: a fixture table for clause
+  and expression rules that the statement gate cannot see. Each entry names
+  a fixture function and its expected complexity.
 
 Fixtures live in `tests/src/<lang>/`. They are analyzer inputs:
 

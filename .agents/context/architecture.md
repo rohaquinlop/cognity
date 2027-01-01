@@ -49,7 +49,7 @@ nesting without knowing the source language.
 | Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
 | Diff | `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`, `src/diff_bodies.cpp`, `src/diff_format.cpp`, `include/diff.h`, `include/diff_internal.h` | Process runs, git parsing and coverage, marker matching, diff verdicts, reports |
 | Python rules | `src/rules/python_rules.cpp`, `src/rules/python_text.cpp`, `include/rules/python_rules.h`, `include/python_text_internal.h` | Python refactor plans, region metadata, condition text helpers |
-| Tests | `tests/test_complexity.cpp`, `tests/src/<lang>/` | Fixture totals, rule maps, coverage gate |
+| Tests | `tests/test_*.cpp`, `tests/test_harness.h`, `tests/src/<lang>/` | Shared harness, fixture totals, rule maps, coverage gate |
 | Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
 
 ## Invariants
