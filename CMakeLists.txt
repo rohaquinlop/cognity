@@ -183,6 +183,10 @@ set(COGNITY_CLI_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_bodies.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_format.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_git.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_process.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/snapshot.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/fix_engine.cpp"
@@ -235,6 +239,10 @@ add_executable(cognity_tests
   src/output.cpp
   src/fix_engine.cpp
   src/diff.cpp
+  src/diff_bodies.cpp
+  src/diff_format.cpp
+  src/diff_git.cpp
+  src/diff_process.cpp
   src/snapshot.cpp
   src/cache.cpp
   src/analysis_runner.cpp
