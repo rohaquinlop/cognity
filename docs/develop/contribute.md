@@ -59,12 +59,24 @@ file -> sourcing (language, ignore files, excludes)
   rules driven by per-language specs.
 - `src/builders/python_gsg_builder.cpp`, `javascript_gsg_builder.cpp`,
   `c_gsg_builder.cpp`, and `rust_gsg_builder.cpp` hold language special cases.
+- `src/builders/*_recursion.cpp` and `src/recursion.cpp` resolve recursion
+  cycles per language.
 - `src/cognitive_complexity.cpp` holds the shared scoring rules.
 - `src/languages.cpp` is the single language registry.
-- `src/sourcing.cpp`, `src/gitignore.cpp`, `src/config.cpp`,
-  `src/config_toml.cpp`, `src/cli_arguments.cpp`, `src/main.cpp`,
-  `src/main_fix.cpp`, `src/output.cpp`, and `src/console.cpp` own file
-  discovery, config, CLI, and output.
+- `src/sourcing.cpp`, `src/gitignore.cpp`, and `src/markers.cpp` own file
+  discovery, ignores, and markers.
+- `src/analysis_runner.cpp` runs per-file analysis on a worker pool.
+- `src/config.cpp`, `src/config_toml.cpp`, `src/cli_arguments.cpp`,
+  `src/main.cpp`, and `src/main_fix.cpp` own config, CLI, and the fix session.
+- `src/rules/python_rules.cpp`, `src/rules/python_text.cpp`, and
+  `src/refactor_rules.cpp` own refactor plans and Python rule helpers.
+- `src/fix_engine.cpp`, `src/file_operations.cpp`, `src/snapshot.cpp`, and
+  `src/cache.cpp` own fix application, file writes, snapshots, and the cache.
+- `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`,
+  `src/diff_bodies.cpp`, and `src/diff_format.cpp` own diff mode.
+- `src/output.cpp` and `src/console.cpp` own output formatting.
+- `src/lsp_server.cpp` and `src/lsp_main.cpp` own the language server.
+- `.agents/context/architecture.md` holds the file ownership table.
 
 ## Rules for changes
 

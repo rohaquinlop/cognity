@@ -359,9 +359,9 @@ std::optional<std::vector<string>> reindented(
   return out;
 }
 
+namespace {
 // Returns true when `text` contains a top-level operator/token word outside
 // brackets and string literals.
-namespace {
 bool has_top_level_word(string_view text, string_view word) {
   int depth = 0;
   std::optional<char> quote;

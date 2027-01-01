@@ -103,7 +103,7 @@ Goal: score Python except* handlers like except.
 Read: AGENTS.md; .agents/context/architecture.md; .agents/context/scoring.md;
 .agents/context/testing.md; the issue.
 Allowed paths: src/builders/python_gsg_builder.cpp; tests/src/python/;
-tests/test_complexity.cpp.
+tests/test_rules.cpp.
 Do not edit fixtures to hide a failure. Do not commit or push.
 Verification: scripts/check.sh test, then scripts/check.sh all.
 Use the handoff format from .agents/context/workflow.md.

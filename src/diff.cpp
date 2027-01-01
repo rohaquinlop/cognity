@@ -26,6 +26,8 @@
 
 namespace {
 
+namespace fs = std::filesystem;
+
 using diff_detail::analyze_new_visible;
 using diff_detail::analyze_old_visible;
 using diff_detail::append_entries_for_file;
@@ -39,7 +41,6 @@ using diff_detail::Coverage;
 using diff_detail::drop_marked_for_content;
 using diff_detail::git_blob;
 using diff_detail::keyed_complexities;
-using diff_detail::query_git_root;
 using diff_detail::read_file_string;
 using diff_detail::RepositoryLocator;
 using diff_detail::selected_language;

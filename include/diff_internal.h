@@ -21,9 +21,9 @@
 #include "./ignore_stack_cache.h"
 #include "./languages.h"
 
-namespace fs = std::filesystem;
-
 namespace diff_detail {
+
+namespace fs = std::filesystem;
 
 enum class UnresolvedKind : std::uint8_t {
   Outside,

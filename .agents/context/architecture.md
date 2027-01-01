@@ -14,7 +14,7 @@ file path
   → builder (src/builders/*): tree-sitter nodes → GSG
   → cognitive_complexity.cpp: GSG → per-function score and line costs
   → recursion resolver: same-file cycles → +1 per function in a cycle
-  → output.cpp: text, JSON, or CSV (after the runner merges results)
+  → output.cpp: text, JSON, CSV, SARIF, or GitLab (after the runner merges results)
 ```
 
 `analysis_runner.cpp` runs per-file loading, decoding, scoring, rule plans,
@@ -37,18 +37,23 @@ nesting without knowing the source language.
 | JavaScript and TypeScript builder | `src/builders/javascript_gsg_builder.cpp`, `.h` | JS and TS/TSX share one builder |
 | C and C++ builder | `src/builders/c_gsg_builder.cpp`, `.h` | `CLikeGSGBuilder(bool cpp)` |
 | Rust builder | `src/builders/rust_gsg_builder.cpp`, `.h` | `RustGSGBuilder` |
-| Tree-sitter node helpers | `include/builders/ts_node_helpers.h` | Shared field, type, and slice accessors for builders and rules |
+| Tree-sitter node helpers | `include/builders/ts_node_helpers.h`, `include/ts_handles.h` | Shared field, type, and slice accessors; RAII parser and tree handles |
 | Recursion graph | `src/recursion.cpp`, `include/recursion.h` | Tarjan SCC, one increment per recursive definition |
 | Language recursion | `src/builders/python_recursion.cpp`, `javascript_recursion.cpp`, `c_recursion.cpp`, `rust_recursion.cpp` | Per-language name and scope resolution |
 | Language registry | `src/languages.cpp`, `include/languages.h` | One entry per `Language`; `static_assert` requires completeness |
-| Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h`, `include/ignore_stack_cache.h` | Paths, `.gitignore`, excludes, diff ignore stacks |
+| Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h`, `include/ignore_stack_cache.h`, `include/path_utils.h` | Paths, `.gitignore`, excludes, diff ignore stacks, path normalization |
 | Ignore markers | `src/markers.cpp`, `include/markers.h` | Marker grammar, comment stripping, rule lists |
 | CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/config_toml.cpp`, `src/main.cpp`, `src/main_fix.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h`, `include/config_internal.h`, `include/main_internal.h` | Flags, `cognity.toml`, fix session, exit codes |
 | Analysis runner | `src/analysis_runner.cpp`, `include/analysis_runner.h` | Worker pool, per-file analysis, error reporting |
 | Cache | `src/cache.cpp`, `include/cache.h`, `include/cache_store.h` | Function cache store and prune limits |
-| Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
+| Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV, SARIF, GitLab; escaping and sorting |
+| Compatibility contract | `include/compatibility.h` | Complexipy 9.0.0 identifiers, cognity-native names, and the build version guard |
+| Function identity | `include/function_identity.h` | Per-function keys for diff and cache matching |
 | Diff | `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`, `src/diff_bodies.cpp`, `src/diff_format.cpp`, `include/diff.h`, `include/diff_internal.h` | Process runs, git parsing and coverage, marker matching, diff verdicts, reports |
 | Python rules | `src/rules/python_rules.cpp`, `src/rules/python_text.cpp`, `include/rules/python_rules.h`, `include/python_text_internal.h` | Python refactor plans, region metadata, condition text helpers |
+| Refactor plans | `src/refactor_rules.cpp`, `include/refactor_rules.h` | `RefactorPlan`, per-language plan dispatch |
+| Fix engine and writes | `src/fix_engine.cpp`, `src/file_operations.cpp`, `src/snapshot.cpp`, `include/fix_engine.h`, `include/file_operations.h`, `include/snapshot.h` | Fix application, atomic file writes, snapshots |
+| Language server | `src/lsp_server.cpp`, `src/lsp_main.cpp`, `include/lsp_server.h` | LSP entry point, document sync, diagnostics |
 | Tests | `tests/test_*.cpp`, `tests/test_harness.h`, `tests/src/<lang>/` | Shared harness, fixture totals, rule maps, coverage gate |
 | Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
 
@@ -82,7 +87,8 @@ nesting without knowing the source language.
     `node-types.json`. Add clause and expression cases to `construct_cases()`.
   - Add tokens, extensions, and comment types to the registry tests.
 - New `.cpp` file: add it to `cognity` and to `cognity_tests` when tests link
-  it. `cognity_tests` omits `main.cpp`, `sourcing.cpp`, and `lsp_server.cpp`.
+  it. `cognity` omits `lsp_main.cpp`; `cognity_tests` omits `main.cpp`,
+  `main_fix.cpp`, `sourcing.cpp`, `lsp_server.cpp`, and `lsp_main.cpp`.
 - `include/cli_helpers.h` calls `report::escape_controls`, which lives in
   `src/output.cpp`; every target that compiles CLI headers must link it.
 - Includes use relative paths such as `"../include/x.h"`.

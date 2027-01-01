@@ -134,7 +134,7 @@ bool run_fix_file_tests() {
   }
 
   {
-    std::string raw = "\xEF\xBB\xBF";
+    std::string raw(kUtf8Bom);
     raw += "lazy import os\ndef f(x):\n    if x:\n        return 1\n";
     SourceDecoding decoding = decode_source_pair(raw, Language::Python);
     check(decoding.decoded.size() == decoding.normalized.size(),
@@ -174,8 +174,9 @@ bool run_fix_file_tests() {
       raw, decoding.decoded, decoding.normalized, Language::Python,
       {insert_plan}, [](const std::string&) { return true; });
     check(insert_report.applied.size() == 1, "BOM insertion fix should apply");
-    check(insert_report.patched.starts_with("\xEF\xBB\xBF") &&
-            insert_report.patched.find("\xEF\xBB\xBF", 3) == std::string::npos,
+    check(insert_report.patched.starts_with(kUtf8Bom) &&
+            insert_report.patched.find(kUtf8Bom, kUtf8Bom.size()) ==
+              std::string::npos,
           "BOM insertion fix should keep a single leading BOM");
   }
 
