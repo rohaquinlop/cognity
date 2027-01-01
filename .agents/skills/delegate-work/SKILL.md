@@ -84,7 +84,7 @@ Do not run two writers on `src/cognitive_complexity.cpp`,
 Example task text for a scout:
 
 ```text
-Issue: #43
+Issue: <issue-number>
 Goal: map the Python except* path from tree-sitter node to GSG and scoring.
 Read: AGENTS.md; .agents/context/architecture.md; .agents/context/scoring.md;
 src/builders/python_gsg_builder.cpp; src/cognitive_complexity.cpp; existing
@@ -96,10 +96,10 @@ and the first test to add.
 Example task text for a writer:
 
 ```text
-Issue: #43
+Issue: <issue-number>
 Goal: score Python except* handlers like except.
 Read: AGENTS.md; .agents/context/architecture.md; .agents/context/scoring.md;
-.agents/context/testing.md; issue #43.
+.agents/context/testing.md; the issue.
 Allowed paths: src/builders/python_gsg_builder.cpp; tests/src/python/;
 tests/test_complexity.cpp.
 Do not edit fixtures to hide a failure. Do not commit or push.

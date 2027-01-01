@@ -61,7 +61,7 @@ Paper exceptions:
 
 - JavaScript declarative outer functions: an outer function used only as a
   declarative namespace does not add nesting to nested functions. Appendix A
-  is tracked in #36.
+  applies here; the existing JavaScript tests cover it.
 - Python decorators: a narrow decorator shape does not add nesting to the
   nested function. See the existing Python tests and `build_function_body`.
 - COBOL's missing `else if` is not relevant to current languages.
@@ -82,21 +82,21 @@ Paper exceptions:
   belong to the containing function. Per-language resolvers decide which call
   names resolve in the same file.
 
-## Settled decisions not yet in code
+## Settled decisions
 
-Read the issue for the full text. These decisions are constraints:
+These decisions are constraints:
 
-- #40 scope model: module, class, and function scopes. Function bodies start
-  at nesting 0. Definition headers score in the enclosing scope. Top-level
-  class body code scores in module scope only with `--check-script`. Python
-  matches Complexipy 9.0.0 exactly.
-- #41 ignore markers: canonical `cognity: ignore`; compatibility aliases
+- Scope model: module, class, and function scopes. Function bodies start at
+  nesting 0. Definition headers score in the enclosing scope. Top-level class
+  body code scores in module scope only with `--check-script`. Python matches
+  Complexipy 9.0.0 exactly.
+- Ignore markers: canonical `cognity: ignore`; compatibility aliases
   `complexipy: ignore` and `noqa: complexipy`. Use the language comment
   syntax. Whole-function suppression comes first.
-- #44 preprocessor scope: score non-guard conditionals that enclose a
-  function. Exclude standard include guards and `#pragma once`. Inner
-  conditionals inside guarded headers still score.
-- #47 output schema: match Complexipy 9.0.0 JSON and CSV directly.
+- Preprocessor scope: score non-guard conditionals that enclose a function.
+  Exclude standard include guards and `#pragma once`. Inner conditionals
+  inside guarded headers still score.
+- Output schema: match Complexipy 9.0.0 JSON and CSV directly.
 
 ## Rules for non-Python languages
 
@@ -105,10 +105,11 @@ Read the issue for the full text. These decisions are constraints:
   PR.
 - Do not copy Python syntax rules into another language. Check the grammar
   node and field names in `node-types.json` or the tree-sitter grammar source.
-- Keep language-specific exceptions narrow. JavaScript declarative functions
-  are in #36. TypeScript decorators and class fields are in #40. C++
-  constructor initializers and function-try-blocks are in #45. C/C++
-  preprocessor scope is in #44.
+- Keep language-specific exceptions narrow. The settled decisions above and
+  the existing language tests define the allowed exceptions: JavaScript
+  declarative functions, TypeScript decorators and class fields, C++
+  constructor initializers and function-try-blocks, and C/C++ preprocessor
+  scope.
 - Add a rule fixture function for every new scored construct. Check nested
   and non-nested cases when nesting changes.
 - If a language cannot express a paper construct, do not invent an increment
