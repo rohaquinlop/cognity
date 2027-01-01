@@ -43,12 +43,12 @@ find_package(Threads REQUIRED)
 # Pinned tree-sitter core version
 set(TS_CORE_TAG        "v0.27.3")
 
-# Pinned grammar versions (tags or commit SHAs).
+# Pinned grammar versions (tags). The fetch clones shallowly, so a commit SHA
+# pin needs a full clone: drop GIT_SHALLOW in ts_populate_grammar.
 # To update, edit these values directly.
 set(TS_PYTHON_TAG      "v0.25.0")
 set(TS_JAVASCRIPT_TAG  "v0.23.0")
 set(TS_TYPESCRIPT_TAG  "v0.23.0")
-set(TS_TSX_TAG         "v0.23.0")
 set(TS_C_TAG           "v0.23.0")
 set(TS_CPP_TAG         "v0.23.0")
 set(TS_RUST_TAG        "v0.24.2")
@@ -82,6 +82,7 @@ function(ts_populate_grammar FETCH_NAME REPO TAG)
     ${FETCH_NAME}
     GIT_REPOSITORY ${REPO}
     GIT_TAG        ${TAG}
+    GIT_SHALLOW    TRUE
   )
   if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
@@ -96,14 +97,6 @@ function(ts_fetch_grammar LANG REPO TAG)
   set(FETCH_NAME ts_${LANG_LOWER}_repo)
   ts_populate_grammar(${FETCH_NAME} ${REPO} ${TAG})
   ts_add_grammar(${LANG_LOWER} ${${FETCH_NAME}_SOURCE_DIR})
-endfunction()
-
-# Fetch a grammar from a subdirectory in the repo (e.g., typescript/tsx)
-function(ts_fetch_grammar_subdir LANG REPO SUBDIR TAG)
-  string(TOLOWER "${LANG}" LANG_LOWER)
-  set(FETCH_NAME ts_${LANG_LOWER}_repo)
-  ts_populate_grammar(${FETCH_NAME} ${REPO} ${TAG})
-  ts_add_grammar(${LANG_LOWER} ${${FETCH_NAME}_SOURCE_DIR}/${SUBDIR})
 endfunction()
 
 # Populate tree-sitter core without adding its CMake project, so its install
@@ -121,19 +114,23 @@ target_include_directories(tree_sitter SYSTEM PUBLIC
 # Always fetch grammars from upstream
 ts_fetch_grammar(PYTHON https://github.com/tree-sitter/tree-sitter-python ${TS_PYTHON_TAG})
 ts_fetch_grammar(JAVASCRIPT https://github.com/tree-sitter/tree-sitter-javascript ${TS_JAVASCRIPT_TAG})
-ts_fetch_grammar_subdir(TYPESCRIPT https://github.com/tree-sitter/tree-sitter-typescript typescript ${TS_TYPESCRIPT_TAG})
-ts_fetch_grammar_subdir(TSX https://github.com/tree-sitter/tree-sitter-typescript tsx ${TS_TSX_TAG})
+# tree-sitter-typescript holds both the TypeScript and TSX grammars. Populate
+# the repository once and add both grammars from the same checkout.
+ts_populate_grammar(ts_typescript_repo https://github.com/tree-sitter/tree-sitter-typescript ${TS_TYPESCRIPT_TAG})
+ts_add_grammar(typescript "${ts_typescript_repo_SOURCE_DIR}/typescript")
+ts_add_grammar(tsx "${ts_typescript_repo_SOURCE_DIR}/tsx")
 ts_fetch_grammar(C https://github.com/tree-sitter/tree-sitter-c ${TS_C_TAG})
 ts_fetch_grammar(CPP https://github.com/tree-sitter/tree-sitter-cpp ${TS_CPP_TAG})
 ts_fetch_grammar(RUST https://github.com/tree-sitter/tree-sitter-rust ${TS_RUST_TAG})
 
 # Grammar node-types.json files, read by the test coverage gate
 set(COGNITY_NODE_TYPES_DEFS)
-foreach(PAIR python:src javascript:src typescript:typescript/src tsx:tsx/src c:src cpp:src rust:src)
+foreach(PAIR python:python:src javascript:javascript:src typescript:typescript:typescript/src tsx:typescript:tsx/src c:c:src cpp:cpp:src rust:rust:src)
   string(REPLACE ":" ";" PAIR "${PAIR}")
   list(GET PAIR 0 NT_LANG)
-  list(GET PAIR 1 NT_SUBDIR)
-  FetchContent_GetProperties(ts_${NT_LANG}_repo SOURCE_DIR NT_DIR)
+  list(GET PAIR 1 NT_REPO)
+  list(GET PAIR 2 NT_SUBDIR)
+  FetchContent_GetProperties(ts_${NT_REPO}_repo SOURCE_DIR NT_DIR)
   file(TO_CMAKE_PATH "${NT_DIR}/${NT_SUBDIR}/node-types.json" NT_PATH)
   string(TOUPPER "${NT_LANG}" NT_UPPER)
   list(APPEND COGNITY_NODE_TYPES_DEFS "COGNITY_NODE_TYPES_${NT_UPPER}=\"${NT_PATH}\"")
