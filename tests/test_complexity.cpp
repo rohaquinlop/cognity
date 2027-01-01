@@ -153,7 +153,8 @@ static bool test_output() {
     ok = false;
   }
 
-  for (const std::string& cell : {"=1+1", "+cmd", "-2", "@SUM", "\tx", "\rx"}) {
+  for (const std::string& cell :
+       std::vector<std::string>{"=1+1", "+cmd", "-2", "@SUM", "\tx", "\rx"}) {
     std::string expected = "'";
     expected += cell;
     if (report::csv_neutralize(cell) != expected) {

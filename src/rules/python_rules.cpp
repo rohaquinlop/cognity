@@ -109,9 +109,9 @@ const std::vector<RuleMetadata>& python_metadata() {
   return metadata;
 }
 
-const RuleMetadata& metadata_for(const string& id) {
+const RuleMetadata& metadata_for(string_view id) {
   for (const auto& meta : python_metadata())
-    if (meta.id == id) return meta;
+    if (string_view(meta.id) == id) return meta;
   return python_metadata().front();
 }
 
@@ -3530,7 +3530,8 @@ std::pair<std::vector<RefactorPlan>, unsigned int> analyze_regions(
               plans.end());
   std::vector<RefactorPlan> selected =
     select_non_overlapping_plans(std::move(plans));
-  unsigned int additional = selected.size() > 5 ? selected.size() - 5 : 0;
+  unsigned int additional =
+    selected.size() > 5 ? static_cast<unsigned int>(selected.size() - 5) : 0;
   if (selected.size() > 5) selected.resize(5);
   const size_t before = selected.size();
   measure_selected_plans(selected, source, parser, target, index);
