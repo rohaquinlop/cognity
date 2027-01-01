@@ -73,10 +73,13 @@ unless the lead hands one to a single agent:
 
 - `src/cognitive_complexity.cpp`
 - `src/builders/gsg_builder_base.cpp` and `.h`
+- `tests/test_harness.h` and `tests/test_harness.cpp`
 - `tests/test_complexity.cpp`
 - `src/languages.cpp`
 - `CMakeLists.txt`
 - `CHANGELOG.md`
+
+Each `tests/test_<area>.cpp` file has its own writer scope.
 
 Read-only scouts and reviewers can run in parallel with one writer. Parallel
 writers must own disjoint file sets.

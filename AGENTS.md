@@ -185,8 +185,10 @@ Rules for delegation:
 
 - Run read-only roles in parallel. Keep one writer per shared file.
 - Do not send two writers to `src/cognitive_complexity.cpp`,
-  `src/builders/gsg_builder_base.*`, `tests/test_complexity.cpp`,
+  `src/builders/gsg_builder_base.*`, `tests/test_harness.h`,
+  `tests/test_harness.cpp`, `tests/test_complexity.cpp`,
   `src/languages.cpp`, `CMakeLists.txt`, or `CHANGELOG.md` at the same time.
+  Each `tests/test_<area>.cpp` file has its own writer scope.
 - Give every agent a brief with the issue or contract, goal, scope, allowed
   paths, context files to read, constraints, verification, and return format.
 - Require evidence. A handoff must list files changed, commands run, results,

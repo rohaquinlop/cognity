@@ -78,8 +78,10 @@ disjoint writer scopes. Use chain mode when the next agent needs the previous
 output, such as `scout` then `python-parity`.
 
 Do not run two writers on `src/cognitive_complexity.cpp`,
-`src/builders/gsg_builder_base.*`, `tests/test_complexity.cpp`,
+`src/builders/gsg_builder_base.*`, `tests/test_harness.h`,
+`tests/test_harness.cpp`, `tests/test_complexity.cpp`,
 `src/languages.cpp`, `CMakeLists.txt`, or `CHANGELOG.md` at the same time.
+Each `tests/test_<area>.cpp` file has its own writer scope.
 
 Example task text for a scout:
 

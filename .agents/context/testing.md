@@ -26,6 +26,11 @@ and `tests/test_misc.cpp`.
 - `construct_cases()` in `tests/test_rules.cpp`: a fixture table for clause
   and expression rules that the statement gate cannot see. Each entry names
   a fixture function and its expected complexity.
+- `module_cases()` in `tests/test_rules.cpp`: the module and script module
+  fixture totals, including their script line costs.
+
+The recursion case tables (`recursion_cases()`, `c_recursion_cases()`,
+`rust_recursion_cases()`) live in `tests/test_recursion.cpp`.
 
 Fixtures live in `tests/src/<lang>/`. They are analyzer inputs:
 
