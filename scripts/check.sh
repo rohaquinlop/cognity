@@ -223,6 +223,8 @@ cmd_lint() {
   log "lint: ${#changed[@]} changed file(s), ${#tus[@]} translation unit(s)"
   local pids=() i=0 next=0 fail=0
   for f in "${tus[@]}"; do
+    # The check build passes -Werror; clang-tidy enforces its own warning
+    # policy, so drop -Werror from the compiler arguments it replays.
     clang_tidy -p "$BUILD_DIR" --quiet --warnings-as-errors='*' \
       --extra-arg=-Wno-error --line-filter="$filter" "$f" >"$tmp/$i.log" 2>&1 &
     pids+=($!)
