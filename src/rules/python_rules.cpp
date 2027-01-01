@@ -3427,7 +3427,7 @@ std::optional<unsigned int> measure_spliced_reduction(
   const string& spliced, TSParser* parser, const RuleFunctionTarget& target,
   unsigned int target_line, unsigned int current_complexity) {
   try {
-    FileAnalysis analysis = analyze_decoded_complexity(
+    FileAnalysis analysis = analyze_normalized_complexity(
       spliced, parser, Language::Python, target.is_module, true, false, 0);
     if (target.is_module)
       return module_complexity_reduction(analysis, current_complexity);

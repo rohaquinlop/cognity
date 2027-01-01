@@ -1256,8 +1256,8 @@ ContentAnalysis analyze_normalized_content(const std::string& source,
   if (!parser) return result;
   if (!ts_parser_set_language(parser.get(), info->grammar(path))) return result;
   try {
-    auto analysis = analyze_decoded_complexity(source, parser.get(), lang,
-                                               false, no_ignore, false, 15);
+    auto analysis = analyze_normalized_complexity(source, parser.get(), lang,
+                                                  false, no_ignore, false, 15);
     result.functions = std::move(analysis.functions);
     result.parsed = true;
   } catch (const std::runtime_error&) {

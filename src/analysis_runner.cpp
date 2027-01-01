@@ -127,7 +127,7 @@ FileAnalyzeResult analyze_one_file(
   const std::string& decoded = decoding.normalized;
   FileAnalysis analysis;
   try {
-    analysis = analyze_decoded_complexity(
+    analysis = analyze_normalized_complexity(
       decoded, parser, lang, cli_args.check_script, cli_args.no_ignore,
       collect_ignores, max_allowed);
   } catch (const std::runtime_error& e) {

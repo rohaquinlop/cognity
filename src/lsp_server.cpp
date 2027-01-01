@@ -826,8 +826,8 @@ class Server {
     }
     try {
       const FileAnalysis analysis =
-        analyze_decoded_complexity(source, parser.get(), lang, false,
-                                   config.args.no_ignore, false, threshold);
+        analyze_normalized_complexity(source, parser.get(), lang, false,
+                                      config.args.no_ignore, false, threshold);
       const SourceLines lines(source);
       for (const auto& function : analysis.functions) {
         if (function.complexity <= threshold) continue;
