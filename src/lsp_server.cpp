@@ -863,7 +863,8 @@ class Server {
     try {
       normalized = decode_source(load_file_content(mutable_path), lang);
     } catch (const std::runtime_error& e) {
-      std::cerr << kServerName << ": " << e.what() << '\n';
+      std::cerr << kServerName << ": " << path.string() << ": " << e.what()
+                << '\n';
       return {};
     }
     return diagnostics_for(normalized, path.string(), lang, folder.config);

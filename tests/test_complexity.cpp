@@ -6994,10 +6994,16 @@ int main() {
   }
 
   if (!test_markers()) ok = false;
-  if (!source_fits_parser(std::numeric_limits<std::uint32_t>::max()) ||
-      source_fits_parser(
+  bool size_guard_ok =
+    source_fits_parser(std::numeric_limits<std::uint32_t>::max());
+  if constexpr (sizeof(std::size_t) > sizeof(std::uint32_t)) {
+    size_guard_ok =
+      size_guard_ok &&
+      !source_fits_parser(
         static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()) +
-        1)) {
+        1);
+  }
+  if (!size_guard_ok) {
     std::cerr << "Parser size guard is wrong\n";
     ok = false;
   }

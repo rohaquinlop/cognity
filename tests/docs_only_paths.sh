@@ -7,7 +7,7 @@ pattern=$(
   awk '
     /docs_only\(\)/ { in_fn = 1; next }
     in_fn && /case "\$1" in/ { next }
-    in_fn && /^[[:space:]]*[A-Za-z0-9._*|\/-]+\)[[:space:]]*$/ {
+    in_fn && /^[[:space:]]*[^[:space:])]+\)[[:space:]]*$/ {
       line = $0
       sub(/^[[:space:]]*/, "", line)
       sub(/\).*$/, "", line)

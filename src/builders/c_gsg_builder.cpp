@@ -136,16 +136,10 @@ static string compute_ancestor_qual(TSNode n, const string& src) {
     if (ty == "class_specifier" || ty == "struct_specifier" ||
         ty == "union_specifier") {
       TSNode nm = ts_node::field(cur, "name");
-      if (!ts_node_is_null(nm))
-        parts.push_back(string(string_view(src).substr(
-          ts_node_start_byte(nm),
-          ts_node_end_byte(nm) - ts_node_start_byte(nm))));
+      if (!ts_node_is_null(nm)) parts.emplace_back(ts_node::slice(src, nm));
     } else if (ty == "namespace_definition") {
       TSNode nm = ts_node::field(cur, "name");
-      if (!ts_node_is_null(nm))
-        parts.push_back(string(string_view(src).substr(
-          ts_node_start_byte(nm),
-          ts_node_end_byte(nm) - ts_node_start_byte(nm))));
+      if (!ts_node_is_null(nm)) parts.emplace_back(ts_node::slice(src, nm));
     }
     cur = ts_node_parent(cur);
   }

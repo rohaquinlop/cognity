@@ -1428,8 +1428,10 @@ std::string load_file_content(std::string& path) {
 
 std::string normalize_decoded_source(const std::string& decoded,
                                      Language lang) {
-  if (lang != Language::Python) return decoded;
-  return normalize_python_source(decoded);
+  std::string source = decoded;
+  if (source.starts_with(kUtf8Bom)) source.erase(0, kUtf8Bom.size());
+  if (lang != Language::Python) return source;
+  return normalize_python_source(std::move(source));
 }
 
 SourceDecoding decode_source_pair(const std::string& bytes, Language lang) {

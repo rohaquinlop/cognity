@@ -474,6 +474,32 @@ endif()
 require_count("${LSP_OUT}" "cognitive complexity 3 exceeds the allowed 2" 1
   "no-ignore")
 
+# A coding cookie in the open buffer does not trigger a second decode.
+set(case_dir "${work_dir}/coding-cookie")
+file(MAKE_DIRECTORY "${case_dir}")
+file(WRITE "${case_dir}/complexipy.toml" "max-complexity-allowed = 2\n")
+string(ASCII 195 169 e_acute)
+set(cookie_text "# -*- coding: cp1252 -*-\n# caf${e_acute}\ndef heavy(a, b, c):\n    if a:\n        return 1\n    if b:\n        return 2\n    if c:\n        return 3\n    return 0\n")
+lsp_uri("${case_dir}" root_uri)
+lsp_uri("${case_dir}/sample.py" py_uri)
+lsp_open_message("${py_uri}" "python" 1 "${cookie_text}" py_open)
+set(messages "")
+lsp_add(messages "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"${root_uri}\",\"capabilities\":{}}}")
+lsp_add(messages "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}")
+lsp_add(messages "${py_open}")
+lsp_add(messages "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":null}")
+lsp_add(messages "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}")
+set(input_file "${work_dir}/coding_cookie.lsp")
+file(WRITE "${input_file}" "${messages}")
+lsp_run("${case_dir}" "${input_file}" "${COGNITY}" lsp)
+if(NOT LSP_RC EQUAL 0)
+  message(FATAL_ERROR "coding cookie server failed: ${LSP_RC}\n${LSP_ERR}\n${LSP_OUT}")
+endif()
+require_count("${LSP_OUT}" "textDocument/publishDiagnostics" 1 "coding cookie")
+require_count("${LSP_OUT}" "cognitive complexity 3 exceeds the allowed 2" 1
+  "coding cookie")
+require_absent("${LSP_ERR}" "declares an encoding" "coding cookie log")
+
 # A parse error clears diagnostics for the changed document.
 set(case_dir "${work_dir}/parse-error")
 file(MAKE_DIRECTORY "${case_dir}")

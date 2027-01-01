@@ -2099,12 +2099,12 @@ std::optional<BodyMap> analyzed_side_bodies(const std::string& content,
                                             const std::string& language_path,
                                             ContentAnalysis& analysis) {
   const Language lang = language_from_path(language_path);
+  analysis = ContentAnalysis{};
   if (language_info(lang) == nullptr) return std::nullopt;
   std::string source;
   try {
     source = decode_source(content, lang);
   } catch (const std::runtime_error&) {
-    analysis = ContentAnalysis{};
     return std::nullopt;
   }
   analysis = analyze_normalized_content(source, lang, language_path, true);

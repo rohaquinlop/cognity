@@ -38,8 +38,8 @@ focused question. Do not list assumptions.
 - `uv` — runs the pinned clang tools (`uvx clang-format@23.1.5`,
   `uvx clang-tidy@23.1.4`, see `scripts/lib/tools.sh`)
 - `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
-  compiler warnings fail the build; pass `-DCOGNITY_WERROR=OFF` to configure
-  without `-Werror`
+  compiler warnings fail the build; configure manually with
+  `-DCOGNITY_WERROR=OFF` to build without `-Werror`
 - `complexipy` 9.0.0 for Python parity checks. Check `complexipy --version`.
   Use `uvx complexipy@9.0.0 ...` when no matching binary is on `PATH`.
 
