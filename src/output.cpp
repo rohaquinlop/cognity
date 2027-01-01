@@ -1,6 +1,22 @@
+#include "../include/output.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <optional>
 #include <ostream>
+#include <ranges>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -15,15 +31,6 @@
 #define ISATTY isatty
 #define FILENO fileno
 #endif
-
-#include <algorithm>
-#include <cctype>
-#include <fstream>
-#include <map>
-#include <ranges>
-#include <utility>
-
-#include "../include/output.h"
 
 namespace term {
 
@@ -115,6 +122,499 @@ void Painter::init(bool json_mode, bool csv_mode, ColorMode color, bool plain) {
 }  // namespace term
 
 namespace report {
+
+bool console_uses_unicode(bool is_tty, unsigned int code_page) {
+  return console_uses_unicode_via(is_tty, [code_page] { return code_page; });
+}
+
+[[nodiscard]] std::string console_glyph(bool use_unicode,
+                                        std::string_view unicode,
+                                        std::string_view ascii) {
+  return std::string(use_unicode ? unicode : ascii);
+}
+
+[[nodiscard]] std::string diff_arrow(bool use_unicode) {
+  return console_glyph(use_unicode, kDiffArrowUnicode, kDiffArrowAscii);
+}
+
+[[nodiscard]] std::string delta_glyph(bool use_unicode) {
+  return console_glyph(use_unicode, kDeltaUnicode, kDeltaAscii);
+}
+
+[[nodiscard]] unsigned int row_line_start(const Row& row) {
+  return row.fn.row + 1;
+}
+
+[[nodiscard]] unsigned int row_line_end(const Row& row) {
+  return row.line_end > 0 ? row.line_end : row.fn.row + 1;
+}
+
+namespace {
+
+bool control_needs_escape(std::uint32_t cp) {
+  if (cp == 0x09) return false;
+  if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) return true;
+  return cp == 0x061c || cp == 0x200e || cp == 0x200f ||
+         (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
+}
+
+void append_control_escape(std::string& out, std::uint32_t cp) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  out += "\\u{";
+  std::array<char, 8> digits{};
+  size_t count = 0;
+  do {
+    digits[count++] = kHex[cp & 0xfu];
+    cp >>= 4u;
+  } while (cp != 0);
+  while (count > 0) out.push_back(digits[--count]);
+  out.push_back('}');
+}
+
+// Decode the UTF-8 sequence at `i`. Returns false for an invalid or truncated
+// sequence; the caller then emits the raw lead byte.
+bool decode_utf8_at(const unsigned char* bytes, size_t size, size_t i,
+                    std::uint32_t& cp, size_t& length) {
+  const std::uint32_t first = bytes[i];
+  cp = first;
+  length = 1;
+  if (first < 0x80u) return true;
+  if ((first & 0xe0u) == 0xc0u) {
+    length = 2;
+    cp = first & 0x1fu;
+  } else if ((first & 0xf0u) == 0xe0u) {
+    length = 3;
+    cp = first & 0x0fu;
+  } else if ((first & 0xf8u) == 0xf0u) {
+    length = 4;
+    cp = first & 0x07u;
+  } else {
+    return false;
+  }
+  if (i + length > size) return false;
+  for (size_t k = 1; k < length; ++k) {
+    const std::uint32_t next = bytes[i + k];
+    if ((next & 0xc0u) != 0x80u) return false;
+    cp = (cp << 6u) | (next & 0x3fu);
+  }
+  return true;
+}
+
+}  // namespace
+
+[[nodiscard]] std::string escape_controls(const std::string& text) {
+  std::string out;
+  out.reserve(text.size() + 8);
+  const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+  size_t i = 0;
+  while (i < text.size()) {
+    std::uint32_t cp = bytes[i];
+    size_t length = 1;
+    if (!decode_utf8_at(bytes, text.size(), i, cp, length)) {
+      out.push_back(static_cast<char>(bytes[i]));
+      ++i;
+      continue;
+    }
+    i += length;
+    if (control_needs_escape(cp))
+      append_control_escape(out, cp);
+    else
+      out.append(text, i - length, length);
+  }
+  return out;
+}
+
+void append_json_escaped(std::string& out, const std::string& text) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  for (unsigned char c : text) {
+    switch (c) {
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      case '\b':
+        out += "\\b";
+        break;
+      case '\f':
+        out += "\\f";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (c < 0x20) {
+          out += "\\u00";
+          const unsigned int value = c;
+          out.push_back(kHex[static_cast<size_t>(value / 16)]);
+          out.push_back(kHex[static_cast<size_t>(value % 16)]);
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+        break;
+    }
+  }
+}
+
+[[nodiscard]] std::string json_escape(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  append_json_escaped(out, text);
+  return out;
+}
+
+void append_json_string(std::string& out, const std::string& text) {
+  out.push_back('"');
+  append_json_escaped(out, text);
+  out.push_back('"');
+}
+
+[[nodiscard]] std::string file_name_for(const std::string& file) {
+  std::filesystem::path p(file);
+  std::string name = p.filename().string();
+  if (name.empty()) return file;
+  return name;
+}
+
+[[nodiscard]] std::string csv_neutralize(const std::string& cell) {
+  if (cell.empty()) return cell;
+  const char first = cell.front();
+  if (first == '=' || first == '+' || first == '-' || first == '@' ||
+      first == '\t' || first == '\r') {
+    std::string out;
+    out.reserve(cell.size() + 1);
+    out.push_back('\'');
+    out += cell;
+    return out;
+  }
+  return cell;
+}
+
+[[nodiscard]] std::string csv_escape_field(const std::string& cell) {
+  std::string value = csv_neutralize(cell);
+  if (value.find_first_of(",\"\r\n") == std::string::npos) return value;
+  std::string out;
+  out.reserve(value.size() + 2);
+  out.push_back('"');
+  for (char c : value) {
+    if (c == '"') {
+      out += "\"\"";
+    } else {
+      out.push_back(c);
+    }
+  }
+  out.push_back('"');
+  return out;
+}
+
+namespace {
+
+void append_plan_insertions_json(std::string& out,
+                                 const std::vector<CodeInsertion>& insertions) {
+  if (insertions.empty()) return;
+  out.push_back('\n');
+  for (size_t i = 0; i < insertions.size(); ++i) {
+    if (i > 0) out += ",\n";
+    out += "            {\n              \"before_line\": " +
+           std::to_string(insertions[i].before_line) +
+           ",\n              \"text\": ";
+    append_json_string(out, insertions[i].text);
+    out += "\n            }";
+  }
+  out += "\n          ";
+}
+
+void append_plan_suggestion_json(std::string& out,
+                                 const CodeSuggestion& suggestion) {
+  out += "{\n          \"applicability\": ";
+  append_json_string(
+    out, std::string(applicability_wire_name(suggestion.applicability)));
+  out += ",\n          \"description\": ";
+  append_json_string(out, suggestion.description);
+  out += ",\n          \"insertions\": [";
+  append_plan_insertions_json(out, suggestion.insertions);
+  out += "],\n          \"replacement\": ";
+  append_json_string(out, suggestion.replacement);
+  out += ",\n          \"spliceable\": ";
+  out += suggestion.spliceable ? "true" : "false";
+  out += "\n        }";
+}
+
+}  // namespace
+
+void append_plan_json(std::string& out, const RefactorPlan& plan) {
+  out += "      {\n";
+  out += "        \"applicability\": ";
+  append_json_string(out,
+                     std::string(applicability_wire_name(plan.applicability)));
+  out += ",\n        \"category\": ";
+  append_json_string(out, std::string(rule_category_name(plan.category)));
+  out +=
+    ",\n        \"column_start\": " + std::to_string(plan.column_start) + ",\n";
+  out += "        \"current_complexity\": " +
+         std::to_string(plan.current_complexity) + ",\n";
+  out += "        \"description\": ";
+  append_json_string(out, plan.description);
+  out += ",\n        \"doc_url\": ";
+  append_json_string(out, plan.doc_url);
+  out += ",\n        \"estimated_complexity_after\": " +
+         std::to_string(plan.estimated_complexity_after) + ",\n";
+  out += "        \"estimated_reduction\": " +
+         std::to_string(plan.estimated_reduction) + ",\n";
+  out += "        \"explanation\": ";
+  append_json_string(out, plan.explanation);
+  out += ",\n        \"help\": ";
+  if (plan.help.has_value())
+    append_json_string(out, *plan.help);
+  else
+    out += "null";
+  out += ",\n        \"kind\": ";
+  append_json_string(out, plan.kind);
+  out += ",\n        \"line_end\": " + std::to_string(plan.line_end) + ",\n";
+  out += "        \"line_start\": " + std::to_string(plan.line_start) + ",\n";
+  out += "        \"reduction_is_measured\": ";
+  out += plan.reduction_is_measured ? "true" : "false";
+  out += ",\n        \"references\": [";
+  for (size_t i = 0; i < plan.references.size(); ++i) {
+    if (i > 0) out += ", ";
+    append_json_string(out, plan.references[i]);
+  }
+  out += "],\n        \"rule_id\": ";
+  append_json_string(out, plan.rule_id);
+  out += ",\n        \"suggestion\": ";
+  if (plan.suggestion.has_value())
+    append_plan_suggestion_json(out, *plan.suggestion);
+  else
+    out += "null";
+  out += ",\n        \"title\": ";
+  append_json_string(out, plan.title);
+  out += "\n      }";
+}
+
+namespace {
+
+void append_row_line_complexities(std::string& out, const Row& row) {
+  std::map<unsigned int, unsigned int> per_line;
+  for (const auto& line : row.fn.lines) {
+    per_line[line.row] += line.complexity;
+  }
+  std::vector<std::pair<unsigned int, unsigned int>> positive;
+  for (const auto& [line, total] : per_line) {
+    if (total > 0) positive.emplace_back(line, total);
+  }
+  out += "    \"line_complexities\": ";
+  if (positive.empty()) {
+    out += "[],\n";
+    return;
+  }
+  out += "[\n";
+  for (size_t i = 0; i < positive.size(); ++i) {
+    if (i > 0) out += ",\n";
+    out += "      {\n";
+    out +=
+      "        \"complexity\": " + std::to_string(positive[i].second) + ",\n";
+    out += "        \"line\": " + std::to_string(positive[i].first + 1) + "\n";
+    out += "      }";
+  }
+  out += "\n    ],\n";
+}
+
+void append_row_refactor_plans(std::string& out, const Row& row,
+                               bool include_plans) {
+  out += "    \"refactor_plans\": ";
+  if (!include_plans || row.fn.refactor_plans.empty()) {
+    out += "[]\n";
+    return;
+  }
+  out += "[\n";
+  for (size_t p = 0; p < row.fn.refactor_plans.size(); ++p) {
+    if (p > 0) out += ",\n";
+    append_plan_json(out, row.fn.refactor_plans[p]);
+  }
+  out += "\n    ]\n";
+}
+
+void append_row_json(std::string& out, const Row& row, bool include_plans) {
+  out += "  {\n";
+  out += "    \"complexity\": " + std::to_string(row.fn.complexity) + ",\n";
+  out += "    \"file_name\": ";
+  append_json_string(out, file_name_for(row.file));
+  out += ",\n";
+  out += "    \"function_name\": ";
+  append_json_string(out, row.fn.name);
+  out += ",\n";
+  append_row_line_complexities(out, row);
+  out += "    \"line_end\": " + std::to_string(row_line_end(row)) + ",\n";
+  out += "    \"line_start\": " + std::to_string(row_line_start(row)) + ",\n";
+  out += "    \"path\": ";
+  append_json_string(out, row.file);
+  out += ",\n";
+  append_row_refactor_plans(out, row, include_plans);
+  out += "  }";
+}
+
+}  // namespace
+
+[[nodiscard]] std::string serialize_json(const std::vector<Row>& rows,
+                                         bool include_plans) {
+  if (rows.empty()) return "[]\n";
+  std::string out = "[\n";
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (i > 0) out += ",\n";
+    append_row_json(out, rows[i], include_plans);
+  }
+  out += "\n]\n";
+  return out;
+}
+
+[[nodiscard]] std::string serialize_csv(const std::vector<Row>& rows) {
+  std::string out = "Path,File Name,Function Name,Cognitive Complexity\n";
+  for (const auto& row : rows) {
+    out += csv_escape_field(row.file);
+    out.push_back(',');
+    out += csv_escape_field(file_name_for(row.file));
+    out.push_back(',');
+    out += csv_escape_field(row.fn.name);
+    out.push_back(',');
+    out += std::to_string(row.fn.complexity);
+    out.push_back('\n');
+  }
+  return out;
+}
+
+[[nodiscard]] bool is_directory_output_hint(const std::string& output) {
+  if (output.empty()) return false;
+  if (output.back() == '/') return true;
+#ifdef _WIN32
+  return output.back() == '\\';
+#else
+  return false;
+#endif
+}
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string default_output_path(const fs::path& directory, OutputFormat format,
+                                bool compat_complexipy) {
+  return (directory /
+          std::string(default_output_filename(format, compat_complexipy)))
+    .string();
+}
+
+bool create_output_dir(const fs::path& directory, std::string& error) {
+  std::error_code ec;
+  fs::create_directories(directory, ec);
+  if (ec) {
+    error = "Failed to create output directory " + directory.string();
+    return false;
+  }
+  return true;
+}
+
+bool resolve_stdout_output(const std::vector<OutputFormat>& formats,
+                           std::vector<ResolvedOutput>& out,
+                           std::string& error) {
+  if (formats.size() > 1) {
+    error =
+      "--output - writes one report to stdout, so select exactly one "
+      "--output-format.";
+    return false;
+  }
+  out.push_back(ResolvedOutput{.format = formats[0], .path = "-"});
+  return true;
+}
+
+void resolve_default_outputs(const std::string& invocation_path,
+                             const std::vector<OutputFormat>& formats,
+                             bool compat_complexipy,
+                             std::vector<ResolvedOutput>& out) {
+  const fs::path base(invocation_path.empty() ? "." : invocation_path);
+  for (OutputFormat format : formats)
+    out.push_back(ResolvedOutput{
+      .format = format,
+      .path = default_output_path(base, format, compat_complexipy)});
+}
+
+bool resolve_multi_format_output(const fs::path& destination, bool hint,
+                                 const std::vector<OutputFormat>& formats,
+                                 bool compat_complexipy,
+                                 std::vector<ResolvedOutput>& out,
+                                 std::string& error) {
+  std::error_code ec;
+  if (fs::exists(destination, ec) && !fs::is_directory(destination, ec)) {
+    error =
+      "When multiple output formats are selected, --output must point "
+      "to a directory.";
+    return false;
+  }
+  if (!hint) {
+    error =
+      "When multiple output formats are selected, --output must point "
+      "to a directory or end with a path separator.";
+    return false;
+  }
+  if (!create_output_dir(destination, error)) return false;
+  for (OutputFormat format : formats)
+    out.push_back(ResolvedOutput{
+      .format = format,
+      .path = default_output_path(destination, format, compat_complexipy)});
+  return true;
+}
+
+bool resolve_single_format_output(const fs::path& destination, bool hint,
+                                  OutputFormat format, bool compat_complexipy,
+                                  std::vector<ResolvedOutput>& out,
+                                  std::string& error) {
+  std::error_code ec;
+  if (fs::is_directory(destination, ec) || hint) {
+    if (!create_output_dir(destination, error)) return false;
+    out.push_back(ResolvedOutput{
+      .format = format,
+      .path = default_output_path(destination, format, compat_complexipy)});
+    return true;
+  }
+  const fs::path parent = destination.parent_path();
+  if (!parent.empty() && !create_output_dir(parent, error)) return false;
+  out.push_back(ResolvedOutput{.format = format, .path = destination.string()});
+  return true;
+}
+
+}  // namespace
+
+bool resolve_output_paths(const std::vector<OutputFormat>& formats,
+                          const std::string& output,
+                          const std::string& invocation_path,
+                          std::vector<ResolvedOutput>& out, std::string& error,
+                          bool compat_complexipy) {
+  out.clear();
+  if (formats.empty()) return true;
+  if (output == "-") return resolve_stdout_output(formats, out, error);
+  if (output.empty()) {
+    resolve_default_outputs(invocation_path, formats, compat_complexipy, out);
+    return true;
+  }
+  std::error_code ec;
+  const bool hint = is_directory_output_hint(output);
+  const fs::path destination = fs::absolute(fs::path(output), ec);
+  if (ec) {
+    error = "Failed to resolve output path " + output;
+    return false;
+  }
+  if (formats.size() > 1)
+    return resolve_multi_format_output(destination, hint, formats,
+                                       compat_complexipy, out, error);
+  return resolve_single_format_output(destination, hint, formats[0],
+                                      compat_complexipy, out, error);
+}
 
 bool any_exceeds(const std::vector<Row>& rows, int max_complexity_allowed,
                  bool ignore_complexity) {
@@ -626,6 +1126,71 @@ static void print_summary(const SummaryCounts& counts,
             << " the allowed complexity of " << max_complexity_allowed << ".\n";
 }
 
+std::string sarif_result_json(const std::vector<Row>& rows, const Row& row,
+                              int max_complexity_allowed,
+                              const DiffBaseline* baseline,
+                              bool compat_complexipy) {
+  std::string entry;
+  const std::string key =
+    row.identity_key.empty() ? row.fn.name : row.identity_key;
+  const auto fails =
+    baseline == nullptr ? std::nullopt : baseline->fails(row.file, key);
+  const std::string level =
+    !fails.has_value() ? "warning" : (*fails ? "error" : "note");
+  const std::string fingerprint = sha256_hex(
+    std::string(compatibility::kRuleId) + ":" + row.file + ":" + row.fn.name +
+    ":" + std::to_string(function_rank_in_file(rows, row)) + ":0");
+  entry += "\n        {\n";
+  entry += R"(          "level": ")";
+  entry += level;
+  entry.push_back('"');
+  entry += ",\n";
+  entry += "          \"locations\": [\n            {\n";
+  entry += "              \"logicalLocations\": [\n                {\n";
+  entry += "                  \"kind\": \"function\",\n";
+  entry += "                  \"name\": ";
+  append_json_string(entry, row.fn.name);
+  entry += "\n                }\n              ],\n";
+  entry += "              \"physicalLocation\": {\n";
+  entry += "                \"artifactLocation\": {\n";
+  entry += "                  \"uri\": ";
+  append_json_string(entry, uri_reference(row.file));
+  entry += ",\n                  \"uriBaseId\": \"%SRCROOT%\"\n";
+  entry += "                },\n";
+  entry += "                \"region\": {\n";
+  entry +=
+    "                  \"endLine\": " + std::to_string(row_line_end(row)) +
+    ",\n";
+  entry +=
+    "                  \"startLine\": " + std::to_string(row_line_start(row)) +
+    "\n";
+  entry += "                }\n              }\n            }\n          ],\n";
+  entry += "          \"message\": {\n            \"text\": ";
+  append_json_string(
+    entry, "Function '" + row.fn.name + "' has a cognitive complexity of " +
+             std::to_string(row.fn.complexity) +
+             ", which exceeds the maximum allowed complexity of " +
+             std::to_string(max_complexity_allowed) + ".");
+  entry += "\n          },\n";
+  entry += "          \"partialFingerprints\": {\n";
+  entry += "            \"";
+  entry += compatibility::finding_hash_key(compat_complexipy);
+  entry += "\": ";
+  append_json_string(entry, fingerprint);
+  entry += "\n          },\n";
+  entry += R"(          "ruleId": ")";
+  entry += compatibility::kRuleId;
+  entry.push_back('"');
+  if (baseline != nullptr) {
+    entry += R"(,
+          "baselineState": ")";
+    entry += baseline->state(row.file, key, row.fn.complexity);
+    entry.push_back('"');
+  }
+  entry += "\n        }";
+  return entry;
+}
+
 }  // namespace
 
 void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
@@ -744,6 +1309,7 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   }
   return out;
 }
+
 [[nodiscard]] std::string normalize_gitlab_path(const std::string& path) {
   std::string out = path;
   for (char& c : out)
@@ -751,6 +1317,7 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   while (out.starts_with("./")) out.erase(0, 2);
   return out;
 }
+
 [[nodiscard]] std::size_t function_rank_in_file(const std::vector<Row>& rows,
                                                 const Row& target) {
   std::size_t rank = 0;
@@ -760,6 +1327,7 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   }
   return rank;
 }
+
 [[nodiscard]] std::string uri_reference(const std::string& path) {
   static constexpr std::string_view kHex = "0123456789ABCDEF";
   std::string out;
@@ -781,6 +1349,7 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   }
   return out;
 }
+
 [[nodiscard]] std::string serialize_gitlab(const std::vector<Row>& rows,
                                            int max_complexity_allowed,
                                            const DiffBaseline* baseline,
@@ -822,88 +1391,18 @@ void print_table(std::vector<Row> rows, SortType sort, int max_fn_width,
   out += "\n]\n";
   return out;
 }
-namespace {
-
-std::string sarif_result_json(const std::vector<Row>& rows, const Row& row,
-                              int max_complexity_allowed,
-                              const DiffBaseline* baseline,
-                              bool compat_complexipy) {
-  std::string results;
-  const std::string key =
-    row.identity_key.empty() ? row.fn.name : row.identity_key;
-  const auto fails =
-    baseline == nullptr ? std::nullopt : baseline->fails(row.file, key);
-  const std::string level =
-    !fails.has_value() ? "warning" : (*fails ? "error" : "note");
-  const std::string fingerprint = sha256_hex(
-    std::string(compatibility::kRuleId) + ":" + row.file + ":" + row.fn.name +
-    ":" + std::to_string(function_rank_in_file(rows, row)) + ":0");
-  results += "\n        {\n";
-  results += R"(          "level": ")";
-  results += level;
-  results.push_back('"');
-  results += ",\n";
-  results += "          \"locations\": [\n            {\n";
-  results += "              \"logicalLocations\": [\n                {\n";
-  results += "                  \"kind\": \"function\",\n";
-  results += "                  \"name\": ";
-  append_json_string(results, row.fn.name);
-  results += "\n                }\n              ],\n";
-  results += "              \"physicalLocation\": {\n";
-  results += "                \"artifactLocation\": {\n";
-  results += "                  \"uri\": ";
-  append_json_string(results, uri_reference(row.file));
-  results += ",\n                  \"uriBaseId\": \"%SRCROOT%\"\n";
-  results += "                },\n";
-  results += "                \"region\": {\n";
-  results +=
-    "                  \"endLine\": " + std::to_string(row_line_end(row)) +
-    ",\n";
-  results +=
-    "                  \"startLine\": " + std::to_string(row_line_start(row)) +
-    "\n";
-  results +=
-    "                }\n              }\n            }\n          ],\n";
-  results += "          \"message\": {\n            \"text\": ";
-  append_json_string(
-    results, "Function '" + row.fn.name + "' has a cognitive complexity of " +
-               std::to_string(row.fn.complexity) +
-               ", which exceeds the maximum allowed complexity of " +
-               std::to_string(max_complexity_allowed) + ".");
-  results += "\n          },\n";
-  results += "          \"partialFingerprints\": {\n";
-  results += "            \"";
-  results += compatibility::finding_hash_key(compat_complexipy);
-  results += "\": ";
-  append_json_string(results, fingerprint);
-  results += "\n          },\n";
-  results += R"(          "ruleId": ")";
-  results += compatibility::kRuleId;
-  results.push_back('"');
-  if (baseline != nullptr) {
-    results += R"(,
-          "baselineState": ")";
-    results += baseline->state(row.file, key, row.fn.complexity);
-    results.push_back('"');
-  }
-  results += "\n        }";
-  return results;
-}
-
-}  // namespace
-
 [[nodiscard]] std::string serialize_sarif(const std::vector<Row>& rows,
                                           int max_complexity_allowed,
                                           const DiffBaseline* baseline,
                                           bool compat_complexipy) {
-  std::string results;
+  std::string entries;
   bool first = true;
   for (const auto& row : rows) {
     if (std::cmp_less_equal(row.fn.complexity, max_complexity_allowed))
       continue;
-    if (!first) results.push_back(',');
+    if (!first) entries.push_back(',');
     first = false;
-    results += sarif_result_json(rows, row, max_complexity_allowed, baseline,
+    entries += sarif_result_json(rows, row, max_complexity_allowed, baseline,
                                  compat_complexipy);
   }
   std::string out = "{\n";
@@ -914,7 +1413,7 @@ std::string sarif_result_json(const std::vector<Row>& rows, const Row& row,
   if (first) {
     out += "      \"results\": [],\n";
   } else {
-    out += "      \"results\": [" + results + "\n      ],\n";
+    out += "      \"results\": [" + entries + "\n      ],\n";
   }
   out += "      \"tool\": {\n        \"driver\": {\n";
   out += R"(          "informationUri": ")";
@@ -947,6 +1446,7 @@ std::string sarif_result_json(const std::vector<Row>& rows, const Row& row,
   out += "  \"version\": \"2.1.0\"\n}\n";
   return out;
 }
+
 [[nodiscard]] std::string_view default_output_filename(OutputFormat format,
                                                        bool compat_complexipy) {
   switch (format) {
