@@ -142,7 +142,7 @@ file → sourcing.cpp (language by extension, ignore files, excludes)
   `src/diff_bodies.cpp`, and `src/diff_format.cpp` own diff mode.
 - `src/output.cpp` and `src/console.cpp` own output formatting.
 - `src/lsp_server.cpp` and `src/lsp_main.cpp` own the language server.
-- `.agents/context/architecture.md` holds the full file ownership table.
+- `.agents/context/architecture.md` holds the file ownership table.
 
 Before editing a shared file, read `.agents/context/architecture.md` and
 check which other roles or agents own it.

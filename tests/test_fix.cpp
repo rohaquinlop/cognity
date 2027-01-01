@@ -1,5 +1,7 @@
 #include "test_harness.h"
 
+#include "../include/file_operations.h"
+
 bool run_fix_file_tests() {
   bool ok = true;
   auto check = [&](bool condition, const std::string& message) {
@@ -174,8 +176,9 @@ bool run_fix_file_tests() {
       raw, decoding.decoded, decoding.normalized, Language::Python,
       {insert_plan}, [](const std::string&) { return true; });
     check(insert_report.applied.size() == 1, "BOM insertion fix should apply");
-    check(insert_report.patched.starts_with("\xEF\xBB\xBF") &&
-            insert_report.patched.find("\xEF\xBB\xBF", 3) == std::string::npos,
+    check(insert_report.patched.starts_with(kUtf8Bom) &&
+            insert_report.patched.find(kUtf8Bom, kUtf8Bom.size()) ==
+              std::string::npos,
           "BOM insertion fix should keep a single leading BOM");
   }
 

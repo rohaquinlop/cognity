@@ -1,5 +1,6 @@
 #include "test_harness.h"
 
+#include <iostream>
 #include <sstream>
 
 namespace {
