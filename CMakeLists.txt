@@ -158,10 +158,12 @@ set(COGNITY_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/console.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cli_arguments.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/config.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/config_toml.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/file_operations.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cognitive_complexity.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/refactor_rules.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/rules/python_rules.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/rules/python_text.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/recursion.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/languages.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/builders/gsg_builder_base.cpp"
@@ -179,6 +181,7 @@ set(COGNITY_CORE_SOURCES
 
 set(COGNITY_CLI_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/main_fix.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/analysis_runner.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/output.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"

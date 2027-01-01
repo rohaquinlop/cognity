@@ -43,11 +43,12 @@ nesting without knowing the source language.
 | Language registry | `src/languages.cpp`, `include/languages.h` | One entry per `Language`; `static_assert` requires completeness |
 | Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h`, `include/ignore_stack_cache.h` | Paths, `.gitignore`, excludes, diff ignore stacks |
 | Ignore markers | `src/markers.cpp`, `include/markers.h` | Marker grammar, comment stripping, rule lists |
-| CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/main.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h` | Flags, `cognity.toml`, exit codes |
+| CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/config_toml.cpp`, `src/main.cpp`, `src/main_fix.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h`, `include/config_internal.h`, `include/main_internal.h` | Flags, `cognity.toml`, fix session, exit codes |
 | Analysis runner | `src/analysis_runner.cpp`, `include/analysis_runner.h` | Worker pool, per-file analysis, error reporting |
 | Cache | `src/cache.cpp`, `include/cache.h`, `include/cache_store.h` | Function cache store and prune limits |
 | Output | `src/output.cpp`, `src/console.cpp`, `include/output.h` | Table, JSON, CSV; escaping and sorting |
 | Diff | `src/diff.cpp`, `src/diff_process.cpp`, `src/diff_git.cpp`, `src/diff_bodies.cpp`, `src/diff_format.cpp`, `include/diff.h`, `include/diff_internal.h` | Process runs, git parsing and coverage, marker matching, diff verdicts, reports |
+| Python rules | `src/rules/python_rules.cpp`, `src/rules/python_text.cpp`, `include/rules/python_rules.h`, `include/python_text_internal.h` | Python refactor plans, region metadata, condition text helpers |
 | Tests | `tests/test_complexity.cpp`, `tests/src/<lang>/` | Fixture totals, rule maps, coverage gate |
 | Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
 
