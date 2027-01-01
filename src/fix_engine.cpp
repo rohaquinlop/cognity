@@ -54,7 +54,7 @@ struct LineIndex {
   size_t first_line_start{0};
 
   explicit LineIndex(const std::string& code) {
-    if (code.starts_with(kUtf8Bom)) first_line_start = 3;
+    if (code.starts_with(kUtf8Bom)) first_line_start = kUtf8Bom.size();
     for (size_t i = 0; i < code.size(); ++i) {
       if (code[i] == '\n') {
         starts.push_back(i + 1);

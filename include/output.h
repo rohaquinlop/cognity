@@ -13,6 +13,7 @@
 #include "./cli_arguments.h"
 #include "./cognitive_complexity.h"
 #include "./compatibility.h"
+#include "./refactor_rules.h"
 
 namespace term {
 
