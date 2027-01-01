@@ -148,6 +148,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Build and package Linux aarch64 against the older Ubuntu 22.04 baseline.
+      # Its distro CMake (3.22) must stay at or above the 3.20 minimum that
+      # CMakeLists.txt requires.
       - name: Build & Package in aarch64 container
         if: matrix.use_container == 'true'
         uses: uraimo/run-on-arch-action@ac33288c3728ca72563c97b8b88dda5a65a84448 # v2
