@@ -37,10 +37,12 @@ nesting without knowing the source language.
 | JavaScript and TypeScript builder | `src/builders/javascript_gsg_builder.cpp`, `.h` | JS and TS/TSX share one builder |
 | C and C++ builder | `src/builders/c_gsg_builder.cpp`, `.h` | `CLikeGSGBuilder(bool cpp)` |
 | Rust builder | `src/builders/rust_gsg_builder.cpp`, `.h` | `RustGSGBuilder` |
+| Tree-sitter node helpers | `include/builders/ts_node_helpers.h` | Shared field, type, and slice accessors for builders and rules |
 | Recursion graph | `src/recursion.cpp`, `include/recursion.h` | Tarjan SCC, one increment per recursive definition |
 | Language recursion | `src/builders/python_recursion.cpp`, `javascript_recursion.cpp`, `c_recursion.cpp`, `rust_recursion.cpp` | Per-language name and scope resolution |
 | Language registry | `src/languages.cpp`, `include/languages.h` | One entry per `Language`; `static_assert` requires completeness |
 | Sourcing and ignores | `src/sourcing.cpp`, `src/gitignore.cpp`, `include/sourcing.h`, `include/gitignore.h`, `include/ignore_stack_cache.h` | Paths, `.gitignore`, excludes, diff ignore stacks |
+| Ignore markers | `src/markers.cpp`, `include/markers.h` | Marker grammar, comment stripping, rule lists |
 | CLI and config | `src/cli_arguments.cpp`, `src/config.cpp`, `src/main.cpp`, `include/cli_arguments.h`, `include/cli_helpers.h`, `include/config.h` | Flags, `cognity.toml`, exit codes |
 | Analysis runner | `src/analysis_runner.cpp`, `include/analysis_runner.h` | Worker pool, per-file analysis, error reporting |
 | Cache | `src/cache.cpp`, `include/cache.h`, `include/cache_store.h` | Function cache store and prune limits |
@@ -82,8 +84,8 @@ nesting without knowing the source language.
 - Includes use relative paths such as `"../include/x.h"`.
 - CI targets Linux, macOS, and Windows (MSVC). Avoid POSIX-only APIs and
   compiler-specific extensions.
-- Do not change ignore matching or path normalization without reading issue
-  #46 and the current tests.
+- Do not change ignore matching or path normalization without reading the
+  current tests.
 
 ## Open work
 

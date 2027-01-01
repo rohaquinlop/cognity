@@ -176,13 +176,14 @@ bool analyze_source_files(
   const std::size_t wanted =
     hardware == 0 ? 1 : std::min<std::size_t>(hardware, count);
   std::vector<TsParser> owned_parsers;
-  std::vector<TSParser*> extra_parsers;
   for (std::size_t i = 1; i < wanted; ++i) {
     TsParser extra(ts_parser_new());
     if (!extra) break;
-    extra_parsers.push_back(extra.get());
     owned_parsers.push_back(std::move(extra));
   }
+  std::vector<TSParser*> extra_parsers;
+  extra_parsers.reserve(owned_parsers.size());
+  for (const auto& owned : owned_parsers) extra_parsers.push_back(owned.get());
   try {
     run_indexed_workers(count, parser, extra_parsers,
                         [&](std::size_t index, TSParser* thread_parser) {

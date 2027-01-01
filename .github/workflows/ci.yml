@@ -95,6 +95,9 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Verify docs-only paths exist
+        run: bash tests/docs_only_paths.sh
+
       - name: actionlint
         run: uvx --from actionlint-py==1.7.12.25 --with shellcheck-py==0.12.0.1 actionlint
 
@@ -173,6 +176,7 @@ jobs:
             fetch_mode=-DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           fi
           cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
+            -DCOGNITY_WERROR=ON \
             -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
             "$fetch_mode" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -190,6 +194,7 @@ jobs:
             $fetchMode = "-DFETCHCONTENT_UPDATES_DISCONNECTED=ON"
           }
           cmake -S . -B "$env:BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCOGNITY_WERROR=ON `
             "-DFETCHCONTENT_BASE_DIR=$env:FETCHCONTENT_BASE_DIR" `
             $fetchMode `
             -DCMAKE_C_COMPILER_LAUNCHER=sccache `

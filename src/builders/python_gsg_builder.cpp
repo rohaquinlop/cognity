@@ -625,7 +625,9 @@ void PythonGSGBuilder::build_loop(TSNode node, const string& source,
     node_type(node) == "for_statement" ? GSGNodeKind::For : GSGNodeKind::While,
     node);
   for (string_view f : {"condition", "left", "right"})
-    push_header(g, ts_node_child_by_field_name(node, f.data(), f.size()),
+    push_header(g,
+                ts_node_child_by_field_name(node, f.data(),
+                                            static_cast<uint32_t>(f.size())),
                 source);
   build_block_children(ts_node_child_by_field_name(node, "body", 4), source,
                        g.children);

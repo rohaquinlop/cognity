@@ -16,8 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include <tree_sitter/api.h>
-
+#include "../../include/builders/ts_node_helpers.h"
 #include "../../include/cognitive_complexity.h"
 #include "../../include/languages.h"
 #include "../../include/ts_handles.h"
@@ -110,9 +109,9 @@ const std::vector<RuleMetadata>& python_metadata() {
   return metadata;
 }
 
-const RuleMetadata& metadata_for(const string& id) {
+const RuleMetadata& metadata_for(string_view id) {
   for (const auto& meta : python_metadata())
-    if (meta.id == id) return meta;
+    if (string_view(meta.id) == id) return meta;
   return python_metadata().front();
 }
 
@@ -129,18 +128,12 @@ RefactorPlan base_plan(const RuleMetadata& meta,
   return plan;
 }
 
-string node_type(TSNode node) { return {ts_node_grammar_type(node)}; }
+string node_type(TSNode node) { return string(ts_node::grammar_type(node)); }
 
-TSNode field(TSNode node, const char* name) {
-  return ts_node_child_by_field_name(node, name,
-                                     static_cast<uint32_t>(strlen(name)));
-}
+using ts_node::field;
 
 string_view node_text(const string& source, TSNode node) {
-  const uint32_t start = ts_node_start_byte(node);
-  const uint32_t end = ts_node_end_byte(node);
-  if (start > end || end > source.size()) return {};
-  return string_view(source).substr(start, end - start);
+  return ts_node::slice(source, node);
 }
 
 bool is_private_name(string_view name) {
@@ -1307,6 +1300,8 @@ string combine_conditions_chain(const std::vector<string>& conditions) {
   return out;
 }
 
+// The returned TSNode borrows from the returned TsTree; keep the tree alive
+// while the node is used.
 std::pair<TsTree, TSNode> parse_if_condition(TSParser* parser,
                                              const string& text) {
   if (parser == nullptr) return {TsTree{}, TSNode{}};
@@ -3249,7 +3244,7 @@ unsigned int c007_reduction(const PyRegion& region, const PyRegion& innermost,
   return old_complexity > new_complexity ? old_complexity - new_complexity : 0;
 }
 
-std::optional<RefactorPlan> check_c007(const PyRegion& region, const string&,
+std::optional<RefactorPlan> check_c007(const PyRegion& region,
                                        const LineIndex& index, TSParser* parser,
                                        unsigned int complexity) {
   if (region.kind != PyRegionKind::If) return std::nullopt;
@@ -3324,7 +3319,7 @@ void collect_region_plans(
   if (active.is_active("C011"))
     add_plan("C011", check_c011(region, complexity));
   if (active.is_active("C007"))
-    add_plan("C007", check_c007(region, source, index, parser, complexity));
+    add_plan("C007", check_c007(region, index, parser, complexity));
 }
 
 void collect_plans(const std::vector<PyRegion>& regions, const string& source,
@@ -3535,7 +3530,8 @@ std::pair<std::vector<RefactorPlan>, unsigned int> analyze_regions(
               plans.end());
   std::vector<RefactorPlan> selected =
     select_non_overlapping_plans(std::move(plans));
-  unsigned int additional = selected.size() > 5 ? selected.size() - 5 : 0;
+  unsigned int additional =
+    selected.size() > 5 ? static_cast<unsigned int>(selected.size() - 5) : 0;
   if (selected.size() > 5) selected.resize(5);
   const size_t before = selected.size();
   measure_selected_plans(selected, source, parser, target, index);
@@ -3646,6 +3642,7 @@ class PythonRuleProvider final : public ILanguageRuleProvider {
     std::vector<PlannedFunction> results;
     if (request.source == nullptr) return results;
     const string& source = *request.source;
+    if (!source_fits_parser(source.size())) return results;
     const LineIndex index(source);
     const LanguageInfo* info = language_info(Language::Python);
     if (info == nullptr) return results;

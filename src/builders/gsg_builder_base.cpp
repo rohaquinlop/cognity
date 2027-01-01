@@ -1,15 +1,14 @@
 #include "../../include/builders/gsg_builder_base.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "../../include/builders/ts_node_helpers.h"
 #include "../../include/markers.h"
 
 using std::string;
@@ -166,18 +165,15 @@ SourceLoc ExprBuilderBase::loc(TSNode n) {
 }
 
 string_view ExprBuilderBase::slice(const string& src, TSNode n) {
-  const uint32_t a = ts_node_start_byte(n);
-  const uint32_t b = ts_node_end_byte(n);
-  return string_view(src).substr(a, b - a);
+  return ts_node::slice(src, n);
 }
 
 string ExprBuilderBase::grammar_type(TSNode n) {
-  return {ts_node_grammar_type(n)};
+  return string(ts_node::grammar_type(n));
 }
 
 TSNode ExprBuilderBase::child_field(TSNode n, string_view name) {
-  return ts_node_child_by_field_name(n, name.data(),
-                                     static_cast<uint32_t>(name.size()));
+  return ts_node::field(n, name);
 }
 
 bool ExprBuilderBase::type_in(const TypeList& types, string_view ty) {
@@ -217,11 +213,6 @@ bool type_contains(const TypeList& types, string_view ty) {
   return std::ranges::find(types, ty) != types.end();
 }
 
-TSNode expr_field(TSNode n, string_view name) {
-  return ts_node_child_by_field_name(n, name.data(),
-                                     static_cast<uint32_t>(name.size()));
-}
-
 TSNode expr_unwrap_parens(const ExprSpec& spec, TSNode n) {
   while (!ts_node_is_null(n) &&
          type_contains(spec.paren_types, ts_node_grammar_type(n))) {
@@ -256,7 +247,7 @@ string_view expr_bool_op(const ExprSpec& spec, TSNode n) {
   if (type_contains_any(spec.bool_chain_types, n)) return "&&";
   if (!type_contains_any(spec.bool_types, n))
     return token_bool_op(spec, ts_node_type(n));
-  string_view op{ts_node_type(expr_field(n, "operator"))};
+  string_view op{ts_node_type(ts_node::field(n, "operator"))};
   if (type_contains(spec.and_ops, op)) return "&&";
   if (type_contains(spec.or_ops, op)) return "||";
   return {};
@@ -286,9 +277,9 @@ void expr_expand(const ExprSpec& spec, TSNode b, ExprStack& stack) {
     push_chain_expansion(spec, b, stack);
     return;
   }
-  stack.emplace_back(expr_field(b, "right"), ExprStep::Operand);
+  stack.emplace_back(ts_node::field(b, "right"), ExprStep::Operand);
   stack.emplace_back(b, ExprStep::Op);
-  stack.emplace_back(expr_field(b, "left"), ExprStep::Operand);
+  stack.emplace_back(ts_node::field(b, "left"), ExprStep::Operand);
 }
 
 bool advance_expr(TSNode n, ExprStep step, const ExprSpec& spec,

@@ -856,8 +856,8 @@ std::string format_fix_diff(const std::string& path, const std::string& source,
   const auto old_lines = static_cast<unsigned int>(old_lines_vec.size());
   const auto new_lines = static_cast<unsigned int>(new_lines_vec.size());
   const auto edits = line_edits(report);
-  const unsigned int width =
-    std::to_string(std::max(old_lines, new_lines)).size();
+  const unsigned int width = static_cast<unsigned int>(
+    std::to_string(std::max(old_lines, new_lines)).size());
 
   std::string out;
   append_diff_file_headers(out, path, colored);

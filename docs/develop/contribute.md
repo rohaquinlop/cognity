@@ -20,6 +20,10 @@ cmake --build build -j
 `bash scripts/build.sh` runs the same build. Run the binary with
 `build/cognity <paths> [-l py,js] [-mx N]`.
 
+`scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
+compiler warnings fail the build. Configure manually with
+`-DCOGNITY_WERROR=OFF` to build with warnings only.
+
 Use one entrypoint for local checks and CI:
 
 ```bash

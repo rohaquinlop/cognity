@@ -826,8 +826,8 @@ class Server {
     }
     try {
       const FileAnalysis analysis =
-        analyze_file_complexity(source, parser.get(), lang, false,
-                                config.args.no_ignore, false, threshold);
+        analyze_decoded_complexity(source, parser.get(), lang, false,
+                                   config.args.no_ignore, false, threshold);
       const SourceLines lines(source);
       for (const auto& function : analysis.functions) {
         if (function.complexity <= threshold) continue;
@@ -859,14 +859,15 @@ class Server {
                                        lang, folder.config.args.languages))
       return {};
     std::string mutable_path = path.string();
-    std::string bytes;
+    std::string normalized;
     try {
-      bytes = load_file_content(mutable_path);
+      normalized = decode_source(load_file_content(mutable_path), lang);
     } catch (const std::runtime_error& e) {
-      std::cerr << kServerName << ": " << e.what() << '\n';
+      std::cerr << kServerName << ": " << path.string() << ": " << e.what()
+                << '\n';
       return {};
     }
-    return diagnostics_for(bytes, path.string(), lang, folder.config);
+    return diagnostics_for(normalized, path.string(), lang, folder.config);
   }
 
   void publish_diagnostics(const std::string& uri,
@@ -891,8 +892,9 @@ class Server {
       const FolderState* folder = folder_for_path(document.path);
       if (folder != nullptr && !is_excluded(*folder, document.path)) {
         const Language lang = language_from_path(document.path.string());
-        diagnostics = diagnostics_for(document.text, document.path.string(),
-                                      lang, folder->config);
+        diagnostics =
+          diagnostics_for(normalize_decoded_source(document.text, lang),
+                          document.path.string(), lang, folder->config);
       }
     }
     publish_diagnostics(document.uri, diagnostics, document.version);
