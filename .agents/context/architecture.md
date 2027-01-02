@@ -54,8 +54,8 @@ nesting without knowing the source language.
 | Refactor plans | `src/refactor_rules.cpp`, `include/refactor_rules.h` | `RefactorPlan`, per-language plan dispatch |
 | Fix engine and writes | `src/fix_engine.cpp`, `src/file_operations.cpp`, `src/snapshot.cpp`, `include/fix_engine.h`, `include/file_operations.h`, `include/snapshot.h` | Fix application, atomic file writes, snapshots |
 | Language server | `src/lsp_server.cpp`, `src/lsp_main.cpp`, `include/lsp_server.h` | LSP entry point, document sync, diagnostics |
-| Tests | `tests/test_*.cpp`, `tests/test_harness.h`, `tests/src/<lang>/` | Shared harness, fixture totals, rule maps, coverage gate |
-| Build | `CMakeLists.txt`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros |
+| Tests | `tests/test_*.cpp`, `tests/test_harness.h`, `tests/*.cmake`, `tests/src/<lang>/` | Shared harness, fixture totals, rule maps, coverage gate |
+| Build | `CMakeLists.txt`, `cmake/source_lists.cmake`, `.clang-format`, `.clang-tidy` | Pinned grammars, targets, coverage macros, source-list guard |
 
 ## Invariants
 

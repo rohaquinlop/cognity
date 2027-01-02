@@ -322,7 +322,7 @@ add_test(
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_check_complexity.cmake
 )
 
-foreach(CASE clean duplicate orphan)
+foreach(CASE clean duplicate orphan orphan_c)
   add_test(
     NAME cognity_source_lists_${CASE}
     COMMAND ${CMAKE_COMMAND}
@@ -332,8 +332,6 @@ foreach(CASE clean duplicate orphan)
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/source_lists.cmake
   )
 endforeach()
-set_tests_properties(cognity_source_lists_duplicate
-  cognity_source_lists_orphan PROPERTIES WILL_FAIL TRUE)
 
 include(GNUInstallDirs)
 install(
