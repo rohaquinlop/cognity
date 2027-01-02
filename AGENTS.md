@@ -161,12 +161,10 @@ check which other roles or agents own it.
   statement type plus extra clause and preprocessor types. `construct_cases()`
   checks clause and expression fixture scores. The gate does not prove the
   builder scores the node correctly.
-- A `.cpp` file more than one target needs goes in one of the shared lists in
-  `CMakeLists.txt`: `COGNITY_CORE_SOURCES` (`cognity_core`, all three
-  executables), `COGNITY_RUNTIME_SOURCES` (`cognity_runtime`, CLI and tests), or
-  `COGNITY_LSP_SERVER_SOURCES` (`cognity_lsp_server`, CLI and language server).
-  A file one target needs goes in that target's own list. Configure fails when
-  a source appears in two lists.
+- A `.cpp` file more than one target needs goes in the matching shared source
+  list in `CMakeLists.txt`; `.agents/context/architecture.md` names the list for
+  each target group. A file one target needs goes in that target's own list.
+  Configure fails when a source appears in two lists or in none.
 - Use relative includes (`"../include/x.h"`).
 - CI builds and tests on Linux, macOS, and Windows with MSVC. Avoid POSIX-only
   APIs and compiler-specific extensions.
