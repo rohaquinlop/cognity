@@ -167,6 +167,7 @@ jobs:
 
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows'
+        shell: bash
         env:
           FETCHCONTENT_CACHE_HIT: ${{ steps.fetchcontent-cache.outputs.cache-hit }}
         run: |
@@ -189,7 +190,7 @@ jobs:
           FETCHCONTENT_CACHE_HIT: ${{ steps.fetchcontent-cache.outputs.cache-hit }}
         run: |
           if ("$env:FETCHCONTENT_CACHE_HIT" -eq "true") {
-            $fetchMode = "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+            $fetchMode = @("-DFETCHCONTENT_FULLY_DISCONNECTED=ON")
           } else {
             $fetchMode = @("-DFETCHCONTENT_FULLY_DISCONNECTED=OFF", "-DFETCHCONTENT_UPDATES_DISCONNECTED=ON")
           }

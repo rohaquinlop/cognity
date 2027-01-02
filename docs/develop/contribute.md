@@ -20,7 +20,8 @@ cmake --build build -j
 `bash scripts/build.sh` runs the same build and adds
 `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`, clearing a cached
 `FETCHCONTENT_FULLY_DISCONNECTED`; pass `--fetch off` for a fully disconnected
-configure. Run the binary with `build/cognity <paths> [-l py,js] [-mx N]`.
+configure. `scripts/check.sh` passes the same flags. Run the binary with
+`build/cognity <paths> [-l py,js] [-mx N]`.
 
 `scripts/check.sh` configures the check build with `COGNITY_WERROR=ON`, so
 compiler warnings fail the build. See `AGENTS.md` for the manual override
