@@ -223,19 +223,9 @@ set(COGNITY_TEST_SOURCES
   tests/test_sourcing.cpp
 )
 
-# A source in two lists compiles twice; stop that at configure time.
-set(COGNITY_SEEN_SOURCES)
-foreach(SOURCE_LIST COGNITY_CORE_SOURCES COGNITY_RUNTIME_SOURCES
-  COGNITY_LSP_SERVER_SOURCES COGNITY_CLI_SOURCES COGNITY_LSP_SOURCES
-  COGNITY_TEST_SOURCES)
-  foreach(SOURCE ${${SOURCE_LIST}})
-    list(FIND COGNITY_SEEN_SOURCES "${SOURCE}" SOURCE_INDEX)
-    if(NOT SOURCE_INDEX EQUAL -1)
-      message(FATAL_ERROR "${SOURCE} appears in more than one COGNITY_*_SOURCES list")
-    endif()
-    list(APPEND COGNITY_SEEN_SOURCES "${SOURCE}")
-  endforeach()
-endforeach()
+# A source in two lists compiles twice, and a file in no list never compiles.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/source_lists.cmake")
+cognity_check_source_lists("${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_library(cognity_core OBJECT ${COGNITY_CORE_SOURCES})
 cognity_set_warnings(cognity_core)
@@ -331,6 +321,19 @@ add_test(
     -DCOGNITY=$<TARGET_FILE:cognity>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_check_complexity.cmake
 )
+
+foreach(CASE clean duplicate orphan)
+  add_test(
+    NAME cognity_source_lists_${CASE}
+    COMMAND ${CMAKE_COMMAND}
+      -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+      -DBASE_DIR=${CMAKE_CURRENT_BINARY_DIR}/source_list_${CASE}
+      -DCASE=${CASE}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/source_lists.cmake
+  )
+endforeach()
+set_tests_properties(cognity_source_lists_duplicate
+  cognity_source_lists_orphan PROPERTIES WILL_FAIL TRUE)
 
 include(GNUInstallDirs)
 install(

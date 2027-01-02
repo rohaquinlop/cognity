@@ -91,7 +91,8 @@ nesting without knowing the source language.
   `COGNITY_RUNTIME_SOURCES` (`cognity_runtime`) serves `cognity` and
   `cognity_tests`, and `COGNITY_LSP_SERVER_SOURCES` (`cognity_lsp_server`)
   serves `cognity` and `cognity_lsp`. A file one target needs goes in that
-  target's own list. Configure fails when a source appears in two lists.
+  target's own list. Configure fails when a source appears in two lists or in
+  none (`cmake/source_lists.cmake`, tested by `tests/source_lists.cmake`).
 - `include/cli_helpers.h` calls `report::escape_controls`, which lives in
   `src/output.cpp`, a member of `COGNITY_CORE_SOURCES`.
 - Includes use relative paths such as `"../include/x.h"`.
