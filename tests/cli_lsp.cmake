@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+
 if(NOT DEFINED COGNITY)
   message(FATAL_ERROR "COGNITY executable path is required")
 endif()

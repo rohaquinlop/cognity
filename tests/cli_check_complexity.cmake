@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+
 if(WIN32)
   message(STATUS "Skipping check.sh complexity test on Windows")
   return()
