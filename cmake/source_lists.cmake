@@ -1,6 +1,7 @@
 # Checks the COGNITY_*_SOURCES lists. Configure fails when a source appears in
-# two lists, or when a file under src/ is in no list. Entries resolve relative
-# to base_dir, so the test script can reuse this function on synthetic lists.
+# two lists, or when a file under src/ with a C or C++ implementation suffix
+# (.c, .cc, .cpp, .cxx) is in no list. Entries resolve relative to base_dir, so
+# the test script can reuse this function on synthetic lists.
 function(cognity_check_source_lists base_dir)
   get_cmake_property(vars VARIABLES)
   set(seen)
@@ -17,9 +18,12 @@ function(cognity_check_source_lists base_dir)
       endforeach()
     endif()
   endforeach()
-  file(GLOB_RECURSE sources RELATIVE "${base_dir}" "${base_dir}/src/*.c"
-    "${base_dir}/src/*.cpp")
+  file(GLOB_RECURSE sources RELATIVE "${base_dir}" LIST_DIRECTORIES false
+    "${base_dir}/src/*")
   foreach(source ${sources})
+    if(NOT source MATCHES "\\.(c|cc|cpp|cxx)$")
+      continue()
+    endif()
     get_filename_component(abs "${source}" ABSOLUTE BASE_DIR "${base_dir}")
     string(TOLOWER "${abs}" key)
     list(FIND seen "${key}" index)
