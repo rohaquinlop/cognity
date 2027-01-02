@@ -322,7 +322,8 @@ add_test(
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_check_complexity.cmake
 )
 
-foreach(CASE clean duplicate orphan orphan_c orphan_cc orphan_cxx parent)
+foreach(CASE clean duplicate orphan orphan_c orphan_cc orphan_cxx orphan_upper
+  parent)
   add_test(
     NAME cognity_source_lists_${CASE}
     COMMAND ${CMAKE_COMMAND}
