@@ -86,10 +86,12 @@ nesting without knowing the source language.
     `statement` supertypes plus `extra_types` and `extra_prefixes` from
     `node-types.json`. Add clause and expression cases to `construct_cases()`.
   - Add tokens, extensions, and comment types to the registry tests.
-- New `.cpp` file the three targets need: add it to `COGNITY_CORE_SOURCES`.
-  That list compiles once as the `cognity_core` object library and links into
-  `cognity`, `cognity_lsp`, and `cognity_tests`. A file that only some targets
-  need goes in their own source lists.
+- New `.cpp` file: put it in a shared list when more than one target needs it.
+  `COGNITY_CORE_SOURCES` (`cognity_core`) serves all three executables,
+  `COGNITY_RUNTIME_SOURCES` (`cognity_runtime`) serves `cognity` and
+  `cognity_tests`, and `COGNITY_LSP_SERVER_SOURCES` (`cognity_lsp_server`)
+  serves `cognity` and `cognity_lsp`. A file one target needs goes in that
+  target's own list. Configure fails when a source appears in two lists.
 - `include/cli_helpers.h` calls `report::escape_controls`, which lives in
   `src/output.cpp`, a member of `COGNITY_CORE_SOURCES`.
 - Includes use relative paths such as `"../include/x.h"`.

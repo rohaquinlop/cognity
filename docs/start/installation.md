@@ -70,7 +70,7 @@ first configure downloads the Tree-sitter grammars, so it needs network access.
 `bash scripts/build.sh` runs the same build and adds
 `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`, clearing a cached
 `FETCHCONTENT_FULLY_DISCONNECTED`; pass `--fetch off` for a fully disconnected
-configure.
+configure. `scripts/check.sh` passes the same flags.
 
 ## Git for change gates
 

@@ -182,20 +182,60 @@ set(COGNITY_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/sourcing.cpp"
 )
 
-set(COGNITY_CLI_SOURCES
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/main_fix.cpp"
+# Sources the CLI and test executables need, compiled once as an object library.
+set(COGNITY_RUNTIME_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/analysis_runner.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_bodies.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_format.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_git.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/diff_process.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/snapshot.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/cache.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/fix_engine.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/snapshot.cpp"
+)
+
+set(COGNITY_CLI_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/main_fix.cpp"
+)
+
+# Source the CLI and the language server share, compiled once as an object library.
+set(COGNITY_LSP_SERVER_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
 )
+
+set(COGNITY_LSP_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
+)
+
+set(COGNITY_TEST_SOURCES
+  tests/test_cache.cpp
+  tests/test_config.cpp
+  tests/test_cli.cpp
+  tests/test_complexity.cpp
+  tests/test_fix.cpp
+  tests/test_harness.cpp
+  tests/test_misc.cpp
+  tests/test_output.cpp
+  tests/test_recursion.cpp
+  tests/test_rules.cpp
+  tests/test_sourcing.cpp
+)
+
+# A source in two lists compiles twice; stop that at configure time.
+set(COGNITY_SEEN_SOURCES)
+foreach(SOURCE_LIST COGNITY_CORE_SOURCES COGNITY_RUNTIME_SOURCES
+  COGNITY_LSP_SERVER_SOURCES COGNITY_CLI_SOURCES COGNITY_LSP_SOURCES
+  COGNITY_TEST_SOURCES)
+  foreach(SOURCE ${${SOURCE_LIST}})
+    list(FIND COGNITY_SEEN_SOURCES "${SOURCE}" SOURCE_INDEX)
+    if(NOT SOURCE_INDEX EQUAL -1)
+      message(FATAL_ERROR "${SOURCE} appears in more than one COGNITY_*_SOURCES list")
+    endif()
+    list(APPEND COGNITY_SEEN_SOURCES "${SOURCE}")
+  endforeach()
+endforeach()
 
 add_library(cognity_core OBJECT ${COGNITY_CORE_SOURCES})
 cognity_set_warnings(cognity_core)
@@ -215,46 +255,32 @@ target_link_libraries(cognity_core PUBLIC
 # the executables that compile their own sources define it as well.
 target_compile_definitions(cognity_core PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 
+add_library(cognity_lsp_server OBJECT ${COGNITY_LSP_SERVER_SOURCES})
+cognity_set_warnings(cognity_lsp_server)
+target_link_libraries(cognity_lsp_server PUBLIC cognity_core)
+target_compile_definitions(cognity_lsp_server PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
+
+add_library(cognity_runtime OBJECT ${COGNITY_RUNTIME_SOURCES})
+cognity_set_warnings(cognity_runtime)
+target_link_libraries(cognity_runtime PUBLIC cognity_core)
+target_compile_definitions(cognity_runtime PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
+
 add_executable(cognity ${COGNITY_CLI_SOURCES})
 cognity_set_warnings(cognity)
-target_link_libraries(cognity PRIVATE cognity_core)
+target_link_libraries(cognity PRIVATE cognity_core cognity_runtime cognity_lsp_server)
 
 target_compile_definitions(cognity PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 
-add_executable(cognity_lsp
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_main.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/lsp_server.cpp"
-)
+add_executable(cognity_lsp ${COGNITY_LSP_SOURCES})
 cognity_set_warnings(cognity_lsp)
-target_link_libraries(cognity_lsp PRIVATE cognity_core)
+target_link_libraries(cognity_lsp PRIVATE cognity_core cognity_lsp_server)
 target_compile_definitions(cognity_lsp PRIVATE COGNITY_VERSION="${PROJECT_VERSION}")
 set_target_properties(cognity_lsp PROPERTIES OUTPUT_NAME "cognity-lsp")
 
 # Test runner for Python compatibility fixtures
-add_executable(cognity_tests
-  tests/test_cache.cpp
-  tests/test_config.cpp
-  tests/test_cli.cpp
-  tests/test_complexity.cpp
-  tests/test_fix.cpp
-  tests/test_harness.cpp
-  tests/test_misc.cpp
-  tests/test_output.cpp
-  tests/test_recursion.cpp
-  tests/test_rules.cpp
-  tests/test_sourcing.cpp
-  src/fix_engine.cpp
-  src/diff.cpp
-  src/diff_bodies.cpp
-  src/diff_format.cpp
-  src/diff_git.cpp
-  src/diff_process.cpp
-  src/snapshot.cpp
-  src/cache.cpp
-  src/analysis_runner.cpp
-)
+add_executable(cognity_tests ${COGNITY_TEST_SOURCES})
 cognity_set_warnings(cognity_tests)
-target_link_libraries(cognity_tests PRIVATE cognity_core)
+target_link_libraries(cognity_tests PRIVATE cognity_core cognity_runtime)
 target_compile_definitions(cognity_tests PRIVATE ${COGNITY_NODE_TYPES_DEFS}
   COGNITY_VERSION="${PROJECT_VERSION}")
 
