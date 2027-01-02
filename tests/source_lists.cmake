@@ -1,5 +1,5 @@
 # Runs cognity_check_source_lists on synthetic source lists.
-# CASE selects the scenario: clean passes, duplicate, orphan, and parent fail
+# CASE selects the scenario; the clean case passes and every other case fails
 # with the expected message.
 cmake_minimum_required(VERSION 3.20)
 

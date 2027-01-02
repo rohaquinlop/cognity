@@ -1,7 +1,8 @@
 # Checks the COGNITY_*_SOURCES lists. Configure fails when a source appears in
 # two lists, or when a file under src/ with a C or C++ implementation suffix
-# (.c, .cc, .cpp, .cxx) is in no list. Entries resolve relative to base_dir, so
-# the test script can reuse this function on synthetic lists.
+# (.c, .cc, .cpp, .cxx, matched case-insensitively) is in no list. Entries
+# resolve relative to base_dir, so the test script can reuse this function on
+# synthetic lists.
 function(cognity_check_source_lists base_dir)
   get_cmake_property(vars VARIABLES)
   set(seen)
